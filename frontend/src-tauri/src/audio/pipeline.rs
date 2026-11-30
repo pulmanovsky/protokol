@@ -159,8 +159,44 @@ impl AudioMixerRingBuffer {
 /// Combines mic + system audio with basic clipping prevention
 struct ProfessionalAudioMixer;
 
+/// Samples that were not numbers since the recording started, by where they
+/// came from: the microphone, the system sound
+static NOT_NUMBERS: [std::sync::atomic::AtomicUsize; 2] = [std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)];
+const FROM: [&str; 2] = ["microphone", "system sound"];
+
+fn from(device: &DeviceType) -> usize {
+    match device {
+        DeviceType::Microphone => 0,
+        DeviceType::System => 1,
+    }
+}
+
+/// A device can hand over a sample that is not a number. One such sample
+/// stays in a filter for good, and mixed into the recording it cost the
+/// recording all its sound (ffmpeg refuses to store it). Such samples are
+/// taken as silence, here and once more before the two sounds are mixed.
+fn make_whole(samples: &mut [f32], from: usize) {
+    let replaced = samples.iter_mut().filter(|s| !s.is_finite()).map(|s| *s = 0.0).count();
+    if replaced > 0 && NOT_NUMBERS[from].fetch_add(replaced, std::sync::atomic::Ordering::SeqCst) == 0 {
+        warn!("The {} gave samples that are not numbers: they are recorded as silence", FROM[from]);
+    }
+}
+
+impl Drop for ProfessionalAudioMixer {
+    fn drop(&mut self) {
+        let [mic, sys] = [0, 1].map(|i| NOT_NUMBERS[i].load(std::sync::atomic::Ordering::SeqCst));
+        if mic + sys > 0 {
+            warn!("Samples that were not numbers and were recorded as silence: {} {mic}, {} {sys}", FROM[0], FROM[1]);
+        }
+    }
+}
+
 impl ProfessionalAudioMixer {
+    /// One for each recording
     fn new(_sample_rate: u32) -> Self {
+        for count in &NOT_NUMBERS {
+            count.store(0, std::sync::atomic::Ordering::SeqCst);
+        }
         Self
     }
 
@@ -408,6 +444,8 @@ impl AudioCapture {
         } else {
             data.to_vec()
         };
+        // Before any filter sees it: a sample that is not a number stays in a filter for good
+        make_whole(&mut mono_data, from(&self.device_type));
 
         // CRITICAL FIX: Resample to 48kHz if device uses different sample rate
         // This fixes Bluetooth devices (like Sony WH-1000XM4) that report 16kHz or 44.1kHz
@@ -852,7 +890,17 @@ impl AudioPipeline {
 
                     // STEP 2: Mix audio in fixed windows when both streams have sufficient data
                     while self.ring_buffer.can_mix() {
-                        if let Some((mic_window, sys_window)) = self.ring_buffer.extract_window() {
+                        if let Some((mut mic_window, mut sys_window)) = self.ring_buffer.extract_window() {
+                            // A test build can make the microphone hand over a
+                            // sample that is not a number in every window
+                            #[cfg(feature = "test-hooks")]
+                            if std::env::var_os("PROTOKOL_TEST_BAD_SAMPLE").is_some() {
+                                if let Some(first) = mic_window.first_mut() {
+                                    *first = f32::NAN;
+                                }
+                            }
+                            make_whole(&mut mic_window, 0);
+                            make_whole(&mut sys_window, 1);
                             super::channel_track::push(&mic_window, &sys_window);
                             // Simple mixing without aggressive ducking
                             let mixed_clean = self.mixer.mix_window(&mic_window, &sys_window);
@@ -1119,5 +1167,32 @@ mod tests {
         // uninterrupted speech. Batch import/retranscription use 2000ms.
         // See #679 and #756.
         assert_eq!(VAD_REDEMPTION_TIME_MS, 500);
+    }
+
+    #[test]
+    fn samples_that_are_not_numbers_go_into_the_mix_as_silence() {
+        let mut mixer = ProfessionalAudioMixer::new(48_000);
+        let mut mic = vec![0.25, f32::NAN, 0.5, f32::INFINITY];
+        let mut sys = vec![0.25, 0.25, f32::NEG_INFINITY, 0.25];
+        make_whole(&mut mic, from(&DeviceType::Microphone));
+        make_whole(&mut sys, from(&DeviceType::System));
+        assert_eq!(mixer.mix_window(&mic, &sys), [0.5, 0.25, 0.5, 0.25]);
+        // Sound that is whole is left as it is
+        let mut whole = vec![0.9, -0.9, 0.0];
+        make_whole(&mut whole, 0);
+        assert_eq!(whole, [0.9, -0.9, 0.0]);
+    }
+
+    #[test]
+    fn a_sample_that_is_not_a_number_does_not_stay_in_the_filter() {
+        // What happened before: the filter gave nothing but such samples from there on
+        let mut filter = HighPassFilter::new(48_000, 80.0);
+        let spoiled = filter.process(&[0.1, f32::NAN, 0.1, 0.1]);
+        assert!(spoiled[3].is_nan());
+        // Made whole first, the sound goes on
+        let mut filter = HighPassFilter::new(48_000, 80.0);
+        let mut sound = vec![0.1, f32::NAN, 0.1, 0.1];
+        make_whole(&mut sound, 0);
+        assert!(filter.process(&sound).iter().all(|s| s.is_finite()));
     }
 }

@@ -14,6 +14,7 @@ import { LevelMeter } from '@/components/audio/LevelMeter';
 import { MuteButton } from '@/components/audio/MuteButton';
 import { useLiveAudioLevels } from '@/hooks/useLiveAudioLevels';
 import { useAudioSources, useMicMute } from '@/lib/audioSources';
+import { lacks, openAccessGuide, useAccess } from '@/lib/access';
 
 function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -82,6 +83,9 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
   const [audioSources] = useAudioSources();
   const [micMuted, setMicMuted] = useMicMute();
   const levels = useLiveAudioLevels(isRecording);
+  const [access] = useAccess();
+  // macOS gives silence instead of the computer's sound, with no error
+  const soundNotAllowed = audioSources.systemEnabled && lacks(access?.system_sound);
   const toggleMute = () => setMicMuted(!micMuted);
   const micName = selectedDevices?.micDevice?.replace(/\s*\(input\)$/i, '') || 'за замовчуванням';
   // A source that is on but silent for this long gets a hint
@@ -110,10 +114,16 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
       enabled: audioSources.systemEnabled,
       level: levels.system,
       dimmed: !audioSources.systemEnabled,
-      hint:
-        audioSources.systemEnabled && live && levels.system.silentFor > SILENCE_HINT_S
-          ? 'Звуку дзвінка немає. Якщо співрозмовники говорять, перевірте дозвіл на запис звуку'
-          : null,
+      hint: soundNotAllowed ? (
+        <span className="flex flex-col items-start gap-1.5 font-semibold text-[#B3261E] dark:text-[#FF8A80]">
+          Протокол не має доступу до звуку комп&apos;ютера: звук дзвінка не записується
+          <button type="button" className="sheet-btn" onClick={openAccessGuide}>
+            Надати доступ
+          </button>
+        </span>
+      ) : audioSources.systemEnabled && live && levels.system.silentFor > SILENCE_HINT_S ? (
+        'Звуку дзвінка немає. Якщо співрозмовники говорять, перевірте доступ до звуку комп\'ютера'
+      ) : null,
     },
   ];
 

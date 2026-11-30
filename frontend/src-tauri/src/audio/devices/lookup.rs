@@ -284,14 +284,17 @@ mod hal {
     }
 }
 
-/// macOS's answer for the microphone: Some(true) allowed, Some(false) denied
-/// or restricted, None not asked yet (or unknown)
 #[cfg(target_os = "macos")]
 #[link(name = "AVFoundation", kind = "framework")]
 extern "C" {}
 
+/// AVFoundation's status for the microphone: 0 not determined, 1 restricted,
+/// 2 denied, 3 authorized; None when it cannot be asked. It is the answer of
+/// the first call in a run: a leave given later through another door (the
+/// question that comes when the microphone is opened) does not change it.
+/// What the app shows comes from `permissions::microphone_access`.
 #[cfg(target_os = "macos")]
-pub fn microphone_permission() -> Option<bool> {
+pub fn microphone_status() -> Option<isize> {
     use objc2::msg_send;
     use objc2::runtime::{AnyClass, AnyObject};
     let device_class = AnyClass::get(c"AVCaptureDevice")?;
@@ -301,21 +304,16 @@ pub fn microphone_permission() -> Option<bool> {
     if media.is_null() {
         return None;
     }
-    // AVAuthorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 authorized
     let status: isize = unsafe { msg_send![device_class, authorizationStatusForMediaType: media] };
-    match status {
-        3 => Some(true),
-        1 | 2 => Some(false),
-        _ => None,
-    }
+    Some(status)
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn microphone_permission() -> Option<bool> {
-    Some(true)
+pub fn microphone_status() -> Option<isize> {
+    Some(3)
 }
 
 /// The microphone may be opened without waiting for macOS to ask
 fn microphone_allowed() -> bool {
-    microphone_permission() == Some(true)
+    crate::audio::permissions::microphone_access() == crate::audio::permissions::Access::Granted
 }

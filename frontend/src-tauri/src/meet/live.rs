@@ -110,10 +110,13 @@ enum Change {
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     app.listen("recording-started", move |_| {
-        // Started while Meet's microphone is off: the window shows it muted
-        if crate::audio::live_levels::is_mic_muted() {
-            let _ = handle.emit("mic-mute-changed", serde_json::json!({ "muted": true, "at": 0.0 }));
-        }
+        // The windows show the microphone and the call as this recording has
+        // them. A recording starts with both on (the microphone off only when
+        // it is off in Meet), whatever the recording before it ended with:
+        // a window that still showed «Мікрофон вимкнено» from that recording
+        // would say the voice is not recorded while it is
+        let _ = handle.emit("mic-mute-changed", serde_json::json!({ "muted": crate::audio::live_levels::is_mic_muted(), "at": 0.0 }));
+        let _ = handle.emit("call-mute-changed", serde_json::json!({ "muted": crate::audio::live_levels::is_call_muted() }));
         dismiss(&handle, Some("start"));
     });
     let handle = app.clone();

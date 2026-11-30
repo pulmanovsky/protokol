@@ -1,11 +1,13 @@
 import React from 'react';
 import { AlertTriangle, Mic, Speaker, RefreshCw } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
 import { useIsLinux } from '@/hooks/usePlatform';
+import { openAccessGuide } from '@/lib/access';
 
 interface PermissionWarningProps {
   hasMicrophone: boolean;
   hasSystemAudio: boolean;
+  /** macOS has not allowed something: the guide tells how to give it */
+  needsAccess?: boolean;
   onRecheck: () => void;
   isRechecking?: boolean;
 }
@@ -13,6 +15,7 @@ interface PermissionWarningProps {
 export function PermissionWarning({
   hasMicrophone,
   hasSystemAudio,
+  needsAccess = false,
   onRecheck,
   isRechecking = false
 }: PermissionWarningProps) {
@@ -30,30 +33,10 @@ export function PermissionWarning({
 
   const isMacOS = navigator.userAgent.includes('Mac');
 
-  const openMicrophoneSettings = async () => {
-    if (isMacOS) {
-      try {
-        await invoke('open_system_settings', { preferencePane: 'Privacy_Microphone' });
-      } catch (error) {
-        console.error('Failed to open microphone settings:', error);
-      }
-    }
-  };
-
-  const openScreenRecordingSettings = async () => {
-    if (isMacOS) {
-      try {
-        await invoke('open_system_settings', { preferencePane: 'Privacy_ScreenCapture' });
-      } catch (error) {
-        console.error('Failed to open screen recording settings:', error);
-      }
-    }
-  };
-
   const title = !hasMicrophone && !hasSystemAudio
-    ? 'Потрібні дозволи на мікрофон і запис екрана'
+    ? 'Немає доступу до мікрофона і до звуку комп\'ютера'
     : !hasMicrophone
-      ? 'Потрібен дозвіл на мікрофон'
+      ? 'Немає доступу до мікрофона'
       : 'Звук дзвінка не записуватиметься';
 
   return (
@@ -64,22 +47,16 @@ export function PermissionWarning({
           <h2 className="text-[15px] font-bold text-gray-900">{title}</h2>
           <p className="text-sm leading-[1.5] text-[color:var(--muted-text)]">
             {!hasMicrophone
-              ? 'Без мікрофона запис не вийде. Перевірте, що мікрофон підключений і застосунку дозволено ним користуватися.'
-              : 'Мікрофон працює, але звук з комп\'ютера (голоси учасників дзвінка) недоступний. Для нього потрібен дозвіл «Запис екрана й аудіо системи».'}
+              ? 'Без мікрофона запис не вийде. Перевірте, що мікрофон підключений і що Протокол має до нього доступ.'
+              : 'Мікрофон працює, але Протокол не має доступу до звуку комп\'ютера: голоси учасників дзвінка не потраплять у запис.'}
           </p>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 pl-8">
-        {isMacOS && !hasMicrophone && (
-          <button type="button" onClick={openMicrophoneSettings} className="secondary-button h-9 px-3.5 gap-2 text-[13px] font-semibold">
-            <Mic className="h-4 w-4" />
-            Налаштування мікрофона
-          </button>
-        )}
-        {isMacOS && !hasSystemAudio && (
-          <button type="button" onClick={openScreenRecordingSettings} className="secondary-button h-9 px-3.5 gap-2 text-[13px] font-semibold">
-            <Speaker className="h-4 w-4" />
-            Дозвіл на запис екрана
+        {isMacOS && needsAccess && (
+          <button type="button" onClick={openAccessGuide} className="secondary-button h-9 px-3.5 gap-2 text-[13px] font-semibold">
+            {hasMicrophone ? <Speaker className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            Надати доступ
           </button>
         )}
         <button

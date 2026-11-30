@@ -390,6 +390,8 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
     super::live_levels::set_mic_muted(crate::meet::live::mic_muted_at_start());
     super::live_levels::set_call_muted(false);
     super::live_levels::stop_mic_preview();
+    // Without macOS's leave the computer's sound comes as silence: the journal says so
+    super::permissions::note_at_recording_start(system_device.is_some());
 
     // Async-first approach - no more blocking operations!
     info!("🚀 Starting async recording initialization");
@@ -573,6 +575,8 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     super::live_levels::set_mic_muted(crate::meet::live::mic_muted_at_start());
     super::live_levels::set_call_muted(false);
     super::live_levels::stop_mic_preview();
+    // Without macOS's leave the computer's sound comes as silence: the journal says so
+    super::permissions::note_at_recording_start(system_device.is_some());
 
     // Async-first approach for custom devices - no more blocking operations!
     info!("🚀 Starting async recording initialization with custom devices");
@@ -928,6 +932,8 @@ pub async fn stop_recording<R: Runtime>(
     );
 
     // Perform final cleanup with the manager if available
+    // What became of the recording's sound (None: unknown, nothing is said)
+    let mut sound: Option<super::recording_saver::Sound> = None;
     let (meeting_folder, meeting_name) = if let Some(mut manager) = manager_for_cleanup {
         info!("🧹 Performing final cleanup and saving recording data");
 
@@ -939,8 +945,9 @@ pub async fn stop_recording<R: Runtime>(
             tokio::time::Duration::from_secs(300), // 5 minutes max for file I/O
             manager.save_recording_only(&app)
         ).await {
-            Ok(Ok(_)) => {
-                info!("✅ Recording data saved successfully during cleanup");
+            Ok(Ok(kept)) => {
+                info!("✅ Recording data saved during cleanup (sound: {})", kept.code());
+                sound = Some(kept);
             }
             Ok(Err(e)) => {
                 warn!(
@@ -952,6 +959,11 @@ pub async fn stop_recording<R: Runtime>(
             Err(_) => {
                 warn!("⏱️ File I/O timeout (5 minutes) reached during save, continuing shutdown");
                 // Don't fail shutdown - transcripts are already preserved
+                use super::recording_saver::Sound;
+                sound = Some(match &meeting_folder {
+                    Some(folder) if super::incremental_saver::has_left_chunks(folder) => Sound::Pieces,
+                    _ => Sound::Lost,
+                });
             }
         }
 
@@ -1000,7 +1012,9 @@ pub async fn stop_recording<R: Runtime>(
         serde_json::json!({
             "message": "Recording stopped - frontend will save after all transcripts received",
             "folder_path": folder_path_str,
-            "meeting_name": meeting_name_str
+            "meeting_name": meeting_name_str,
+            // "saved" | "not_kept" | "pieces" | "lost" (see recording_saver::Sound)
+            "sound": sound.map(|s| s.code())
         }),
     )
     .map_err(|e| e.to_string())?;

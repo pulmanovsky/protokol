@@ -70,7 +70,7 @@ pub mod settings_extra;
 #[cfg(test)]
 mod eval_pipeline;
 
-use audio::{list_audio_devices, AudioDevice, trigger_audio_permission};
+use audio::{list_audio_devices, AudioDevice};
 use log::{error as log_error, info as log_info};
 use notifications::commands::NotificationManagerState;
 use std::sync::Arc;
@@ -78,6 +78,14 @@ use tauri::{AppHandle, Manager, Runtime};
 use tokio::sync::RwLock;
 
 static RECORDING_FLAG: AtomicBool = AtomicBool::new(false);
+/// The app is going down to start again (after an update): see `RunEvent::Exit`
+static RESTARTING: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" {
+    /// Ends the process at once: no exit handlers, no static destructors
+    fn _exit(code: std::os::raw::c_int) -> !;
+}
 
 #[cfg(target_os = "windows")]
 static ONNX_RUNTIME_INIT_ERROR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -328,8 +336,10 @@ async fn get_audio_devices() -> Result<Vec<AudioDevice>, String> {
 
 #[tauri::command]
 async fn trigger_microphone_permission() -> Result<bool, String> {
-    trigger_audio_permission()
-        .map_err(|e| format!("Failed to trigger microphone permission: {}", e))
+    // macOS's question may stay on the screen for a while
+    tokio::task::spawn_blocking(audio::permissions::ask_for_microphone)
+        .await
+        .map_err(|e| format!("Failed to ask for the microphone: {}", e))
 }
 
 #[tauri::command]
@@ -971,6 +981,8 @@ pub fn run() {
             // System audio capture commands
             // Screen Recording permission commands
             audio::permissions::trigger_system_audio_permission_command,
+            audio::permissions::access_state,
+            audio::permissions::request_system_sound_access,
             // Database import commands
             database::commands::check_first_launch,
             database::commands::check_default_legacy_database,
@@ -1003,6 +1015,11 @@ pub fn run() {
                 tauri::RunEvent::Reopen { .. } => {
                     tray::focus_main_window(_app_handle);
                 }
+                tauri::RunEvent::ExitRequested { code, .. } => {
+                    if code == Some(tauri::RESTART_EXIT_CODE) {
+                        RESTARTING.store(true, Ordering::SeqCst);
+                    }
+                }
                 tauri::RunEvent::Exit => {
                     log::info!("Application exiting, cleaning up resources...");
                     tauri::async_runtime::block_on(async {
@@ -1023,9 +1040,36 @@ pub fn run() {
                         if let Err(e) = summary::summary_engine::force_shutdown_sidecar().await {
                             log::error!("Failed to force shutdown sidecar: {}", e);
                         }
+
+                        // The recognition model is let go before the process
+                        // ends: whisper.cpp's Metal device checks at the very
+                        // end that nothing of it is still held and aborts
+                        // otherwise, which macOS shows as a crash on quit. A
+                        // recognition still running keeps the model; it is
+                        // given a moment to end.
+                        let engine = whisper_engine::commands::WHISPER_ENGINE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        if let Some(engine) = engine {
+                            match tokio::time::timeout(std::time::Duration::from_secs(3), engine.unload_model()).await {
+                                Ok(true) => log::info!("Recognition model let go before exit"),
+                                Ok(false) => {}
+                                Err(_) => log::warn!("The recognition model is still in use at exit"),
+                            }
+                        }
                     });
                     log::info!("Application cleanup complete");
                     logfile::clean_exit();
+                    // Everything of the app's own is closed by now. An
+                    // ordinary exit would go on to the process's static
+                    // destructors while other threads may still be at work
+                    // (a recognition in progress: Whisper on Metal, ONNX
+                    // Runtime opening a model), and those crash there, which
+                    // macOS shows as «unexpectedly quit». So the process ends
+                    // here. Not when the app restarts: the runtime starts the
+                    // new copy after this callback.
+                    #[cfg(unix)]
+                    if !RESTARTING.load(Ordering::SeqCst) {
+                        unsafe { _exit(0) }
+                    }
                 }
                 _ => {}
             }

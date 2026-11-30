@@ -26,6 +26,7 @@ import { FeedbackDialog } from '@/components/FeedbackDialog'
 import { JournalBridge, WindowErrors } from '@/components/JournalBridge'
 import { CalendarReminder } from '@/components/CalendarReminder'
 import { LearningPrompts } from '@/components/learning/LearningPrompts'
+import { AccessGuide } from '@/components/AccessGuide'
 import { MeetPrompt } from '@/components/MeetPrompt'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import { ThemeProvider, themeBootScript } from '@/contexts/ThemeContext'
@@ -334,6 +335,7 @@ function MainLayout({
                                   <MainContent>{children}</MainContent>
                                   <CalendarReminder />
                                   <LearningPrompts />
+                                  <AccessGuide />
                                   <MeetPrompt />
                                 </div>
                               )}

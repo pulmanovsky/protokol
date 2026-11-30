@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor } from '@tauri-apps/api/window';
 import { LogicalPosition } from '@tauri-apps/api/dpi';
 import { meterPercent, readStoredSources, SILENCE_RMS, useMicMute, useCallMute } from '@/lib/audioSources';
 import { BAR_WEIGHTS, Bars, CallIcon, Chevron, DoneIcon, formatClock, MarkButton, MicIcon, PauseIcon, PlayIcon, Ring, StopIcon, WarnIcon, XIcon } from '@/components/capsule/parts';
 import { answerPrompt } from '@/components/MeetPrompt';
 import { useMeetLive, type MeetPrompt } from '@/lib/meet';
+import { lacks, type AccessState } from '@/lib/access';
 
 const HEIGHT = 44;
 const EDGE_MARGIN = 16;
@@ -102,6 +103,8 @@ export default function IslandPage() {
   const [levels, setLevels] = useState<Levels>({ mic_rms: 0, system_rms: 0, mic_active: true, system_active: true });
   const [shift, setShift] = useState(0);
   const [missing, setMissing] = useState({ mic: false, system: false });
+  // macOS does not let the computer's sound be recorded (it comes as silence)
+  const [soundNotAllowed, setSoundNotAllowed] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [nativeGlass, setNativeGlass] = useState(false);
   const [side, setSide] = useState<Side>('right');
@@ -257,6 +260,27 @@ export default function IslandPage() {
     return () => clearInterval(check);
   }, [phase, state.is_paused, sources, muted, callMuted]);
 
+  // The access is looked at when a recording starts and, while it is missing, every 3 s
+  useEffect(() => {
+    if (phase !== 'recording' || !sources.systemEnabled) {
+      setSoundNotAllowed(false);
+      return;
+    }
+    let gone = false;
+    const look = () =>
+      invoke<AccessState>('access_state')
+        .then((now) => {
+          if (!gone) setSoundNotAllowed(lacks(now.system_sound));
+        })
+        .catch(() => {});
+    look();
+    const every = setInterval(look, 3000);
+    return () => {
+      gone = true;
+      clearInterval(every);
+    };
+  }, [phase, sources.systemEnabled]);
+
   // Without speaker recognition the transcript is ready once it is saved
   useEffect(() => {
     if (phase !== 'processing') return;
@@ -401,6 +425,8 @@ export default function IslandPage() {
   const micPercent = levels.mic_rms < SILENCE_RMS ? 0 : meterPercent(levels.mic_rms);
   const callPercent = levels.system_rms < SILENCE_RMS ? 0 : meterPercent(levels.system_rms);
   const callIsMuted = callMuted && !callOff;
+  // Shown as a warning: no access to the computer's sound, or a Meet call that is not heard
+  const callWarn = !callOff && !callIsMuted && (soundNotAllowed || missing.system);
 
   const micTitle = micOff
     ? 'Мікрофон не записується: його вимкнено перед записом'
@@ -413,8 +439,10 @@ export default function IslandPage() {
     ? 'Звук дзвінка не записується: його вимкнено перед записом'
     : callIsMuted
       ? 'Звук дзвінка вимкнено. Натисніть, щоб увімкнути'
+    : soundNotAllowed
+      ? 'Протокол не має доступу до звуку комп\'ютера: звук дзвінка не записується. Натисніть, щоб надати доступ.'
     : missing.system
-      ? 'Звук дзвінка Google Meet не надходить понад 10 с. Перевірте дозвіл «Запис екрана й аудіо системи» в Параметрах системи → Приватність і безпека.'
+      ? 'Звук дзвінка Google Meet не надходить понад 10 с. Натисніть, щоб перевірити доступ до звуку комп\'ютера.'
       : 'Звук дзвінка записується. Натисніть, щоб вимкнути';
 
   const dot = <span className={`isl-dot ${paused ? 'isl-dot-paused' : ''}`} aria-label={paused ? 'Пауза' : 'Іде запис'} data-tauri-drag-region />;
@@ -426,7 +454,7 @@ export default function IslandPage() {
 
   if (collapsed) {
     const micClass = micMuted ? 'isl-mini-muted' : missing.mic ? 'isl-src-warn' : micOff ? 'isl-src-off' : '';
-    const callClass = callIsMuted ? 'isl-mini-muted' : missing.system ? 'isl-src-warn' : callOff ? 'isl-src-off' : '';
+    const callClass = callIsMuted ? 'isl-mini-muted' : callWarn ? 'isl-src-warn' : callOff ? 'isl-src-off' : '';
     return (
       <div style={row}>
         <div ref={capsuleRef} className={`${capsuleClass} isl-compact`} data-tauri-drag-region>
@@ -436,7 +464,7 @@ export default function IslandPage() {
             {missing.mic ? <WarnIcon /> : <MicIcon off={micMuted || micOff} size={15} />}
           </span>
           <span className={`isl-mini ${callClass}`} role="img" aria-label={callTitle} title={callTitle} data-tauri-drag-region>
-            {missing.system ? <WarnIcon /> : <CallIcon off={callOff || callIsMuted} size={15} />}
+            {callWarn ? <WarnIcon /> : <CallIcon off={callOff || callIsMuted} size={15} />}
           </span>
           <button type="button" className="isl-btn isl-btn-ghost" onClick={toggleCollapsed} title="Розгорнути" aria-label="Розгорнути">
             <Chevron towards={outwards} />
@@ -484,19 +512,22 @@ export default function IslandPage() {
             {/* Call audio: a click mutes or unmutes it, as for the microphone */}
             <button
               type="button"
-              className={`isl-src ${callIsMuted ? 'isl-src-muted' : ''} ${missing.system ? 'isl-src-warn' : ''} ${callOff ? 'isl-src-off' : ''}`}
+              className={`isl-src ${callIsMuted ? 'isl-src-muted' : ''} ${callWarn ? 'isl-src-warn' : ''} ${callOff ? 'isl-src-off' : ''}`}
               onClick={() => {
                 if (callOff) return;
-                if (missing.system) focusMain();
-                else setCallMuted(!callMuted);
+                if (callWarn) {
+                  // The main window tells how to give the access
+                  focusMain();
+                  void emit('open-access-guide');
+                } else setCallMuted(!callMuted);
               }}
               disabled={callOff}
               aria-pressed={callIsMuted}
               aria-label={callTitle}
               title={callTitle}
             >
-              {missing.system ? <WarnIcon /> : <CallIcon off={callOff || callIsMuted} />}
-              {callOff || callIsMuted ? null : <Bars percent={missing.system ? 0 : callPercent} shift={(shift + 2) % BAR_WEIGHTS.length} />}
+              {callWarn ? <WarnIcon /> : <CallIcon off={callOff || callIsMuted} />}
+              {callOff || callIsMuted ? null : <Bars percent={callWarn ? 0 : callPercent} shift={(shift + 2) % BAR_WEIGHTS.length} />}
             </button>
           </>
         )}

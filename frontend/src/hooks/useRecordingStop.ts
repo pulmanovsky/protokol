@@ -95,10 +95,13 @@ export function useRecordingStop(
           message: string;
           folder_path?: string;
           meeting_name?: string;
+          /** What became of the recording's sound: 'saved' | 'not_kept' | 'pieces' | 'lost' */
+          sound?: string | null;
         }>('recording-stopped', async (event) => {
           // Create promise that resolves when sessionStorage is set (prevents race condition)
           recordingStoppedDataRef.current = (async () => {
-            const { folder_path, meeting_name } = event.payload;
+            const { folder_path, meeting_name, sound } = event.payload;
+            sessionStorage.setItem('last_recording_sound', sound ?? '');
 
             // Store folder_path and meeting_name for later use in handleRecordingStop
             if (folder_path) {
@@ -346,17 +349,35 @@ export function useRecordingStop(
           // Mark as completed
           setStatus(RecordingStatus.COMPLETED);
 
-          // Show success toast with navigation option
-          toast.success('Запис збережено', {
-            description: `Збережено фрагментів: ${freshTranscripts.length}`,
-            action: {
-              label: 'Відкрити',
-              onClick: () => {
-                router.push(`/meeting-details?id=${meetingId}`);
-              }
-            },
-            duration: 10000,
-          });
+          // Show success toast with navigation option. A recording whose
+          // sound was not saved says so: without it there are no speakers,
+          // no listening and no second recognition.
+          const sound = sessionStorage.getItem('last_recording_sound');
+          sessionStorage.removeItem('last_recording_sound');
+          const open = {
+            label: 'Відкрити',
+            onClick: () => {
+              router.push(`/meeting-details?id=${meetingId}`);
+            }
+          };
+          if (sound === 'lost') {
+            toast.error('Запис збережено без звуку', {
+              description: 'Стенограма є. Причину записано в журналі програми.',
+              action: open,
+            });
+          } else if (sound === 'pieces') {
+            toast.warning('Запис збережено, звук ще не зібрано', {
+              description: 'Частини звуку буде зібрано під час визначення спікерів.',
+              action: open,
+              duration: 10000,
+            });
+          } else {
+            toast.success('Запис збережено', {
+              description: `Збережено фрагментів: ${freshTranscripts.length}`,
+              action: open,
+              duration: 10000,
+            });
+          }
 
           // Auto-navigate after a short delay with source parameter
           setTimeout(() => {

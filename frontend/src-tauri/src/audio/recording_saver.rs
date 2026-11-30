@@ -46,6 +46,32 @@ pub struct DeviceInfo {
     pub system_audio: Option<String>,
 }
 
+/// What became of a recording's sound when the recording stopped
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    /// One file in the recording's folder
+    Saved,
+    /// «Зберігати аудіозаписи» is off: only the transcript is kept
+    NotKept,
+    /// Not joined into one file; its chunks are left in the folder and are
+    /// joined on the next try (`incremental_saver::join_left_chunks`)
+    Pieces,
+    /// Nothing of it is left
+    Lost,
+}
+
+impl Sound {
+    /// The word the interface gets with `recording-stopped`
+    pub fn code(self) -> &'static str {
+        match self {
+            Sound::Saved => "saved",
+            Sound::NotKept => "not_kept",
+            Sound::Pieces => "pieces",
+            Sound::Lost => "lost",
+        }
+    }
+}
+
 /// New recording saver using incremental saving strategy
 pub struct RecordingSaver {
     incremental_saver: Option<Arc<AsyncMutex<IncrementalAudioSaver>>>,
@@ -353,6 +379,18 @@ impl RecordingSaver {
         }
     }
 
+    /// What became of the sound of the recording that has just stopped
+    pub fn sound_after(&self, saved: &Result<Option<String>, String>) -> Sound {
+        match saved {
+            Ok(Some(_)) => Sound::Saved,
+            Ok(None) => Sound::NotKept,
+            Err(_) => match &self.meeting_folder {
+                Some(folder) if super::incremental_saver::has_left_chunks(folder) => Sound::Pieces,
+                _ => Sound::Lost,
+            },
+        }
+    }
+
     /// Stop and save using incremental saving approach
     ///
     /// # Arguments
@@ -397,6 +435,11 @@ impl RecordingSaver {
                 }
                 Err(e) => {
                     error!("❌ Failed to finalize incremental saver: {}", e);
+                    // The call's own channel and the levels are kept all the
+                    // same: they serve once the sound is joined from what is left
+                    if let Some(folder) = &self.meeting_folder {
+                        super::channel_track::finish(folder);
+                    }
                     return Err(format!("Failed to finalize audio: {}", e));
                 }
             }

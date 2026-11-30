@@ -142,8 +142,10 @@ pub async fn start_retranscription<R: Runtime>(
     result
 }
 
-/// Find audio file in meeting folder
-/// Tries common names first, then scans for any file with an audio extension
+/// The sound of a recording in its folder: the usual names first; then,
+/// when the recording's end was never joined (the app was closed, or the
+/// join failed at the stop), its chunks are joined now; then any file with
+/// an audio extension.
 pub(crate) fn find_audio_file(folder: &Path) -> Result<PathBuf> {
     let candidates = [
         "audio.mp4", "audio.m4a", "audio.wav", "audio.mp3",
@@ -155,6 +157,19 @@ pub(crate) fn find_audio_file(folder: &Path) -> Result<PathBuf> {
         let path = folder.join(name);
         if path.exists() {
             return Ok(path);
+        }
+    }
+
+    // Before any other file of the folder (the call's own channel is one):
+    // the whole recording may still lie there in chunks
+    match super::incremental_saver::join_left_chunks(folder) {
+        Ok(Some(path)) => return Ok(path),
+        Ok(None) => {}
+        Err(e) => {
+            // Said as it is: another file of the folder would pass for the
+            // whole recording while most of its sound waits in the chunks
+            log::warn!("The chunks left of a recording were not joined: {e}");
+            return Err(anyhow!("Звук цього запису лежить частинами в його папці, і зібрати їх в один файл не вдалося. Причину записано в журналі програми. Папка запису: {}", folder.display()));
         }
     }
 
@@ -171,7 +186,21 @@ pub(crate) fn find_audio_file(folder: &Path) -> Result<PathBuf> {
         }
     }
 
-    Err(anyhow!("No audio file found in: {}", folder.display()))
+    Err(anyhow!("{}", no_sound(folder)))
+}
+
+/// Why a recording has no sound, in the words the person sees
+fn no_sound(folder: &Path) -> String {
+    // `audio_file` is empty in a recording made with «Зберігати аудіозаписи» off
+    let not_kept = std::fs::read_to_string(folder.join("metadata.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|meta| meta.get("audio_file").and_then(|v| v.as_str()).map(str::is_empty))
+        .unwrap_or(false);
+    if not_kept {
+        return "Звук цього запису не зберігався: під час запису було вимкнено «Зберігати аудіозаписи» (Налаштування → Сховище).".to_string();
+    }
+    format!("У папці запису немає файла зі звуком: {}", folder.display())
 }
 
 /// Internal function to run retranscription
@@ -1022,7 +1051,37 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let result = find_audio_file(dir.path());
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("No audio file found"));
+        assert!(result.unwrap_err().to_string().contains("немає файла зі звуком"));
+    }
+
+    #[test]
+    fn a_recording_made_without_sound_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("metadata.json"), r#"{"version":"1.0","audio_file":"","status":"recording"}"#).unwrap();
+        let said = find_audio_file(dir.path()).unwrap_err().to_string();
+        assert!(said.contains("Зберігати аудіозаписи"), "{said}");
+        // A recording that was to have sound: only that there is none
+        std::fs::write(dir.path().join("metadata.json"), r#"{"version":"1.0","audio_file":"audio.mp4","status":"recording"}"#).unwrap();
+        let said = find_audio_file(dir.path()).unwrap_err().to_string();
+        assert!(said.contains("немає файла зі звуком"), "{said}");
+    }
+
+    #[test]
+    fn the_sound_left_in_chunks_is_found_before_the_calls_own_channel() {
+        let Some(ffmpeg) = crate::audio::ffmpeg::find_ffmpeg_path() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let chunks = dir.path().join(".checkpoints");
+        std::fs::create_dir_all(&chunks).unwrap();
+        let done = std::process::Command::new(&ffmpeg)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=2:c=pink:r=48000:a=0.2", "-ac", "1", "-c:a", "aac", "-f", "mp4"])
+            .arg(chunks.join("audio_chunk_000.mp4"))
+            .output()
+            .unwrap();
+        assert!(done.status.success());
+        std::fs::write(dir.path().join("system.m4a"), b"fake").unwrap();
+        let found = find_audio_file(dir.path()).unwrap();
+        assert_eq!(found.file_name().unwrap(), "audio.mp4");
+        assert!(!chunks.exists());
     }
 
     #[test]

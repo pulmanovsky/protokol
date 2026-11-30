@@ -227,15 +227,32 @@ impl StreamCall {
     }
 }
 
-/// The call of a recording by its Meet streams, when they were kept and fit it
-pub(crate) fn stream_call(folder: &Path, system: &[f32], levels: Option<&crate::audio::channel_track::ChannelLevels>, embedding_model: &Path) -> Option<StreamCall> {
+/// The call of a recording by its Meet streams, when they were kept and fit
+/// it. `step` hears how far the work is (0..1): the streams read, the call's
+/// tiles read, the speakers found, then their voices measured piece by piece.
+pub(crate) fn stream_call(
+    folder: &Path,
+    system: &[f32],
+    levels: Option<&crate::audio::channel_track::ChannelLevels>,
+    embedding_model: &Path,
+    step: &dyn Fn(f32),
+) -> Option<StreamCall> {
     let secs = system.len() as f64 / 16_000.0;
     let streams = super::slots::for_recording(folder, secs)?;
+    step(0.3);
     let call = crate::meet::frames::for_recording(folder, secs)?;
     let start = crate::meet::frames::recording_start_ms(folder)?;
+    step(0.4);
     let mut plan = super::slots::plan(&streams, &call, system, levels, start)?;
+    step(0.6);
+    // About one measurement per piece at most
+    let (expected, mut measured) = (plan.pieces.len().max(1) as f32, 0f32);
     let voices = match super::embedding::Embedder::open(embedding_model) {
-        Ok(mut embedder) => super::slots::voices(&streams, &mut plan, &mut |s| embedder.embed(s).ok().flatten()),
+        Ok(mut embedder) => super::slots::voices(&streams, &mut plan, &mut |s| {
+            measured += 1.0;
+            step(0.6 + 0.4 * (measured / expected).min(1.0));
+            embedder.embed(s).ok().flatten()
+        }),
         Err(e) => {
             warn!("Meet streams: the speakers' voices not measured: {e}");
             vec![Vec::new(); plan.names.len()]
@@ -304,10 +321,36 @@ pub async fn identify_with_stop(
             sqlx::query_scalar("SELECT transcript FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time").bind(meeting_id).fetch_all(&pool).await?;
         super::words::load(&folder).is_some_and(|w| super::words::matches_transcript(&w, &lines) && w.iter().all(|p| p.who.is_none()))
     };
+    // The voices take 15 → 30 % either way; what the streams' share of it
+    // has shown is not taken back when the call is then heard from the mix
+    let mut voices_at = 15u32;
     let by_streams: Option<StreamCall> = match (&system, crate::meet::split_on(&pool).await && !text_from_mix) {
         (Some(call_sound), true) => {
             let (dir, sound, lv, emb) = (folder.clone(), call_sound.clone(), levels.clone(), models.join(EMBEDDING_MODEL));
-            tokio::task::spawn_blocking(move || stream_call(&dir, &sound, lv.as_ref(), &emb)).await.ok().flatten()
+            let (tx, rx) = std::sync::mpsc::channel::<f32>();
+            let mut job = tokio::task::spawn_blocking(move || {
+                stream_call(&dir, &sound, lv.as_ref(), &emb, &|f| {
+                    let _ = tx.send(f);
+                })
+            });
+            loop {
+                tokio::select! {
+                    done = &mut job => break done.ok().flatten(),
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(700)) => {
+                        let mut f = None;
+                        while let Ok(v) = rx.try_recv() {
+                            f = Some(v);
+                        }
+                        if let Some(f) = f {
+                            let pct = 15 + (f.clamp(0.0, 1.0) * 15.0) as u32;
+                            if pct > voices_at {
+                                voices_at = pct;
+                                progress("diarizing", pct);
+                            }
+                        }
+                    }
+                }
+            }
         }
         _ => None,
     };
@@ -339,7 +382,8 @@ pub async fn identify_with_stop(
                     &stop_voices,
                 )
             });
-            let mut last = 15;
+            let from = voices_at.min(30);
+            let mut last = from;
             loop {
                 tokio::select! {
                     done = &mut job => break done??,
@@ -349,7 +393,7 @@ pub async fn identify_with_stop(
                             f = Some(v);
                         }
                         if let Some(f) = f {
-                            let pct = 15 + (f.clamp(0.0, 1.0) * 15.0) as u32;
+                            let pct = from + (f.clamp(0.0, 1.0) * (30 - from) as f32) as u32;
                             if pct > last {
                                 last = pct;
                                 progress("diarizing", pct);

@@ -65,7 +65,7 @@ export function PermissionsStep() {
       try {
         await invoke('open_system_settings');
       } catch {
-        toast.error('Дозвольте запис звуку: Системні параметри → Приватність і безпека → Запис екрана й аудіо системи', { duration: 12000 });
+        toast.error('Дозвольте запис звуку: Системні параметри → Приватність і безпека → Записування системного звуку й екрана', { duration: 12000 });
       }
       return;
     }

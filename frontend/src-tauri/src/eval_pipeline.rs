@@ -1359,7 +1359,7 @@ async fn run_streams() {
     let duration_s = system.len() as f64 / 16_000.0;
 
     let started = Instant::now();
-    let call = crate::speakers::commands::stream_call(&folder, &system, levels.as_ref(), &emb_model).expect("no streams for this recording, or they do not fit its sound");
+    let call = crate::speakers::commands::stream_call(&folder, &system, levels.as_ref(), &emb_model, &|_| {}).expect("no streams for this recording, or they do not fit its sound");
     let plan_s = started.elapsed().as_secs_f64();
     let plan = &call.plan;
     let speech = plan.speech_s();

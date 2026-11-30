@@ -41,8 +41,10 @@ pub async fn list_audio_devices() -> Result<Vec<AudioDevice>> {
     Ok(devices)
 }
 
-/// Trigger audio permission request on platforms that require it
-/// Returns Ok(true) if permission is granted, Ok(false) if denied, Err if something went wrong
+/// Opens the default microphone for half a second, which makes macOS put its
+/// question when it has not asked yet. Ok(true) says only that the microphone
+/// was opened; the way to ask is `permissions::ask_for_microphone`, and this
+/// is what it falls back to.
 pub fn trigger_audio_permission() -> Result<bool> {
     use log::info;
 
@@ -66,8 +68,9 @@ pub fn trigger_audio_permission() -> Result<bool> {
     // Build and start an input stream to trigger the permission request
     let stream = match device.build_input_stream(
         &config.into(),
-        |_data: &[f32], _: &cpal::InputCallbackInfo| {
-            // Do nothing, we just want to trigger the permission request
+        |data: &[f32], _: &cpal::InputCallbackInfo| {
+            // Real sound is proof of the access; silence proves nothing
+            crate::audio::permissions::sound_heard(&crate::audio::recording_state::DeviceType::Microphone, data);
         },
         |err| error!("Error in audio stream: {}", err),
         None,
@@ -88,8 +91,9 @@ pub fn trigger_audio_permission() -> Result<bool> {
     // Sleep briefly to allow the permission dialog to appear and for stream to actually work
     std::thread::sleep(std::time::Duration::from_millis(500));
 
-    // If we got here, permission was granted
-    info!("[trigger_audio_permission] Stream played successfully - permission granted");
+    // The stream opens also when macOS gives it only silence: whether the
+    // access is given is told by `permissions::microphone_access`
+    info!("[trigger_audio_permission] The microphone was opened");
 
     // Stop the stream
     drop(stream);
@@ -114,8 +118,8 @@ pub async fn verify_microphone_access() -> anyhow::Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    const NO_ACCESS: &str = "Протокол не має доступу до мікрофона. Дозвольте його: Системні параметри → Конфіденційність і безпека → Мікрофон.";
-    if super::lookup::microphone_permission() == Some(false) {
+    const NO_ACCESS: &str = "Протокол не має доступу до мікрофона. Дозвольте його: Системні параметри → Приватність і безпека → Мікрофон.";
+    if crate::audio::permissions::microphone_access() == crate::audio::permissions::Access::Denied {
         return Err(anyhow::anyhow!(NO_ACCESS));
     }
     // Not asked yet: macOS shows its question and the check waits for the
@@ -166,7 +170,7 @@ pub async fn verify_microphone_access() -> anyhow::Result<()> {
     match tokio::time::timeout(std::time::Duration::from_secs(60), check).await {
         Ok(joined) => joined.map_err(|e| anyhow::anyhow!("Microphone verification task failed: {}", e))?,
         Err(_) => Err(anyhow::anyhow!(
-            "Немає відповіді на запит доступу до мікрофона. Дозвольте доступ у запиті macOS або: Системні параметри → Конфіденційність і безпека → Мікрофон."
+            "Немає відповіді на запит доступу до мікрофона. Дозвольте доступ у запиті macOS або: Системні параметри → Приватність і безпека → Мікрофон."
         )),
     }
 }

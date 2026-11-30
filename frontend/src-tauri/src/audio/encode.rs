@@ -6,13 +6,38 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
 };
-use tracing::{debug, error};
+use log::{debug, error};
 
 pub struct AudioInput {
     pub data: Arc<Vec<f32>>,
     pub sample_rate: u32,
     pub channels: u16,
     pub device: Arc<AudioDevice>,
+}
+
+/// Makes a stretch of sound fit to be stored. A sample that is not a number
+/// (or is infinite) makes ffmpeg refuse the whole stretch it is in, and the
+/// recording was left without its sound over one such sample. They become
+/// silence; the rest is kept within ±1. Returns how many were replaced.
+pub fn sound_made_whole(samples: &mut [f32]) -> usize {
+    let mut replaced = 0;
+    for s in samples.iter_mut() {
+        if !s.is_finite() {
+            *s = 0.0;
+            replaced += 1;
+        } else {
+            *s = s.clamp(-1.0, 1.0);
+        }
+    }
+    replaced
+}
+
+/// What ffmpeg said: why it failed. All of it in one line: the cause comes
+/// first («Input contains (near) NaN/+-Inf»), what followed from it last.
+fn said(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    lines.join(" | ").chars().take(400).collect()
 }
 
 pub fn encode_single_audio(
@@ -35,6 +60,10 @@ pub fn encode_single_audio(
 
     let mut command = Command::new(ffmpeg_path);
     command
+        // Only what went wrong: it is what the journal gets. A file left at
+        // this place by a stretch that failed is written over: without `-y`
+        // ffmpeg gives up at once («already exists») and reads nothing
+        .args(["-v", "error", "-nostats", "-y"])
         .args([
             "-f",
             "f32le",
@@ -54,8 +83,8 @@ pub fn encode_single_audio(
             "+faststart", // Optimize for web streaming
             "-f",
             "mp4",
-            output_path.to_str().unwrap(),
         ])
+        .arg(output_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -70,33 +99,57 @@ pub fn encode_single_audio(
 
     debug!("FFmpeg command: {:?}", command);
 
-    #[allow(clippy::zombie_processes)]
-    let mut ffmpeg = command.spawn().expect("Failed to spawn FFmpeg process");
-    debug!("FFmpeg process spawned");
-    let mut stdin = ffmpeg.stdin.take().expect("Failed to open stdin");
+    // Nothing here may stop the app: a recording goes on without this stretch
+    let mut ffmpeg = command.spawn().map_err(|e| anyhow::anyhow!("ffmpeg did not start: {e}"))?;
+    let written = match ffmpeg.stdin.take() {
+        // ffmpeg closes its input when it gives up: why is in what it said
+        Some(mut stdin) => stdin.write_all(data),
+        None => Err(std::io::Error::other("ffmpeg takes no input")),
+    };
+    let output = ffmpeg.wait_with_output().map_err(|e| anyhow::anyhow!("ffmpeg did not finish: {e}"))?;
 
-    stdin.write_all(data)?;
-
-    debug!("Dropping stdin");
-    drop(stdin);
-    debug!("Waiting for FFmpeg process to exit");
-    let output = ffmpeg.wait_with_output().unwrap();
-    let status = output.status;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-
-    debug!("FFmpeg process exited with status: {}", status);
-    debug!("FFmpeg stdout: {}", stdout);
-    debug!("FFmpeg stderr: {}", stderr);
-
-    if !status.success() {
-        error!("FFmpeg process failed with status: {}", status);
-        error!("FFmpeg stderr: {}", stderr);
-        return Err(anyhow::anyhow!(
-            "FFmpeg process failed with status: {}",
-            status
-        ));
+    if !output.status.success() {
+        let why = said(&output.stderr);
+        error!("ffmpeg could not compress a stretch of sound ({}): {}", output.status, why);
+        return Err(anyhow::anyhow!("ffmpeg: {} ({})", why, output.status));
     }
+    written.map_err(|e| anyhow::anyhow!("the sound did not reach ffmpeg: {e}"))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_ffmpeg_said_is_one_line_with_the_cause_first() {
+        assert_eq!(said(b"[aac] Input contains (near) NaN/+-Inf\n\n  Terminating thread with return code -22\n"), "[aac] Input contains (near) NaN/+-Inf | Terminating thread with return code -22");
+        assert_eq!(said(b""), "");
+        assert_eq!(said("я".repeat(500).as_bytes()).chars().count(), 400);
+    }
+
+    #[test]
+    fn a_stretch_with_a_sample_that_is_not_a_number_is_refused_with_the_cause() {
+        if find_ffmpeg_path().is_none() { return };
+        let dir = tempfile::tempdir().unwrap();
+        let mut sound = vec![0.1f32; 48_000];
+        sound[24_000] = f32::NAN;
+        let refused = encode_single_audio(bytemuck::cast_slice(&sound), 48_000, 1, &dir.path().join("chunk.mp4")).unwrap_err().to_string();
+        assert!(refused.contains("NaN"), "{refused}");
+        // Made whole, the same stretch is stored, in the same place
+        assert_eq!(sound_made_whole(&mut sound), 1);
+        encode_single_audio(bytemuck::cast_slice(&sound), 48_000, 1, &dir.path().join("chunk.mp4")).unwrap();
+    }
+
+    #[test]
+    fn a_file_left_in_the_place_of_a_stretch_is_written_over() {
+        if find_ffmpeg_path().is_none() { return };
+        let dir = tempfile::tempdir().unwrap();
+        let place = dir.path().join("chunk.mp4");
+        std::fs::write(&place, b"what a stretch that failed left").unwrap();
+        let sound = vec![0.1f32; 48_000];
+        encode_single_audio(bytemuck::cast_slice(&sound), 48_000, 1, &place).unwrap();
+        assert!(std::fs::metadata(&place).unwrap().len() > 1_000);
+    }
 }

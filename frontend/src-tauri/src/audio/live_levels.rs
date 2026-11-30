@@ -88,6 +88,7 @@ pub fn record(device_type: &DeviceType, samples: &[f32]) {
     if samples.is_empty() {
         return;
     }
+    super::permissions::sound_heard(device_type, samples);
     let update = {
         let Ok(mut state) = LEVELS.lock() else { return };
         match device_type {
@@ -209,6 +210,7 @@ pub fn start_mic_preview(device_name: Option<String>) -> Result<(), String> {
             let on_samples = {
                 let acc = acc.clone();
                 move |mono: &[f32]| {
+                    crate::audio::permissions::sound_heard(&DeviceType::Microphone, mono);
                     let Ok(mut guard) = acc.lock() else { return };
                     guard.0.add(mono);
                     if guard.1.elapsed() >= EMIT_INTERVAL {

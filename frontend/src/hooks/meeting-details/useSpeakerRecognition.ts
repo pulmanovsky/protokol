@@ -29,6 +29,7 @@ export function useSpeakerRecognition(meetingId: string | undefined, onDone: () 
     } catch (e) {
       setProgress(null);
       console.warn('Speaker recognition not started', e);
+      toast.error(`Не вдалося почати розпізнавання спікерів: ${e}`);
     }
   }, [meetingId]);
 

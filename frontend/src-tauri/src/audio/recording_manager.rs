@@ -367,7 +367,10 @@ impl RecordingManager {
     }
 
     /// Save recording after transcription is complete
-    pub async fn save_recording_only<R: tauri::Runtime>(&mut self, app: &tauri::AppHandle<R>) -> Result<()> {
+    ///
+    /// The stop itself never fails over the sound; what became of the sound
+    /// is returned, so that the person is told when it was not saved.
+    pub async fn save_recording_only<R: tauri::Runtime>(&mut self, app: &tauri::AppHandle<R>) -> Result<super::recording_saver::Sound> {
         debug!("Saving recording with transcript chunks");
 
         // Get actual recording duration from state
@@ -375,7 +378,9 @@ impl RecordingManager {
         info!("Recording duration from state: {:?}s", recording_duration);
 
         // Save the recording with actual duration
-        match self.recording_saver.stop_and_save(app, recording_duration).await {
+        let saved = self.recording_saver.stop_and_save(app, recording_duration).await;
+        let sound = self.recording_saver.sound_after(&saved);
+        match saved {
             Ok(Some(file_path)) => {
                 info!("Recording saved successfully to: {}", file_path);
             }
@@ -383,13 +388,13 @@ impl RecordingManager {
                 debug!("Recording not saved (auto-save disabled or no audio data)");
             }
             Err(e) => {
-                error!("Failed to save recording: {}", e);
+                error!("Failed to save recording ({}): {}", sound.code(), e);
                 // Don't fail the stop operation if saving fails
             }
         }
 
         debug!("Recording save operation completed");
-        Ok(())
+        Ok(sound)
     }
 
     /// Stop recording and save audio (legacy method)

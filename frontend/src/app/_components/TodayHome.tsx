@@ -7,6 +7,8 @@ import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { CalendarEvent, PENDING_MEETING_TITLE_KEY, formatTime } from '@/components/CalendarReminder';
 import { PermissionWarning } from '@/components/PermissionWarning';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
+import { lacks, useAccess } from '@/lib/access';
+import { useAudioSources } from '@/lib/audioSources';
 import { SourcePicker } from '@/components/audio/SourcePicker';
 import { Upload, Video } from 'lucide-react';
 import { isMeetUrl, openCallLink, openMeet, watchCalendarEnd } from '@/lib/meet';
@@ -62,7 +64,15 @@ export function TodayHome() {
   const { openImportDialog } = useImportDialog();
   const router = useRouter();
   const { meetings, handleRecordingToggle, setCurrentMeeting } = useSidebar();
-  const { checkPermissions, isChecking, hasSystemAudio, hasMicrophone } = usePermissionCheck();
+  const devices = usePermissionCheck();
+  const { checkPermissions, isChecking } = devices;
+  // A device in the list is not yet macOS's leave to record from it
+  const [access, lookAtAccess] = useAccess();
+  const [audioSources] = useAudioSources();
+  const micNotAllowed = audioSources.micEnabled && lacks(access?.microphone);
+  const soundNotAllowed = audioSources.systemEnabled && lacks(access?.system_sound);
+  const hasMicrophone = devices.hasMicrophone && !micNotAllowed;
+  const hasSystemAudio = devices.hasSystemAudio && !soundNotAllowed;
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [now, setNow] = useState(() => new Date());
 
@@ -149,7 +159,11 @@ export function TodayHome() {
           <PermissionWarning
             hasMicrophone={hasMicrophone}
             hasSystemAudio={hasSystemAudio}
-            onRecheck={checkPermissions}
+            needsAccess={micNotAllowed || soundNotAllowed}
+            onRecheck={() => {
+              void lookAtAccess(true);
+              void checkPermissions();
+            }}
             isRechecking={isChecking}
           />
         )}

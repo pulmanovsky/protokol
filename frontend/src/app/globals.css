@@ -1115,6 +1115,14 @@ button:focus:not(:focus-visible) {
 }
 .dark .sheet-btn-red { background: #ff453a; }
 .sheet-btn-red:hover { filter: brightness(1.08); }
+/* The one thing to press in a sheet that is not a recording */
+.sheet-btn-blue,
+.sheet-btn-blue:hover {
+  background: var(--blue);
+  color: #ffffff;
+}
+.sheet-btn-blue:hover { filter: brightness(1.08); }
+.sheet-btn:disabled { opacity: 0.5; }
 
 /* Settings → Пам'ять → «Розпізнавання мовлення» (components/learning) */
 .learn-pill {
