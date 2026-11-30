@@ -15,6 +15,7 @@ import { MuteButton } from '@/components/audio/MuteButton';
 import { useLiveAudioLevels } from '@/hooks/useLiveAudioLevels';
 import { useAudioSources, useMicMute } from '@/lib/audioSources';
 import { lacks, openAccessGuide, useAccess } from '@/lib/access';
+import { useRecordingClock } from '@/lib/recordingClock';
 
 function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -24,25 +25,13 @@ function formatClock(totalSeconds: number): string {
   return `${hh}:${mm}:${ss}`;
 }
 
-/** Active recording time, re-synced from the backend and ticking locally in between */
-function useRecordingClock(): number {
+/** Active recording time: the core's count, running on by the real clock in between */
+function useActiveSeconds(): number {
   const { isRecording, isPaused, activeDuration } = useRecordingState();
-  const [seconds, setSeconds] = useState(0);
-
+  const [seconds, setSeconds] = useRecordingClock(isRecording && !isPaused);
   useEffect(() => {
-    if (activeDuration != null) setSeconds(activeDuration);
-  }, [activeDuration]);
-
-  useEffect(() => {
-    if (!isRecording) {
-      setSeconds(0);
-      return;
-    }
-    if (isPaused) return;
-    const timer = setInterval(() => setSeconds((v) => v + 1), 1000);
-    return () => clearInterval(timer);
-  }, [isRecording, isPaused]);
-
+    setSeconds(isRecording ? activeDuration ?? 0 : 0);
+  }, [activeDuration, isRecording]); // eslint-disable-line react-hooks/exhaustive-deps
   return seconds;
 }
 
@@ -57,7 +46,7 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
   const { transcripts, meetingTitle } = useTranscripts();
   const { isRecording, isPaused } = useRecordingState();
   const { selectedDevices } = useConfig();
-  const seconds = useRecordingClock();
+  const seconds = useActiveSeconds();
   const [glossaryCount, setGlossaryCount] = useState<number | null>(null);
 
   useEffect(() => {

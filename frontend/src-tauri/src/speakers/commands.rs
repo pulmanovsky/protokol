@@ -1166,7 +1166,7 @@ pub async fn merge_with(pool: &SqlitePool, meeting_id: &str, keep: &str, merge: 
         return Ok(());
     }
     let row = |who: &str| {
-        sqlx::query("SELECT label, name, centroid, speech_seconds FROM meeting_speakers WHERE meeting_id = ? AND (label = ? OR name = ?)")
+        sqlx::query("SELECT label, name, centroid, speech_seconds, meet_name FROM meeting_speakers WHERE meeting_id = ? AND (label = ? OR name = ?)")
             .bind(meeting_id.to_string())
             .bind(who.to_string())
             .bind(who.to_string())
@@ -1199,7 +1199,20 @@ pub async fn merge_with(pool: &SqlitePool, meeting_id: &str, keep: &str, merge: 
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM meeting_speakers WHERE meeting_id = ? AND label = ?").bind(meeting_id).bind(&lb).execute(&mut *tx).await?;
+    // A Meet participant's voice joined to a named one: the account is that
+    // person's from now on (as naming the voice would make it)
+    let (meet_a, meet_b): (Option<String>, Option<String>) = (a.get("meet_name"), b.get("meet_name"));
+    if meet_a.is_none() && meet_b.is_some() {
+        sqlx::query("UPDATE meeting_speakers SET meet_name = ? WHERE meeting_id = ? AND label = ?").bind(&meet_b).bind(meeting_id).bind(&la).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
+    if let (Some(name), Some(meet)) = (a.get::<Option<String>, _>("name"), meet_b.as_deref()) {
+        if meet_a.as_deref().is_none_or(|m| m == meet) {
+            super::meet_names::on_named(pool, meeting_id, &la, &name).await;
+        } else {
+            super::meet_names::link_account_of(pool, meet, &name).await;
+        }
+    }
     info!("Merged two voices of a meeting");
     Ok(())
 }

@@ -715,6 +715,10 @@ pub fn assign(pieces: &[PieceWords], turns: &[Turn]) -> Vec<(String, f64, f64, u
     turns.sort_by(|a, b| a.start.total_cmp(&b.start));
     // (word, time, speaker, piece end, starts a piece)
     let mut words: Vec<(String, f64, usize, f64, bool)> = Vec::new();
+    // Pieces in the order they start: a piece that came later but starts
+    // earlier would give a row that ends before it starts
+    let mut pieces: Vec<&PieceWords> = pieces.iter().collect();
+    pieces.sort_by(|a, b| a.start.total_cmp(&b.start));
     for p in pieces {
         for (k, (w, t)) in p.words.iter().enumerate() {
             let Some(s) = speaker_at(&turns, *t) else { continue };
@@ -763,7 +767,8 @@ pub fn assign(pieces: &[PieceWords], turns: &[Turn]) -> Vec<(String, f64, f64, u
         } else if let Some(last) = rows.last_mut() {
             last.0.push(' ');
             last.0.push_str(w);
-            last.2 = end;
+            // A row never ends earlier than it already reached
+            last.2 = last.2.max(end);
         }
     }
     rows
@@ -876,6 +881,18 @@ mod tests {
 
     fn turn(start: f64, end: f64, speaker: usize) -> Turn {
         Turn { start, end, speaker }
+    }
+
+    #[test]
+    fn a_row_never_ends_before_it_starts() {
+        // The second piece came later but starts earlier (pieces overlap)
+        let pieces = [
+            piece(10.0, 14.0, &[("перший", 10.2), ("рядок", 11.0), ("довгий", 13.5)]),
+            piece(9.0, 12.0, &[("ще", 9.1), ("слова", 9.6)]),
+        ];
+        let rows = assign(&pieces, &[Turn { start: 0.0, end: 20.0, speaker: 0 }]);
+        assert!(rows.iter().all(|(_, a, b, _)| b >= a), "{rows:?}");
+        assert_eq!(rows[0].0.split(' ').next(), Some("ще"));
     }
 
     fn piece(start: f64, end: f64, words: &[(&str, f64)]) -> PieceWords {

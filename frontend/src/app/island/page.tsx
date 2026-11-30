@@ -6,6 +6,7 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor } from '@tauri-apps/api/window';
 import { LogicalPosition } from '@tauri-apps/api/dpi';
 import { meterPercent, readStoredSources, SILENCE_RMS, useMicMute, useCallMute } from '@/lib/audioSources';
+import { useRecordingClock } from '@/lib/recordingClock';
 import { BAR_WEIGHTS, Bars, CallIcon, Chevron, DoneIcon, formatClock, MarkButton, MicIcon, PauseIcon, PlayIcon, Ring, StopIcon, WarnIcon, XIcon } from '@/components/capsule/parts';
 import { answerPrompt } from '@/components/MeetPrompt';
 import { useMeetLive, type MeetPrompt } from '@/lib/meet';
@@ -99,7 +100,7 @@ async function restorePosition(width: number) {
 export default function IslandPage() {
   const [phase, setPhase] = useState<Phase>('recording');
   const [state, setState] = useState<RecordingState>({ is_recording: true, is_paused: false, active_duration: 0 });
-  const [seconds, setSeconds] = useState(0);
+  const [seconds, setSeconds] = useRecordingClock(phase === 'recording' && !state.is_paused);
   const [levels, setLevels] = useState<Levels>({ mic_rms: 0, system_rms: 0, mic_active: true, system_active: true });
   const [shift, setShift] = useState(0);
   const [missing, setMissing] = useState({ mic: false, system: false });
@@ -185,12 +186,6 @@ export default function IslandPage() {
     const poll = setInterval(sync, 5000);
     return () => clearInterval(poll);
   }, [phase]);
-
-  useEffect(() => {
-    if (phase !== 'recording' || state.is_paused) return;
-    const tick = setInterval(() => setSeconds((v) => v + 1), 1000);
-    return () => clearInterval(tick);
-  }, [phase, state.is_paused]);
 
   // Levels and the recording lifecycle
   useEffect(() => {

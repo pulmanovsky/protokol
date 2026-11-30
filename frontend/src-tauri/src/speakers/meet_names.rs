@@ -29,6 +29,12 @@ pub const MEET: &str = "meet";
 /// Names for the voices of a meeting that came from Meet participants.
 /// `known`: names found by voice (changed in place). Returns where each name
 /// came from, and the names offered for confirmation («Name (?)»).
+///
+/// The name on a participant's tile says more than a voice heard through
+/// Meet: an account not linked yet is never named by voice alone. It is
+/// offered as the saved person whose name its tile shows (in either script)
+/// or as the tile's own name, until the secretary confirms it once; from then
+/// on the link names it at once.
 pub async fn resolve(
     pool: &SqlitePool,
     known: &mut [Option<String>],
@@ -43,10 +49,36 @@ pub async fn resolve(
         .unwrap_or_default()
         .into_iter()
         // The name typed in a person's card may differ in case from the tile
-        .map(|(m, p)| (m.to_lowercase(), p))
+        .map(|(m, p)| (account_key(&m), p))
         .collect();
+    let people = person_names(pool).await;
+    resolve_with(&links, &people, known, meet_names, shared, centroids, profiles)
+}
+
+/// The names of the saved people (with a voice or not), for matching tiles
+async fn person_names(pool: &SqlitePool) -> Vec<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT name FROM voice_profiles WHERE name NOT IN (SELECT name FROM hidden_speaker_names WHERE forgotten = 1)
+         UNION SELECT person FROM meet_accounts WHERE person IS NOT NULL",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
+
+/// [`resolve`] once the links (by [`account_key`]) and the saved names are read
+pub fn resolve_with(
+    links: &HashMap<String, String>,
+    people: &[String],
+    known: &mut [Option<String>],
+    meet_names: &[Option<String>],
+    shared: &[bool],
+    centroids: &[Vec<f32>],
+    profiles: &[VoiceProfile],
+) -> (HashMap<usize, &'static str>, HashMap<usize, String>) {
     let mut source: HashMap<usize, &'static str> = HashMap::new();
     let mut suggested: HashMap<usize, String> = HashMap::new();
+    let mut linked_here: Vec<String> = Vec::new();
     for k in 0..known.len() {
         let meet = meet_names.get(k).cloned().flatten();
         let by_voice = known[k].is_some();
@@ -63,7 +95,7 @@ pub async fn resolve(
             }
             continue;
         }
-        if let Some(person) = links.get(&m.to_lowercase()) {
+        if let Some(person) = links.get(&account_key(&m)) {
             let centroid = centroids.get(k).map(|c| c.as_slice()).unwrap_or(&[]);
             let similarity = profiles.iter().find(|p| &p.name == person).filter(|p| !centroid.is_empty() && p.embedding.len() == centroid.len()).map(|p| cosine(centroid, &p.embedding));
             if similarity.is_some_and(|s| s < UNSURE_SIMILARITY) {
@@ -74,24 +106,170 @@ pub async fn resolve(
             } else {
                 known[k] = Some(person.clone());
                 source.insert(k, LINK);
+                linked_here.push(person.clone());
             }
             continue;
         }
-        match known[k].as_deref() {
-            Some(n) if !n.ends_with('?') => {
+        // A new account: the saved person its tile names, or the tile's
+        // name; a voice names it only together with its tile
+        let by_name = person_by_name(&m, people);
+        match (known[k].as_deref(), by_name) {
+            (Some(n), Some(p)) if n == p => {
                 source.insert(k, VOICE);
             }
-            _ => {
-                // A new account: the name on its tile, or the saved person
-                // of that name, offered until confirmed
+            (_, Some(p)) => {
                 known[k] = None;
-                let same = profiles.iter().find(|p| p.name.to_lowercase() == m.to_lowercase());
-                suggested.insert(k, same.map(|p| p.name.clone()).unwrap_or(m));
-                source.insert(k, if same.is_some() { SAME_NAME } else { MEET });
+                suggested.insert(k, p);
+                source.insert(k, SAME_NAME);
+            }
+            (_, None) => {
+                known[k] = None;
+                suggested.insert(k, m);
+                source.insert(k, MEET);
             }
         }
     }
+    // A person a linked account names is not also another voice of the call
+    for k in 0..known.len() {
+        if source.get(&k) == Some(&VOICE) && known[k].as_deref().is_some_and(|n| linked_here.iter().any(|p| p == n.trim_end_matches('?'))) {
+            known[k] = None;
+            source.remove(&k);
+        }
+    }
     (source, suggested)
+}
+
+/// An account's name as links are looked up: case, spaces and the marks
+/// Meet adds to a tile («(Ви)», «(презентує)») do not matter
+pub fn account_key(meet_name: &str) -> String {
+    let mut s = meet_name.trim().to_string();
+    // A trailing «(…)» is Meet's, not the person's
+    while s.ends_with(')') {
+        match s.rfind('(') {
+            Some(i) if i > 0 => s = s[..i].trim_end().to_string(),
+            _ => break,
+        }
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// A word of a name as it sounds, written in Latin letters the same way
+/// for Cyrillic and Latin spellings («Тестовий», «Testovyi», «Testovy»)
+pub fn sound_key(word: &str) -> String {
+    let mut latin = String::new();
+    for c in word.to_lowercase().chars() {
+        let t: &str = match c {
+            'а' => "a",
+            'б' => "b",
+            'в' => "v",
+            'г' => "h",
+            'ґ' => "g",
+            'д' => "d",
+            'е' | 'ё' | 'э' => "e",
+            'є' => "ie",
+            'ж' => "zh",
+            'з' => "z",
+            'и' | 'ы' => "y",
+            'і' | 'ї' | 'й' => "i",
+            'к' => "k",
+            'л' => "l",
+            'м' => "m",
+            'н' => "n",
+            'о' => "o",
+            'п' => "p",
+            'р' => "r",
+            'с' => "s",
+            'т' => "t",
+            'у' => "u",
+            'ф' => "f",
+            'х' => "kh",
+            'ц' => "ts",
+            'ч' => "ch",
+            'ш' => "sh",
+            'щ' => "shch",
+            'ю' => "iu",
+            'я' => "ia",
+            'ь' | 'ъ' | '\'' | '’' | 'ʼ' | '`' => "",
+            c if c.is_ascii_alphabetic() => {
+                latin.push(c);
+                continue;
+            }
+            // Letters with marks (é, ö…) and anything else: dropped
+            _ => "",
+        };
+        latin.push_str(t);
+    }
+    // Spellings that differ for the same sound
+    let mut s = latin;
+    // (digits stand for sounds written with two letters, so later steps keep them)
+    for (from, to) in [("shch", "4"), ("sch", "4"), ("kh", "h"), ("zh", "2"), ("ch", "3"), ("sh", "5"), ("ts", "6"), ("tz", "6"), ("ck", "k"), ("c", "6"), ("ph", "f"), ("w", "v"), ("x", "ks"), ("q", "k"), ("g", "h"), ("y", "i"), ("j", "i")] {
+        s = s.replace(from, to);
+    }
+    // Doubled letters («ii» of «-ський» as «-sky», «nn»)
+    let mut out = String::new();
+    for c in s.chars() {
+        if out.ends_with(c) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn name_tokens(name: &str) -> Vec<String> {
+    name.split(|c: char| c.is_whitespace() || c == '-' || c == '.' || c == ',')
+        .map(sound_key)
+        .filter(|w| w.chars().count() >= 2)
+        .collect()
+}
+
+/// Edit distance between two short keys
+fn distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut prev = row[0];
+        row[0] = i;
+        for j in 1..=b.len() {
+            let cur = row[j];
+            row[j] = (row[j] + 1).min(row[j - 1] + 1).min(prev + usize::from(a[i - 1] != b[j - 1]));
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+fn same_word(a: &str, b: &str) -> bool {
+    a == b || (a.chars().count().min(b.chars().count()) >= 5 && distance(a, b) <= 1)
+}
+
+/// The saved person a tile's name names: the same name in any case or
+/// script, or every word of the saved name among the tile's words
+/// («Тестовий» ← «Petro Testovyi»). None when no one or several people fit.
+/// A short name («Тест») is not guessed from a full name: such an account
+/// is named once by hand and linked.
+pub fn person_by_name(meet_name: &str, people: &[String]) -> Option<String> {
+    let key = account_key(meet_name);
+    if let Some(p) = people.iter().find(|p| p.trim().to_lowercase() == key) {
+        return Some(p.clone());
+    }
+    let tile = name_tokens(&key);
+    if tile.is_empty() {
+        return None;
+    }
+    let fits: Vec<&String> = people
+        .iter()
+        .filter(|p| {
+            let words = name_tokens(p);
+            // A first name alone is too common to tell people apart
+            let enough = words.len() >= 2 || words.iter().any(|w| w.chars().count() >= 5);
+            enough && !words.is_empty() && words.iter().all(|w| tile.iter().any(|t| same_word(t, w)))
+        })
+        .collect();
+    match fits.as_slice() {
+        [one] => Some((*one).clone()),
+        _ => None,
+    }
 }
 
 /// Remembers the accounts a recording heard
@@ -156,6 +334,18 @@ pub async fn on_named(pool: &SqlitePool, meeting_id: &str, label: &str, name: &s
     }
     if link(pool, &meet, Some(name)).await.is_ok() {
         let _ = sqlx::query("UPDATE meeting_speakers SET name_source = ? WHERE meeting_id = ? AND label = ?").bind(LINK).bind(meeting_id).bind(label).execute(pool).await;
+    }
+}
+
+/// An account whose voice was joined to a named person's: linked to them
+/// (unless several people speak from it)
+pub async fn link_account_of(pool: &SqlitePool, meet_name: &str, name: &str) {
+    if name == ME_LABEL || name.ends_with('?') {
+        return;
+    }
+    let shared: Option<i64> = sqlx::query_scalar("SELECT shared FROM meet_accounts WHERE meet_name = ?").bind(meet_name).fetch_optional(pool).await.ok().flatten();
+    if shared != Some(1) {
+        let _ = link(pool, meet_name, Some(name)).await;
     }
 }
 
@@ -252,32 +442,29 @@ pub fn closest(centroid: &[f32], profiles: &[VoiceProfile]) -> Vec<(String, f32)
     out
 }
 
-/// The offer for one account: a sure voice, the same name (voice not
-/// against it), a similar voice, or no one
-pub fn offer(meet_name: &str, centroid: &[f32], profiles: &[VoiceProfile]) -> (Option<String>, &'static str, bool) {
-    let near = closest(centroid, profiles);
-    let same = profiles.iter().find(|p| p.name.to_lowercase() == meet_name.to_lowercase());
+/// The offer for one account: the saved person its tile names (unless the
+/// voice is against it), else a voice like a saved person's. A voice alone
+/// is never ticked at first, and a person already linked to another account
+/// is not offered by voice (Meet tells people by their tiles).
+pub fn offer(meet_name: &str, centroid: &[f32], profiles: &[VoiceProfile], people: &[String], linked: &[String]) -> (Option<String>, &'static str, bool) {
+    let near: Vec<(String, f32)> = closest(centroid, profiles);
     let sim_of = |name: &str| near.iter().find(|(n, _)| n == name).map(|(_, s)| *s);
-    if let Some((best, s)) = near.first() {
-        if *s >= NAME_SIMILARITY {
-            let both = same.is_some_and(|p| &p.name == best);
-            return (Some(best.clone()), if both { "name" } else { "voice" }, true);
+    if let Some(p) = person_by_name(meet_name, people) {
+        if !sim_of(&p).is_some_and(|s| s < UNSURE_SIMILARITY) {
+            return (Some(p), "name", true);
         }
     }
-    if let Some(p) = same {
-        return match sim_of(&p.name) {
-            Some(s) if s < UNSURE_SIMILARITY => (Some(p.name.clone()), "maybe", false),
-            _ => (Some(p.name.clone()), "name", true),
-        };
-    }
-    match near.first() {
+    match near.iter().find(|(n, _)| !linked.contains(n)) {
+        Some((best, s)) if *s >= NAME_SIMILARITY => (Some(best.clone()), "voice", false),
         Some((best, s)) if *s >= UNSURE_SIMILARITY => (Some(best.clone()), "maybe", false),
         _ => (None, "none", false),
     }
 }
 
 pub async fn link_candidates(pool: &SqlitePool, model: &str, meeting_id: &str) -> Result<Vec<LinkCandidate>> {
-    let people = profiles(pool, model).await;
+    let voices = profiles(pool, model).await;
+    let people = person_names(pool).await;
+    let linked: Vec<String> = sqlx::query_scalar("SELECT DISTINCT person FROM meet_accounts WHERE person IS NOT NULL").fetch_all(pool).await.unwrap_or_default();
     let rows = sqlx::query(
         "SELECT s.label, s.name, s.suggested, s.centroid, s.speech_seconds, s.meet_name, a.person, COALESCE(a.shared, 0) AS shared
          FROM meeting_speakers s LEFT JOIN meet_accounts a ON a.meet_name = s.meet_name
@@ -305,7 +492,7 @@ pub async fn link_candidates(pool: &SqlitePool, model: &str, meeting_id: &str) -
             continue;
         }
         let centroid = from_blob(r.get::<Vec<u8>, _>("centroid").as_slice());
-        let (person, reason, checked) = offer(&meet_name, &centroid, &people);
+        let (person, reason, checked) = offer(&meet_name, &centroid, &voices, &people, &linked);
         out.push(LinkCandidate { meet_name, label, shown, speech_seconds, person, reason: reason.into(), checked });
     }
     Ok(out)
@@ -433,19 +620,78 @@ mod tests {
     }
 
     #[test]
-    fn offers_follow_voice_then_name() {
+    fn offers_follow_tile_name_then_voice() {
         let people = vec![person("Перший", vec![1.0, 0.0, 0.0]), person("Другий", vec![0.0, 1.0, 0.0]), person("Третій", vec![0.0, 0.0, 1.0])];
-        // A sure voice
-        assert_eq!(offer("Петро Тестовий", &[0.95, 0.31, 0.0], &people), (Some("Перший".into()), "voice", true));
+        let names: Vec<String> = people.iter().map(|p| p.name.clone()).chain(["Петро Тестовий".to_string()]).collect();
+        // A sure voice alone is offered, not ticked
+        assert_eq!(offer("Інна Зразкова", &[0.95, 0.31, 0.0], &people, &names, &[]), (Some("Перший".into()), "voice", false));
+        // ...and not at all when that person has an account of their own
+        assert_eq!(offer("Інна Зразкова", &[0.95, 0.31, 0.0], &people, &names, &["Перший".into()]), (None, "none", false));
         // The same name and the voice agrees
-        assert_eq!(offer("Другий", &[0.1, 0.99, 0.0], &people), (Some("Другий".into()), "name", true));
+        assert_eq!(offer("Другий", &[0.1, 0.99, 0.0], &people, &names, &[]), (Some("Другий".into()), "name", true));
         // The same name, the voice says nothing either way
-        assert_eq!(offer("другий", &[], &people), (Some("Другий".into()), "name", true));
+        assert_eq!(offer("другий", &[], &people, &names, &[]), (Some("Другий".into()), "name", true));
+        // The same name in Latin letters
+        assert_eq!(offer("Petro Testovyi", &[], &people, &names, &[]), (Some("Петро Тестовий".into()), "name", true));
+        // The same name, but the voice is someone else's: the voice is offered
+        assert_eq!(offer("Другий", &[0.99, 0.1, 0.0], &people, &names, &[]), (Some("Перший".into()), "voice", false));
         // A similar voice only
-        assert_eq!(offer("Олена Тестова", &[0.55, 0.5, 0.6], &people), (Some("Третій".into()), "maybe", false));
+        assert_eq!(offer("Олена Тестова", &[0.55, 0.5, 0.6], &people, &names, &[]), (Some("Третій".into()), "maybe", false));
         // No one
-        assert_eq!(offer("Інша Особа", &[-0.5, -0.5, 0.3], &people), (None, "none", false));
+        assert_eq!(offer("Інша Особа", &[-0.5, -0.5, 0.3], &people, &names, &[]), (None, "none", false));
         assert_eq!(level_of(0.7), "high");
         assert_eq!(level_of(0.55), "medium");
+    }
+
+    #[test]
+    fn tile_names_match_saved_names_in_either_script() {
+        let people: Vec<String> = ["Петро Тестовий", "Олександр Зразковський", "Шевчук", "Ганна", "Тест", "Іван Коваль", "Іван Ковальчук"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(person_by_name("Petro Testovyi", &people).as_deref(), Some("Петро Тестовий"));
+        assert_eq!(person_by_name("petro testovy (Ви)", &people).as_deref(), Some("Петро Тестовий"));
+        assert_eq!(person_by_name("Oleksandr Zrazkovsky", &people).as_deref(), Some("Олександр Зразковський"));
+        assert_eq!(person_by_name("Alexander Zrazkovskiy", &people), None, "a first name spelt otherwise is a different word");
+        assert_eq!(person_by_name("Mykola Shevchuk", &people).as_deref(), Some("Шевчук"));
+        assert_eq!(person_by_name("Mykola Schewtschuk", &people), None);
+        assert_eq!(person_by_name("ПЕТРО ТЕСТОВИЙ", &people).as_deref(), Some("Петро Тестовий"));
+        // A first name alone tells no one apart; a short name is not guessed
+        assert_eq!(person_by_name("Hanna Prykladna", &people), None);
+        assert_eq!(person_by_name("Taras Testenko", &people), None);
+        // Two people fit: no one is offered
+        assert_eq!(person_by_name("Ivan Koval Kovalchuk", &people), None);
+        assert_eq!(person_by_name("Ivan Koval", &people).as_deref(), Some("Іван Коваль"));
+        assert_eq!(sound_key("Ковальчук"), sound_key("Kovalchuk"));
+        assert_eq!(sound_key("Зразковський"), sound_key("Zrazkovsky"));
+        assert_eq!(sound_key("Григорій"), sound_key("Hryhorii"));
+        assert_eq!(account_key("  Petro   Testovyi (Presenting) "), "petro testovyi");
+    }
+
+    fn resolve_one(links: &[(&str, &str)], people: &[&str], voice: Option<&str>, tile: &str) -> (Option<String>, Option<&'static str>, Option<String>) {
+        let links: HashMap<String, String> = links.iter().map(|(m, p)| (account_key(m), p.to_string())).collect();
+        let people: Vec<String> = people.iter().map(|s| s.to_string()).collect();
+        let mut known = vec![voice.map(String::from)];
+        let (source, suggested) = resolve_with(&links, &people, &mut known, &[Some(tile.into())], &[false], &[vec![]], &[]);
+        (known[0].clone(), source.get(&0).copied(), suggested.get(&0).cloned())
+    }
+
+    #[test]
+    fn a_new_account_is_never_named_by_voice_alone() {
+        // The voice is like someone else's: the tile's name is offered, not the voice's
+        assert_eq!(resolve_one(&[], &["Тест", "Зразок"], Some("Зразок"), "Taras Testenko"), (None, Some(MEET), Some("Taras Testenko".into())));
+        assert_eq!(resolve_one(&[], &["Тест", "Зразок"], Some("Зразок?"), "Taras Testenko"), (None, Some(MEET), Some("Taras Testenko".into())));
+        // Once linked (named by hand once), the account names its person at once
+        assert_eq!(resolve_one(&[("Taras Testenko", "Тест")], &["Тест", "Зразок"], Some("Зразок"), "taras testenko (Ви)"), (Some("Тест".into()), Some(LINK), None));
+        // The tile names a saved person: offered; with the voice agreeing: named
+        assert_eq!(resolve_one(&[], &["Петро Тестовий", "Зразок"], Some("Зразок"), "Petro Testovyi"), (None, Some(SAME_NAME), Some("Петро Тестовий".into())));
+        assert_eq!(resolve_one(&[], &["Петро Тестовий"], Some("Петро Тестовий"), "Petro Testovyi"), (Some("Петро Тестовий".into()), Some(VOICE), None));
+    }
+
+    #[test]
+    fn a_linked_person_is_not_also_another_voice() {
+        let links: HashMap<String, String> = [(account_key("Taras Testenko"), "Тест".to_string())].into_iter().collect();
+        let mut known = vec![Some("Зразок".to_string()), Some("Тест".to_string())];
+        let (source, _) = resolve_with(&links, &[], &mut known, &[Some("Taras Testenko".into()), None], &[false, false], &[vec![], vec![]], &[]);
+        assert_eq!(known, vec![Some("Тест".to_string()), None]);
+        assert_eq!(source.get(&0), Some(&LINK));
+        assert_eq!(source.get(&1), None);
     }
 }

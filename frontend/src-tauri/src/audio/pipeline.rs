@@ -11,6 +11,7 @@ use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolat
 use super::devices::AudioDevice;
 use super::recording_state::{AudioChunk, AudioError, RecordingState, DeviceType};
 use super::audio_processing::{audio_to_mono, LoudnessNormalizer, NoiseSuppressionProcessor, HighPassFilter};
+use super::echo::EchoCanceller;
 use super::vad::{ContinuousVadProcessor};
 
 /// How long a silence must last before the VAD closes a speech segment, and
@@ -26,26 +27,46 @@ use super::vad::{ContinuousVadProcessor};
 /// during continuous speech is tracked separately in #756.
 const VAD_REDEMPTION_TIME_MS: u32 = 500;
 
-/// Ring buffer for synchronized audio mixing
-/// Accumulates samples from mic and system streams until we have aligned windows
+/// Pairs the microphone and the system channel into windows of the same span.
+///
+/// Both channels come in pieces of their own size at moments of their own,
+/// so at any instant one of them is a few milliseconds ahead. A window is
+/// taken only when both have it whole: filling the shorter one with silence
+/// (as was done before) put a gap into one of the channels in nearly every
+/// window and moved the channels against each other by as much. Silence is
+/// filled in only for a channel that is absent or has stopped coming, and a
+/// channel that comes later is placed where it arrived.
 struct AudioMixerRingBuffer {
     mic_buffer: VecDeque<f32>,
     system_buffer: VecDeque<f32>,
-    window_size_samples: usize,  // Fixed mixing window (e.g., 50ms)
-    max_buffer_size: usize,  // Safety limit (e.g., 100ms)
+    window_size_samples: usize,
+    /// How far behind the other a channel may fall before it is taken as
+    /// stopped. Until then the other one waits for it
+    patience: usize,
+    max_buffer_size: usize,  // Safety limit
+    /// How far each channel has come on the common timeline: samples that
+    /// came plus silence filled in
+    mic_position: u64,
+    system_position: u64,
+    /// Has anything come from the channel yet?
+    mic_started: bool,
+    system_started: bool,
+    /// Silence put in place of a channel that had started and then stopped
+    /// coming, in samples; zero while the channel comes
+    mic_missed: u64,
+    system_missed: u64,
 }
 
 impl AudioMixerRingBuffer {
     fn new(sample_rate: u32) -> Self {
-        // Use 50ms windows for mixing
         let window_ms = 600.0;
         let window_size_samples = (sample_rate as f32 * window_ms / 1000.0) as usize;
-
-        // CRITICAL FIX: Increase max buffer to 400ms for system audio stability
-        // System audio (especially Core Audio on macOS) can have significant jitter
-        // due to sample-by-sample streaming → batching → channel transmission
-        // Accounts for: RNNoise buffering + Core Audio jitter + processing delays
-        let max_buffer_size = window_size_samples * 8;  // 400ms (was 200ms)
+        // A piece that is late by a hiccup of the system must not be taken
+        // for the end of its channel
+        let patience = window_size_samples * 2;
+        // The channels stay within `patience` of each other, so this limit
+        // is only a safeguard
+        let max_buffer_size = window_size_samples * 8;
 
         info!("🔊 Ring buffer initialized: window={}ms ({} samples), max={}ms ({} samples)",
               window_ms, window_size_samples,
@@ -55,28 +76,40 @@ impl AudioMixerRingBuffer {
             mic_buffer: VecDeque::with_capacity(max_buffer_size),
             system_buffer: VecDeque::with_capacity(max_buffer_size),
             window_size_samples,
+            patience,
             max_buffer_size,
+            mic_position: 0,
+            system_position: 0,
+            mic_started: false,
+            system_started: false,
+            mic_missed: 0,
+            system_missed: 0,
         }
     }
 
     fn add_samples(&mut self, device_type: DeviceType, samples: Vec<f32>) {
-        // Log buffer health periodically for diagnostics
-        static mut SAMPLE_COUNTER: u64 = 0;
-        unsafe {
-            SAMPLE_COUNTER += 1;
-            if SAMPLE_COUNTER % 200 == 0 {
-                debug!("📊 Ring buffer status: mic={} samples, sys={} samples (max={})",
-                       self.mic_buffer.len(), self.system_buffer.len(), self.max_buffer_size);
+        let rate = self.window_size_samples as f32 / 0.6;
+        let (buffer, position, started, missed, other) = match device_type {
+            DeviceType::Microphone => (&mut self.mic_buffer, &mut self.mic_position, &mut self.mic_started, &mut self.mic_missed, self.system_position),
+            DeviceType::System => (&mut self.system_buffer, &mut self.system_position, &mut self.system_started, &mut self.system_missed, self.mic_position),
+        };
+        // A channel that starts after the other, or comes again after it had
+        // stopped, is placed where it arrived: its piece ends where the
+        // other channel is now
+        if !*started || *missed > 0 {
+            let behind = other.saturating_sub(*position + samples.len() as u64).min(self.max_buffer_size as u64);
+            buffer.extend(std::iter::repeat(0.0).take(behind as usize));
+            *position += behind;
+            if *missed > 0 {
+                info!("The {} comes again after {:.1} s of silence put in its place",
+                      FROM[from(&device_type)], (*missed + behind) as f32 / rate);
             }
+            *started = true;
+            *missed = 0;
         }
+        *position += samples.len() as u64;
+        buffer.extend(samples);
 
-        match device_type {
-            DeviceType::Microphone => self.mic_buffer.extend(samples),
-            DeviceType::System => self.system_buffer.extend(samples),
-        }
-
-        // CRITICAL FIX: Add warnings before dropping samples
-        // This helps diagnose timing issues in production
         if self.mic_buffer.len() > self.max_buffer_size {
             warn!("⚠️ Microphone buffer overflow: {} > {} samples, dropping oldest {} samples",
                   self.mic_buffer.len(), self.max_buffer_size,
@@ -87,8 +120,6 @@ impl AudioMixerRingBuffer {
                   self.system_buffer.len(), self.max_buffer_size,
                   self.system_buffer.len() - self.max_buffer_size);
         }
-
-        // Safety: prevent buffer overflow (keep only last 200ms)
         while self.mic_buffer.len() > self.max_buffer_size {
             self.mic_buffer.pop_front();
         }
@@ -97,62 +128,64 @@ impl AudioMixerRingBuffer {
         }
     }
 
+    /// Does this channel hold up the other: it has less than a window, it
+    /// comes (it is neither absent nor stopped), and it is not yet so far
+    /// behind as to be taken for stopped?
+    fn waited_for(&self, device_type: DeviceType) -> bool {
+        let (own, comes, other) = match device_type {
+            DeviceType::Microphone => (self.mic_buffer.len(), self.mic_started && self.mic_missed == 0, self.system_buffer.len()),
+            DeviceType::System => (self.system_buffer.len(), self.system_started && self.system_missed == 0, self.mic_buffer.len()),
+        };
+        own < self.window_size_samples && comes && other < own + self.patience
+    }
+
     fn can_mix(&self) -> bool {
-        self.mic_buffer.len() >= self.window_size_samples ||
-        self.system_buffer.len() >= self.window_size_samples
+        let window = self.window_size_samples;
+        (self.mic_buffer.len() >= window || self.system_buffer.len() >= window)
+            && !self.waited_for(DeviceType::Microphone)
+            && !self.waited_for(DeviceType::System)
     }
 
     fn extract_window(&mut self) -> Option<(Vec<f32>, Vec<f32>)> {
         if !self.can_mix() {
             return None;
         }
-
-        // Extract mic window with zero-padding for incomplete buffers
-        // Zero-padding (silence) is preferred over last-sample-hold to prevent artifacts
-
-        // Extract mic window (or pad with zeros if insufficient data)
-        let mic_window = if self.mic_buffer.len() >= self.window_size_samples {
-            // Enough mic data - drain window
-            self.mic_buffer.drain(0..self.window_size_samples).collect()
-        } else if !self.mic_buffer.is_empty() {
-            // Some mic data but not enough - consume all + pad with zeros
-            let available: Vec<f32> = self.mic_buffer.drain(..).collect();
-            let mut padded = Vec::with_capacity(self.window_size_samples);
-            padded.extend_from_slice(&available);
-
-            // Use zero-padding (silence) to prevent repetition artifacts
-            // Zero-padding is inaudible at 48kHz sample rate
-            padded.resize(self.window_size_samples, 0.0);
-
-            padded
-        } else {
-            // No mic data - return silence
-            vec![0.0; self.window_size_samples]
-        };
-
-        // Extract system window (or pad with zeros if insufficient data)
-        let sys_window = if self.system_buffer.len() >= self.window_size_samples {
-            // Enough system data - drain window
-            self.system_buffer.drain(0..self.window_size_samples).collect()
-        } else if !self.system_buffer.is_empty() {
-            // Some system data but not enough - consume all + pad with zeros
-            let available: Vec<f32> = self.system_buffer.drain(..).collect();
-            let mut padded = Vec::with_capacity(self.window_size_samples);
-            padded.extend_from_slice(&available);
-
-            // Use zero-padding (silence) to prevent repetition artifacts
-            // Zero-padding is inaudible at 48kHz sample rate
-            padded.resize(self.window_size_samples, 0.0);
-
-            padded
-        } else {
-            // No system data - return silence
-            vec![0.0; self.window_size_samples]
-        };
-
+        // A channel that is absent or has stopped (only such a one has less
+        // than a window here) is filled with silence up to where the other
+        // one is; a channel that has a window is never touched
+        let window = self.window_size_samples;
+        let level = self.mic_buffer.len().max(self.system_buffer.len());
+        for (buffer, position, started, missed, name) in [
+            (&mut self.mic_buffer, &mut self.mic_position, self.mic_started, &mut self.mic_missed, FROM[0]),
+            (&mut self.system_buffer, &mut self.system_position, self.system_started, &mut self.system_missed, FROM[1]),
+        ] {
+            if buffer.len() >= window {
+                continue;
+            }
+            let silence = level - buffer.len();
+            buffer.extend(std::iter::repeat(0.0).take(silence));
+            *position += silence as u64;
+            if started {
+                if *missed == 0 {
+                    info!("The {name} has stopped coming: silence is put in its place");
+                }
+                *missed += silence as u64;
+            }
+        }
+        let mic_window = self.mic_buffer.drain(..window).collect();
+        let sys_window = self.system_buffer.drain(..window).collect();
         Some((mic_window, sys_window))
     }
 
+    /// What is left of both channels at the end, less than a window
+    fn take_rest(&mut self) -> (Vec<f32>, Vec<f32>) {
+        let len = self.mic_buffer.len().max(self.system_buffer.len());
+        let mut mic: Vec<f32> = self.mic_buffer.drain(..).collect();
+        let mut sys: Vec<f32> = self.system_buffer.drain(..).collect();
+        mic.resize(len, 0.0);
+        sys.resize(len, 0.0);
+        (mic, sys)
+    }
 }
 
 /// Simple audio mixer without aggressive ducking
@@ -179,6 +212,33 @@ fn make_whole(samples: &mut [f32], from: usize) {
     let replaced = samples.iter_mut().filter(|s| !s.is_finite()).map(|s| *s = 0.0).count();
     if replaced > 0 && NOT_NUMBERS[from].fetch_add(replaced, std::sync::atomic::Ordering::SeqCst) == 0 {
         warn!("The {} gave samples that are not numbers: they are recorded as silence", FROM[from]);
+    }
+}
+
+/// A test build can make the microphone hand over a sample that is not a
+/// number in every window
+#[cfg(feature = "test-hooks")]
+fn with_bad_sample(mut mic_window: Vec<f32>) -> Vec<f32> {
+    if std::env::var_os("PROTOKOL_TEST_BAD_SAMPLE").is_some() {
+        if let Some(first) = mic_window.first_mut() {
+            *first = f32::NAN;
+        }
+    }
+    mic_window
+}
+
+/// A test build can keep the two channels as they reach the mixer:
+/// PROTOKOL_TEST_DUMP_WINDOWS=<folder> adds each window to mic.f32 and
+/// sys.f32 there (mono, 32-bit float, little-endian, at the pipeline's rate).
+#[cfg(feature = "test-hooks")]
+fn dump_windows(mic: &[f32], sys: &[f32]) {
+    let Some(folder) = std::env::var_os("PROTOKOL_TEST_DUMP_WINDOWS") else { return };
+    let folder = std::path::PathBuf::from(folder);
+    for (name, samples) in [("mic.f32", mic), ("sys.f32", sys)] {
+        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(folder.join(name)) {
+            let _ = std::io::Write::write_all(&mut file, &bytes);
+        }
     }
 }
 
@@ -257,8 +317,8 @@ pub struct AudioCapture {
     // Audio enhancement processors (microphone only)
     noise_suppressor: Arc<std::sync::Mutex<Option<NoiseSuppressionProcessor>>>,
     high_pass_filter: Arc<std::sync::Mutex<Option<HighPassFilter>>>,
-    // EBU R128 normalizer for microphone audio (per-device, stateful)
-    normalizer: Arc<std::sync::Mutex<Option<LoudnessNormalizer>>>,
+    // The microphone's loudness is evened out in the pipeline, after the
+    // loudspeakers' sound has been taken out of it
     // Note: Using global recording timestamp for synchronization
 }
 
@@ -316,7 +376,7 @@ impl AudioCapture {
 
         // Initialize audio enhancement processors for MICROPHONE ONLY
         // System audio doesn't need enhancement (already clean)
-        let (noise_suppressor, high_pass_filter, normalizer) = if matches!(device_type, DeviceType::Microphone) {
+        let (noise_suppressor, high_pass_filter) = if matches!(device_type, DeviceType::Microphone) {
             // Initialize noise suppression (RNNoise) at 48kHz - CONDITIONAL based on flag
             let ns = if super::ffmpeg_mixer::RNNOISE_APPLY_ENABLED {
                 match NoiseSuppressionProcessor::new(TARGET_SAMPLE_RATE) {
@@ -342,23 +402,11 @@ impl AudioCapture {
                 Some(filter)
             };
 
-            // Initialize EBU R128 normalizer (professional loudness standard)
-            let norm = match LoudnessNormalizer::new(1, TARGET_SAMPLE_RATE) {
-                Ok(normalizer) => {
-                    info!("✅ EBU R128 normalizer initialized for microphone '{}' (target: -23 LUFS)", device.name);
-                    Some(normalizer)
-                }
-                Err(e) => {
-                    warn!("⚠️ Failed to create normalizer for microphone: {}, normalization disabled", e);
-                    None
-                }
-            };
-
-            (ns, hpf, norm)
+            (ns, hpf)
         } else {
             // System audio: no enhancement needed
             info!("ℹ️ System audio '{}' captured raw (no enhancement)", device.name);
-            (None, None, None)
+            (None, None)
         };
 
         // CRITICAL FIX: Initialize persistent resampler to preserve energy across chunks
@@ -426,7 +474,6 @@ impl AudioCapture {
             resampler_chunk_size: RESAMPLER_CHUNK_SIZE,
             noise_suppressor: Arc::new(std::sync::Mutex::new(noise_suppressor)),
             high_pass_filter: Arc::new(std::sync::Mutex::new(high_pass_filter)),
-            normalizer: Arc::new(std::sync::Mutex::new(normalizer)),
             // Using global recording time for sync
         }
     }
@@ -564,8 +611,8 @@ impl AudioCapture {
         super::live_levels::apply_mute(&self.device_type, &mut mono_data);
 
         // AUDIO ENHANCEMENT PIPELINE (Microphone Only)
-        // Processing order is critical: high-pass → noise suppression → normalization
-        // This ensures noise is removed before being amplified by the normalizer
+        // Processing order is critical: high-pass → noise suppression here,
+        // then echo cancelling → normalization in the pipeline
         if matches!(self.device_type, DeviceType::Microphone) {
             // STEP 1: Apply high-pass filter to remove low-frequency rumble (< 80 Hz)
             if let Ok(mut hpf_lock) = self.high_pass_filter.lock() {
@@ -610,20 +657,9 @@ impl AudioCapture {
                 }
             }
 
-            // STEP 3: Apply EBU R128 normalization (professional loudness standard)
-            if let Ok(mut normalizer_lock) = self.normalizer.lock() {
-                if let Some(ref mut normalizer) = *normalizer_lock {
-                    mono_data = normalizer.normalize_loudness(&mono_data);
-
-                    // Log normalization occasionally for debugging
-                    let chunk_id = self.chunk_counter.load(std::sync::atomic::Ordering::SeqCst);
-                    if chunk_id % 200 == 0 && !mono_data.is_empty() {
-                        let rms = (mono_data.iter().map(|&x| x * x).sum::<f32>() / mono_data.len() as f32).sqrt();
-                        let peak = mono_data.iter().map(|&x| x.abs()).fold(0.0f32, f32::max);
-                        debug!("🎤 After normalization chunk {}: RMS={:.4}, Peak={:.4}", chunk_id, rms, peak);
-                    }
-                }
-            }
+            // The loudness is evened out later, in the pipeline: there the
+            // loudspeakers' sound is taken out of the microphone first, so
+            // that the user's voice alone is measured
         }
 
         // Create audio chunk with stream-specific timestamp (get ID first for logging)
@@ -749,6 +785,14 @@ pub struct AudioPipeline {
     mixer: ProfessionalAudioMixer,
     // Recording sender for pre-mixed audio
     recording_sender_for_mixed: Option<mpsc::UnboundedSender<AudioChunk>>,
+    /// Takes the loudspeakers' sound out of the microphone channel
+    echo: EchoCanceller,
+    /// Evens out the loudness of the microphone, once the echo is out of it
+    voice_level: Option<LoudnessNormalizer>,
+    /// The time of the newest sound that came, for what is handed on at the end
+    last_timestamp: f64,
+    /// The end of both channels has been handed on
+    ended: bool,
 }
 
 impl AudioPipeline {
@@ -813,6 +857,15 @@ impl AudioPipeline {
         // Note: target_chunk_duration_ms is ignored - VAD controls segmentation now
         let _ = target_chunk_duration_ms;
 
+        // EBU R128 loudness for the microphone (target: -23 LUFS)
+        let voice_level = match LoudnessNormalizer::new(1, sample_rate) {
+            Ok(normalizer) => Some(normalizer),
+            Err(e) => {
+                warn!("⚠️ Failed to create normalizer for microphone: {}, normalization disabled", e);
+                None
+            }
+        };
+
         Ok(Self {
             receiver,
             transcription_sender,
@@ -829,6 +882,10 @@ impl AudioPipeline {
             ring_buffer,
             mixer,
             recording_sender_for_mixed: None,  // Will be set by manager
+            echo: EchoCanceller::new(sample_rate),
+            voice_level,
+            last_timestamp: 0.0,
+            ended: false,
         })
     }
 
@@ -884,78 +941,15 @@ impl AudioPipeline {
                     }
 
                     // STEP 1: Add raw audio to ring buffer for mixing
-                    // Microphone audio is already normalized at capture level (AudioCapture)
-                    // System audio remains raw
+                    self.last_timestamp = chunk.timestamp;
                     self.ring_buffer.add_samples(chunk.device_type.clone(), chunk.data);
 
                     // STEP 2: Mix audio in fixed windows when both streams have sufficient data
                     while self.ring_buffer.can_mix() {
-                        if let Some((mut mic_window, mut sys_window)) = self.ring_buffer.extract_window() {
-                            // A test build can make the microphone hand over a
-                            // sample that is not a number in every window
+                        if let Some((mic_window, sys_window)) = self.ring_buffer.extract_window() {
                             #[cfg(feature = "test-hooks")]
-                            if std::env::var_os("PROTOKOL_TEST_BAD_SAMPLE").is_some() {
-                                if let Some(first) = mic_window.first_mut() {
-                                    *first = f32::NAN;
-                                }
-                            }
-                            make_whole(&mut mic_window, 0);
-                            make_whole(&mut sys_window, 1);
-                            super::channel_track::push(&mic_window, &sys_window);
-                            // Simple mixing without aggressive ducking
-                            let mixed_clean = self.mixer.mix_window(&mic_window, &sys_window);
-
-                            // NO POST-GAIN NEEDED: Microphone already normalized by EBU R128 to -23 LUFS
-                            // This is broadcast-standard loudness (Netflix/YouTube/Spotify level)
-                            // System audio at natural levels
-                            // Previous 2x gain was causing excessive limiting/distortion
-                            let mixed_with_gain = mixed_clean;
-
-                            // STEP 3: Send mixed audio for transcription (VAD + Whisper)
-                            match self.vad_processor.process_audio(&mixed_with_gain) {
-                                Ok(speech_segments) => {
-                                    for segment in speech_segments {
-                                        let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;
-
-                                        if segment.samples.len() >= 800 {  // Minimum 50ms at 16kHz - matches Parakeet capability
-                                            info!("📤 Sending VAD segment: {:.1}ms, {} samples",
-                                                  duration_ms, segment.samples.len());
-
-                                            let transcription_chunk = AudioChunk {
-                                                data: segment.samples,
-                                                sample_rate: 16000,
-                                                timestamp: segment.start_timestamp_ms / 1000.0,
-                                                chunk_id: self.chunk_id_counter,
-                                                device_type: DeviceType::Microphone,  // Mixed audio
-                                            };
-
-                                            if let Err(e) = self.transcription_sender.send(transcription_chunk) {
-                                                warn!("Failed to send VAD segment: {}", e);
-                                            } else {
-                                                self.chunk_id_counter += 1;
-                                            }
-                                        } else {
-                                            debug!("⏭️ Dropping short VAD segment: {:.1}ms ({} samples < 800)",
-                                                   duration_ms, segment.samples.len());
-                                        }
-                                    }
-                                }
-                                Err(e) => {
-                                    warn!("⚠️ VAD error: {}", e);
-                                }
-                            }
-
-                            // STEP 4: Send mixed audio for recording (WAV file)
-                            if let Some(ref sender) = self.recording_sender_for_mixed {
-                                let recording_chunk = AudioChunk {
-                                    data: mixed_with_gain.clone(),
-                                    sample_rate: self.sample_rate,
-                                    timestamp: chunk.timestamp,
-                                    chunk_id: self.chunk_id_counter,
-                                    device_type: DeviceType::Microphone,  // Mixed audio
-                                };
-                                let _ = sender.send(recording_chunk);
-                            }
+                            let mic_window = with_bad_sample(mic_window);
+                            self.take_window(mic_window, sys_window);
                         }
                     }
                 }
@@ -977,8 +971,99 @@ impl AudioPipeline {
         Ok(())
     }
 
+    /// One window of both channels: the loudspeakers' sound out of the
+    /// microphone, then on to the timeline, the transcription and the recording
+    fn take_window(&mut self, mut mic_window: Vec<f32>, mut sys_window: Vec<f32>) {
+        make_whole(&mut mic_window, 0);
+        make_whole(&mut sys_window, 1);
+        #[cfg(feature = "test-hooks")]
+        dump_windows(&mic_window, &sys_window);
+        // Both channels come back later by the same span; nothing of them is lost
+        let (mic_window, sys_window) = self.echo.process(&mic_window, &sys_window);
+        self.hand_on(mic_window, sys_window);
+    }
+
+    /// The end of both channels: what had not filled a window, and what the
+    /// echo canceller still held
+    fn end_channels(&mut self) {
+        if self.ended {
+            return;
+        }
+        self.ended = true;
+        let (mic_rest, sys_rest) = self.ring_buffer.take_rest();
+        if !mic_rest.is_empty() {
+            self.take_window(mic_rest, sys_rest);
+        }
+        let (mic_end, sys_end) = self.echo.finish();
+        self.hand_on(mic_end, sys_end);
+    }
+
+    /// Cleaned microphone and system sound of the same span go to the
+    /// timeline, the transcription (VAD + Whisper) and the recording
+    fn hand_on(&mut self, mut mic_window: Vec<f32>, sys_window: Vec<f32>) {
+        if mic_window.is_empty() {
+            return;
+        }
+        // The loudness is measured on the microphone without the echo, so the
+        // loudspeakers' sound does not pass for the user's voice
+        if let Some(level) = self.voice_level.as_mut() {
+            mic_window = level.normalize_loudness(&mic_window);
+        }
+        super::channel_track::push(&mic_window, &sys_window);
+        // Simple mixing without aggressive ducking
+        let mixed = self.mixer.mix_window(&mic_window, &sys_window);
+
+        match self.vad_processor.process_audio(&mixed) {
+            Ok(speech_segments) => {
+                for segment in speech_segments {
+                    let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;
+
+                    if segment.samples.len() >= 800 {  // Minimum 50ms at 16kHz
+                        info!("📤 Sending VAD segment: {:.1}ms, {} samples",
+                              duration_ms, segment.samples.len());
+
+                        let transcription_chunk = AudioChunk {
+                            data: segment.samples,
+                            sample_rate: 16000,
+                            timestamp: segment.start_timestamp_ms / 1000.0,
+                            chunk_id: self.chunk_id_counter,
+                            device_type: DeviceType::Microphone,  // Mixed audio
+                        };
+
+                        if let Err(e) = self.transcription_sender.send(transcription_chunk) {
+                            warn!("Failed to send VAD segment: {}", e);
+                        } else {
+                            self.chunk_id_counter += 1;
+                        }
+                    } else {
+                        debug!("⏭️ Dropping short VAD segment: {:.1}ms ({} samples < 800)",
+                               duration_ms, segment.samples.len());
+                    }
+                }
+            }
+            Err(e) => {
+                warn!("⚠️ VAD error: {}", e);
+            }
+        }
+
+        // The mixed audio for the recording
+        if let Some(ref sender) = self.recording_sender_for_mixed {
+            let recording_chunk = AudioChunk {
+                data: mixed,
+                sample_rate: self.sample_rate,
+                timestamp: self.last_timestamp,
+                chunk_id: self.chunk_id_counter,
+                device_type: DeviceType::Microphone,  // Mixed audio
+            };
+            let _ = sender.send(recording_chunk);
+        }
+    }
+
     fn flush_remaining_audio(&mut self) -> Result<()> {
         info!("Flushing remaining audio from pipeline (processed {} chunks)", self.processed_chunks);
+
+        // The recording is stopping: the end of both channels goes on first
+        self.end_channels();
 
         // Flush any remaining audio from VAD processor and send segments to transcription
         match self.vad_processor.flush() {
@@ -1167,6 +1252,124 @@ mod tests {
         // uninterrupted speech. Batch import/retranscription use 2000ms.
         // See #679 and #756.
         assert_eq!(VAD_REDEMPTION_TIME_MS, 500);
+    }
+
+    /// Pieces of both channels as they come: the microphone in pieces of
+    /// `mic_piece` samples, the system channel in pieces of `sys_piece` that
+    /// start `sys_late` samples later; sample `i` of a channel has the value `i + 1`
+    fn windows_of(mic_piece: usize, sys_piece: usize, sys_late: usize, seconds: usize) -> Vec<(Vec<f32>, Vec<f32>)> {
+        let mut ring = AudioMixerRingBuffer::new(48_000);
+        let (mut mic_at, mut sys_at, mut windows) = (0usize, 0usize, Vec::new());
+        for now in 1..=seconds * 48_000 {
+            if now % mic_piece == 0 {
+                ring.add_samples(DeviceType::Microphone, (mic_at..mic_at + mic_piece).map(|i| (i + 1) as f32).collect());
+                mic_at += mic_piece;
+            }
+            if now > sys_late && (now - sys_late) % sys_piece == 0 {
+                ring.add_samples(DeviceType::System, (sys_at..sys_at + sys_piece).map(|i| (i + 1) as f32).collect());
+                sys_at += sys_piece;
+            }
+            while let Some(window) = ring.extract_window() {
+                windows.push(window);
+            }
+        }
+        windows
+    }
+
+    #[test]
+    fn two_live_channels_are_paired_without_silence_put_into_either() {
+        // Pieces of different sizes: at any instant one channel is a little ahead
+        for (mic_piece, sys_piece) in [(512, 1024), (480, 1024), (1024, 441), (512, 512)] {
+            let windows = windows_of(mic_piece, sys_piece, 7, 30);
+            assert!(windows.len() >= 48, "{} windows", windows.len());
+            let mic: Vec<f32> = windows.iter().flat_map(|w| w.0.iter().copied()).collect();
+            let sys: Vec<f32> = windows.iter().flat_map(|w| w.1.iter().copied()).collect();
+            assert!(mic.iter().enumerate().all(|(i, &x)| x == (i + 1) as f32), "the microphone is whole");
+            assert!(sys.iter().enumerate().all(|(i, &x)| x == (i + 1) as f32), "the system channel is whole");
+        }
+    }
+
+    #[test]
+    fn a_channel_that_starts_late_is_placed_where_it_arrived() {
+        // The system channel starts a second after the microphone
+        let windows = windows_of(512, 1024, 48_000, 5);
+        let sys: Vec<f32> = windows.iter().flat_map(|w| w.1.iter().copied()).collect();
+        let first = sys.iter().position(|&x| x != 0.0).unwrap();
+        assert!((46_900..=48_100).contains(&first), "its first sample is at {first}");
+        // From there on it is whole
+        assert!(sys[first..].iter().enumerate().all(|(i, &x)| x == (i + 1) as f32));
+        let mic: Vec<f32> = windows.iter().flat_map(|w| w.0.iter().copied()).collect();
+        assert!(mic.iter().enumerate().all(|(i, &x)| x == (i + 1) as f32));
+    }
+
+    #[test]
+    fn a_channel_that_is_absent_or_stops_is_silence() {
+        let mut ring = AudioMixerRingBuffer::new(48_000);
+        // Only the microphone: no waiting for a channel that never came
+        ring.add_samples(DeviceType::Microphone, vec![0.5; 28_800]);
+        assert_eq!(ring.extract_window(), Some((vec![0.5; 28_800], vec![0.0; 28_800])));
+        // The system channel comes, then stops: it is waited for until it
+        // is two windows behind
+        ring.add_samples(DeviceType::System, vec![0.25; 1_000]);
+        ring.add_samples(DeviceType::Microphone, vec![0.5; 28_800]);
+        assert_eq!(ring.extract_window(), None);
+        ring.add_samples(DeviceType::Microphone, vec![0.5; 28_800]);
+        assert_eq!(ring.extract_window(), None);
+        ring.add_samples(DeviceType::Microphone, vec![0.5; 1_000]);
+        let (mic, sys) = ring.extract_window().unwrap();
+        assert_eq!(mic, vec![0.5; 28_800]);
+        assert_eq!(sys[..1_000], [0.25; 1_000]);
+        assert_eq!(sys[1_000..], [0.0; 27_800]);
+        assert_eq!(ring.extract_window(), Some((vec![0.5; 28_800], vec![0.0; 28_800])));
+        assert_eq!(ring.extract_window(), None);
+        // Stopped, it is not waited for any more
+        ring.add_samples(DeviceType::Microphone, vec![0.5; 27_800]);
+        assert_eq!(ring.extract_window(), Some((vec![0.5; 28_800], vec![0.0; 28_800])));
+        // When it comes again, it is placed where it arrived
+        ring.add_samples(DeviceType::Microphone, vec![0.75; 2_000]);
+        ring.add_samples(DeviceType::System, vec![0.25; 500]);
+        ring.add_samples(DeviceType::Microphone, vec![0.75; 26_800]);
+        ring.add_samples(DeviceType::System, vec![0.25; 26_800]);
+        let (mic, sys) = ring.extract_window().unwrap();
+        assert_eq!(mic, vec![0.75; 28_800]);
+        assert_eq!(sys[..1_500], [0.0; 1_500]);
+        assert_eq!(sys[1_500..], [0.25; 27_300]);
+    }
+
+    #[test]
+    fn a_piece_that_is_late_does_not_break_its_channel() {
+        // The system channel hangs for 0.9 s, then gives all it held at once
+        let mut ring = AudioMixerRingBuffer::new(48_000);
+        let (mut mic, mut sys) = (Vec::new(), Vec::new());
+        let (mut mic_at, mut sys_at) = (0usize, 0usize);
+        for now in (480..=10 * 48_000).step_by(480) {
+            ring.add_samples(DeviceType::Microphone, (mic_at..now).map(|i| (i + 1) as f32).collect());
+            mic_at = now;
+            if !(96_000..139_200).contains(&now) {
+                ring.add_samples(DeviceType::System, (sys_at..now).map(|i| (i + 1) as f32).collect());
+                sys_at = now;
+            }
+            while let Some((mic_window, sys_window)) = ring.extract_window() {
+                mic.extend(mic_window);
+                sys.extend(sys_window);
+            }
+        }
+        assert!(mic.len() >= 9 * 48_000);
+        assert!(mic.iter().enumerate().all(|(i, &x)| x == (i + 1) as f32));
+        assert!(sys.iter().enumerate().all(|(i, &x)| x == (i + 1) as f32));
+    }
+
+    #[test]
+    fn what_is_left_at_the_end_is_given_whole_with_the_shorter_channel_filled() {
+        let mut ring = AudioMixerRingBuffer::new(48_000);
+        ring.add_samples(DeviceType::System, vec![0.25; 200]);
+        ring.add_samples(DeviceType::Microphone, vec![0.5; 300]);
+        assert!(!ring.can_mix());
+        let (mic, sys) = ring.take_rest();
+        assert_eq!(mic, vec![0.5; 300]);
+        assert_eq!(sys[..200], [0.25; 200]);
+        assert_eq!(sys[200..], [0.0; 100]);
+        assert_eq!(ring.take_rest(), (Vec::new(), Vec::new()));
     }
 
     #[test]

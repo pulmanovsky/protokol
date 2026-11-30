@@ -159,9 +159,23 @@ pub struct LoudnessNormalizer {
     ebur128: ebur128::EbuR128,
     limiter: TruePeakLimiter,
     gain_linear: f32,
+    /// The gain the loudness asks for; `gain_linear` follows it without a jump
+    gain_wanted: f32,
+    gain_step: f32,
     loudness_buffer: Vec<f32>,
     true_peak_limit: f32,
+    /// The power of the quietest stretch heard lately: the room without a voice
+    room_power: f32,
 }
+
+/// A stretch counts as a voice when it is this much stronger than the room
+/// (14 dB), and is not next to silence
+const VOICE_OVER_ROOM: f32 = 25.0;
+const VOICE_AT_LEAST: f32 = 1e-8;
+/// The room's power may be taken to grow by half a decibel a second
+const ROOM_GROWS: f32 = 1.0012;
+/// The loudness is never raised by more than this (30 dB)
+const MOST_GAIN: f32 = 31.6;
 
 impl LoudnessNormalizer {
     /// Create a new EBU R128 loudness normalizer
@@ -182,15 +196,28 @@ impl LoudnessNormalizer {
             ebur128,
             limiter: TruePeakLimiter::new(sample_rate),
             gain_linear: 1.0,
+            gain_wanted: 1.0,
+            // The gain covers most of a change within 50 ms
+            gain_step: 1.0 / (0.05 * sample_rate as f32),
             loudness_buffer: Vec::with_capacity(ANALYZE_CHUNK_SIZE),
             true_peak_limit,
+            room_power: 0.0,
         })
+    }
+
+    /// Is the stretch just gathered a voice? The room's own noise, and what
+    /// is left of the loudspeakers' sound, must not be measured: while nobody
+    /// speaks they would be taken for a quiet voice and made as loud as one.
+    fn hears_a_voice(&mut self) -> bool {
+        let power = self.loudness_buffer.iter().map(|x| x * x).sum::<f32>() / self.loudness_buffer.len().max(1) as f32;
+        self.room_power = if self.room_power == 0.0 || power < self.room_power { power } else { self.room_power * ROOM_GROWS };
+        power > VOICE_OVER_ROOM * self.room_power && power > VOICE_AT_LEAST
     }
 
     /// Normalize loudness using EBU R128 standard with true peak limiting
     ///
-    /// This maintains cumulative loudness measurements across all processed audio,
-    /// resulting in consistent normalization that sounds natural.
+    /// This maintains cumulative loudness measurements across all the voice
+    /// heard so far, resulting in consistent normalization that sounds natural.
     ///
     /// Target: -23 LUFS (professional broadcast standard for speech/dialog)
     /// Applies sample-by-sample with 10ms lookahead limiter to prevent clipping
@@ -208,16 +235,18 @@ impl LoudnessNormalizer {
             // Accumulate samples for loudness analysis
             self.loudness_buffer.push(sample);
 
-            // Analyze loudness every 512 samples
+            // Analyze loudness every 512 samples, where a voice is heard
             if self.loudness_buffer.len() >= ANALYZE_CHUNK_SIZE {
-                if let Err(e) = self.ebur128.add_frames_f32(&self.loudness_buffer) {
+                if !self.hears_a_voice() {
+                    // Not measured
+                } else if let Err(e) = self.ebur128.add_frames_f32(&self.loudness_buffer) {
                     warn!("Failed to add frames to EBU R128: {}", e);
                 } else {
                     // Update gain based on cumulative loudness
                     if let Ok(current_lufs) = self.ebur128.loudness_global() {
                         if current_lufs.is_finite() && current_lufs < 0.0 {
                             let gain_db = TARGET_LUFS - current_lufs;
-                            self.gain_linear = 10_f32.powf(gain_db as f32 / 20.0);
+                            self.gain_wanted = 10_f32.powf(gain_db as f32 / 20.0).min(MOST_GAIN);
                         }
                     }
                 }
@@ -225,6 +254,7 @@ impl LoudnessNormalizer {
             }
 
             // Apply gain and true peak limiting
+            self.gain_linear += (self.gain_wanted - self.gain_linear) * self.gain_step;
             let amplified = sample * self.gain_linear;
             let limited = self.limiter.process(amplified, self.true_peak_limit);
 
@@ -747,4 +777,70 @@ pub fn write_transcript_json_to_file(
     std::fs::write(&file_path, json_string)?;
 
     Ok(file_path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: u32 = 48_000;
+
+    /// Noise of a room at the given amplitude
+    fn room(seconds: f32, loud: f32) -> Vec<f32> {
+        let mut seed = 77u64;
+        (0..(seconds * RATE as f32) as usize)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                loud * (((seed >> 40) as f32) / (1u64 << 23) as f32 - 1.0)
+            })
+            .collect()
+    }
+
+    /// Syllables of a tone with pauses between them, over the room's noise
+    fn voice(seconds: f32, loud: f32, room_loud: f32) -> Vec<f32> {
+        room(seconds, room_loud)
+            .into_iter()
+            .enumerate()
+            .map(|(i, noise)| {
+                let t = i as f32 / RATE as f32;
+                let syllable = (t * 4.0).fract() < 0.6;
+                noise + if syllable { loud * (2.0 * std::f32::consts::PI * 220.0 * t).sin() } else { 0.0 }
+            })
+            .collect()
+    }
+
+    fn level(sound: &[f32]) -> f32 {
+        10.0 * (sound.iter().map(|x| x * x).sum::<f32>() / sound.len() as f32 + 1e-20).log10()
+    }
+
+    #[test]
+    fn the_rooms_noise_alone_is_not_made_loud() {
+        let mut normalizer = LoudnessNormalizer::new(1, RATE).unwrap();
+        let noise = room(8.0, 0.002);
+        let out = normalizer.normalize_loudness(&noise);
+        assert!((level(&out[RATE as usize..]) - level(&noise[RATE as usize..])).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_voice_is_brought_to_its_loudness_whatever_was_heard_before_it() {
+        let mut normalizer = LoudnessNormalizer::new(1, RATE).unwrap();
+        // Five seconds of the room, then a quiet voice
+        normalizer.normalize_loudness(&room(5.0, 0.002));
+        let quiet = voice(6.0, 0.02, 0.002);
+        let out = normalizer.normalize_loudness(&quiet);
+        let (heard, given) = (level(&out[3 * RATE as usize..]), level(&quiet[3 * RATE as usize..]));
+        assert!(heard > given + 6.0, "{given} dB became {heard} dB");
+        assert!(heard < -15.0 && heard > -32.0, "{heard} dB");
+    }
+
+    #[test]
+    fn the_loudness_is_never_raised_without_end() {
+        let mut normalizer = LoudnessNormalizer::new(1, RATE).unwrap();
+        // A voice at the edge of hearing over a room that is quieter still
+        let faint = voice(6.0, 0.0004, 0.00001);
+        let out = normalizer.normalize_loudness(&faint);
+        assert!(level(&out[3 * RATE as usize..]) < level(&faint[3 * RATE as usize..]) + 30.5);
+    }
 }

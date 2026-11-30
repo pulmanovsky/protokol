@@ -1,5 +1,6 @@
 'use client';
 
+import { useRecordingClock } from '@/lib/recordingClock';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -65,13 +66,11 @@ function useRecording(): [Rec, () => void] {
       subs.forEach((p) => p.then((f) => f()));
     };
   }, []);
-  useEffect(() => {
-    if (!rec.recording || rec.paused || rec.stopping) return;
-    const tick = setInterval(() => setRec((r) => ({ ...r, seconds: r.seconds + 1 })), 1000);
-    return () => clearInterval(tick);
-  }, [rec.recording, rec.paused, rec.stopping]);
+  // On screen the time runs on by the real clock between the core's readings
+  const [seconds, setSeconds] = useRecordingClock(rec.recording && !rec.paused && !rec.stopping);
+  useEffect(() => setSeconds(rec.seconds), [rec.seconds]); // eslint-disable-line react-hooks/exhaustive-deps
   const markStopping = () => setRec((r) => (r.recording ? { ...r, stopping: true } : r));
-  return [rec, markStopping];
+  return [{ ...rec, seconds }, markStopping];
 }
 
 function useLevels() {
