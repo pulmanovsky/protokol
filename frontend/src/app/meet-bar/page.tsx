@@ -215,8 +215,8 @@ export default function MeetBar() {
             className={`mcap-src ${callMuted ? 'mcap-muted' : ''}`}
             onClick={() => setCallMuted(!callMuted)}
             aria-pressed={callMuted}
-            title={callMuted ? 'Звук дзвінка вимкнено. Натисніть, щоб увімкнути' : 'Звук дзвінка записується. Натисніть, щоб вимкнути'}
-            aria-label={callMuted ? 'Звук дзвінка вимкнено' : 'Звук дзвінка записується'}
+            title={callMuted ? 'Звук комп’ютера вимкнено. Натисніть, щоб увімкнути' : 'Звук комп’ютера записується. Натисніть, щоб вимкнути'}
+            aria-label={callMuted ? 'Звук комп’ютера вимкнено' : 'Звук комп’ютера записується'}
           >
             <CallIcon off={callMuted} size={15} />
             {!callMuted && <Bars percent={callPercent} shift={(shift + 2) % BAR_WEIGHTS.length} />}

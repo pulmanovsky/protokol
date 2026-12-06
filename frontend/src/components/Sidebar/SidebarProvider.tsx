@@ -262,7 +262,12 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   ) => {
     stopSummaryPolling(meetingId);
     let pollCount = 0;
-    const maxPolls = 200;
+    // No fixed limit on the wait: the core bounds every model step itself and
+    // always ends with «completed», «error» or «cancelled». A big model on an
+    // hour-long meeting takes well over 15 minutes (about a minute per
+    // speaker block). Only a core that says nothing for 3 hours is
+    // taken as lost.
+    const maxPolls = (3 * 60 * 60) / 5;
     const poll = async () => {
       const entry = summaryPollsRef.current.get(meetingId);
       if (!entry || entry.processId !== processId || entry.inFlight) {
@@ -279,7 +284,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
             start: processId,
             end: null,
             data: null,
-            error: 'Документ не створено за 15 хвилин. Спробуйте ще раз або перевірте модель у Налаштуваннях.',
+            error: 'Документ не створено за 3 години. Спробуйте ще раз або перевірте модель у Налаштуваннях.',
           });
           if (summaryPollsRef.current.get(meetingId) === entry) {
             stopSummaryPolling(meetingId, processId);

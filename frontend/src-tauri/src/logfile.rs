@@ -87,6 +87,9 @@ static SCRUB: once_cell::sync::Lazy<Vec<(regex::Regex, &'static str)>> = once_ce
         (r#"(?i)(meeting(?:_name)?: Some\(")[^"]*"#, "${1}…"),
         (r"(?i)(notification: )[^\n]*", "${1}…"),
         (r"«[^»\n]*»", "«…»"),
+        // A web address keeps only its site: a calendar's secret iCal link
+        // carries the owner's address and key in its path
+        (r#"(https?://[^/\s"')]+)/[^\s"')]*"#, "${1}/…"),
     ]
     .into_iter()
     .filter_map(|(re, to)| regex::Regex::new(re).ok().map(|re| (re, to)))
@@ -199,7 +202,7 @@ fn hide_devices(line: &str) -> Option<String> {
 /// «for meeting: …» keeps a meeting id («meeting-…») and hides a title.
 pub(crate) fn scrub(line: &str) -> String {
     static FOR_MEETING: once_cell::sync::Lazy<Option<regex::Regex>> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?i)(for meeting: )([^,\n]*)").ok());
-    const MARKS: &[&str] = &["/Users/", "Movies/Protokol", "eeting", "otification", "«"];
+    const MARKS: &[&str] = &["/Users/", "Movies/Protokol", "eeting", "otification", "«", "http"];
     let devices_hidden = hide_devices(line);
     let line = devices_hidden.as_deref().unwrap_or(line);
     let chosen = lock(&RECORDINGS).as_ref().filter(|(mark, _)| line.contains(mark.as_str())).map(|(_, re)| re.clone());
@@ -917,6 +920,11 @@ mod tests {
         assert_eq!(scrub("Summary status for meeting-1a2b: pending, has_data: true, meeting_name: Some(\"Планування\")"), "Summary status for meeting-1a2b: pending, has_data: true, meeting_name: Some(\"…\")");
         assert_eq!(scrub("🚀 CALLED start_recording - Mic: None, System: None, Meeting: Some(\"Планування\")"), "🚀 CALLED start_recording - Mic: None, System: None, Meeting: Some(\"…\")");
         assert_eq!(scrub("✅ Incremental audio saver initialized for meeting: Планування"), "✅ Incremental audio saver initialized for meeting: …");
+        assert_eq!(
+            scrub("Calendar refresh failed: error sending request for url (https://calendar.example.org/calendar/ical/someone%40example.org/private-0123abcd/basic.ics): operation timed out"),
+            "Calendar refresh failed: error sending request for url (https://calendar.example.org/…): operation timed out"
+        );
+        assert_eq!(scrub("LLM at http://localhost:11434/api/chat"), "LLM at http://localhost:11434/…");
         assert_eq!(scrub("Decoding audio file: /Users/olena/Movies/Protokol/Планування (14)/system.m4a"), "Decoding audio file: ~/Movies/Protokol/…/system.m4a");
         assert_eq!(scrub("Showing notification: Документ готовий: Планування"), "Showing notification: …");
         assert_eq!(scrub("3 learned example(s) for «Планування (щотижня)»"), "3 learned example(s) for «…»");

@@ -11,6 +11,26 @@ import { requestAutoStart } from '@/lib/autoStart';
 
 /** The texts of the offer in the main window */
 export function promptTexts(prompt: Prompt): { title: string; body: string; yes: string; no: string } {
+  const browser = prompt.service || 'браузері';
+  if (prompt.kind === 'browser') {
+    // Without the meeting's link it is only known that the browser uses the microphone
+    return {
+      title: prompt.link ? `Нарада Google Meet відкрита в ${browser}` : `${browser} використовує мікрофон`,
+      body: prompt.link
+        ? 'Імена учасників і окремі голоси видно лише у вікні Протоколу. Без них спікерів буде розпізнано тільки за голосом.'
+        : 'Якщо це нарада Google Meet, відкрийте її у вікні Протоколу: лише там видно імена учасників і голос кожного окремо.',
+      yes: 'Відкрити в Протоколі',
+      no: 'Не зараз',
+    };
+  }
+  if (prompt.kind === 'hint') {
+    return {
+      title: `Закрийте нараду в ${browser}`,
+      body: 'Нараду відкрито у вікні Протоколу. Якщо вона лишиться відкритою і в браузері, ви будете в ній двічі, і звук повторюватиметься.',
+      yes: 'Зрозуміло',
+      no: '',
+    };
+  }
   if (prompt.kind === 'start') {
     return {
       title:
@@ -32,7 +52,7 @@ export function promptTexts(prompt: Prompt): { title: string; body: string; yes:
   };
 }
 
-export function answerPrompt(answer: 'start' | 'stop' | 'no') {
+export function answerPrompt(answer: 'start' | 'stop' | 'open' | 'no') {
   invoke('meet_prompt_answer', { answer }).catch((e) => console.error('Meet offer answer failed', e));
 }
 
@@ -85,7 +105,8 @@ export function MeetPrompt() {
 
   if (!prompt || inMeet) return null;
   const t = promptTexts(prompt);
-  const yes = prompt.kind === 'start' ? 'start' : 'stop';
+  const yes = prompt.kind === 'start' ? 'start' : prompt.kind === 'browser' ? 'open' : prompt.kind === 'hint' ? 'no' : 'stop';
+  const blue = prompt.kind === 'browser' || prompt.kind === 'hint';
 
   return (
     <Dialog open onOpenChange={(open) => !open && answerPrompt('no')}>
@@ -95,10 +116,12 @@ export function MeetPrompt() {
           <DialogDescription className="text-[13.5px] leading-[1.45] text-gray-700">{t.body}</DialogDescription>
         </DialogHeader>
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={() => answerPrompt('no')} className="sheet-btn">
-            {t.no}
-          </button>
-          <button type="button" onClick={() => answerPrompt(yes)} className="sheet-btn sheet-btn-red">
+          {t.no && (
+            <button type="button" onClick={() => answerPrompt('no')} className="sheet-btn">
+              {t.no}
+            </button>
+          )}
+          <button type="button" onClick={() => answerPrompt(yes)} className={`sheet-btn ${blue ? 'sheet-btn-blue' : 'sheet-btn-red'}`}>
             {prompt.kind === 'start' && <i aria-hidden="true" />}
             {t.yes}
           </button>

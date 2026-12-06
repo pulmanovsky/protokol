@@ -88,7 +88,7 @@ export function SourcePicker({ disabled = false, align = 'end' }: SourcePickerPr
   const change = async (next: { micEnabled: boolean; systemEnabled: boolean }) => {
     if (!next.micEnabled && !next.systemEnabled) {
       toast.error('Потрібне хоча б одне джерело звуку', {
-        description: 'Увімкніть мікрофон або звук дзвінка.',
+        description: 'Увімкніть мікрофон або звук комп’ютера.',
       });
       return;
     }
@@ -126,7 +126,7 @@ export function SourcePicker({ disabled = false, align = 'end' }: SourcePickerPr
         >
           {sources.micEnabled ? <Mic className="w-4 h-4 flex-none" /> : <MicOff className="w-4 h-4 flex-none" />}
           <span className="truncate">{micLabel}</span>
-          {sources.systemEnabled && <Volume2 className="w-4 h-4 flex-none text-[color:var(--muted-text)]" aria-label="і звук дзвінка" />}
+          {sources.systemEnabled && <Volume2 className="w-4 h-4 flex-none text-[color:var(--muted-text)]" aria-label="і звук комп’ютера" />}
           <ChevronDown className="w-4 h-4 flex-none text-[color:var(--muted-text)]" />
         </button>
       </PopoverTrigger>
@@ -160,7 +160,7 @@ export function SourcePicker({ disabled = false, align = 'end' }: SourcePickerPr
 
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
-            <span className="text-[13px] font-semibold text-gray-900">Звук дзвінка</span>
+            <span className="text-[13px] font-semibold text-gray-900">Звук комп’ютера</span>
             <span className="text-[12px] text-[color:var(--muted-text)]">
               Весь звук Mac: співрозмовники в Zoom, Meet, Teams
             </span>
@@ -168,7 +168,7 @@ export function SourcePicker({ disabled = false, align = 'end' }: SourcePickerPr
           <Switch
             checked={sources.systemEnabled}
             onCheckedChange={(checked) => change({ micEnabled: sources.micEnabled, systemEnabled: checked })}
-            aria-label="Записувати звук дзвінка"
+            aria-label="Записувати звук комп’ютера"
           />
         </div>
       </PopoverContent>

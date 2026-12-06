@@ -28,6 +28,8 @@ static MIC_MUTED: AtomicBool = AtomicBool::new(false);
 static CALL_MUTED: AtomicBool = AtomicBool::new(false);
 static MIC_ENABLED: AtomicBool = AtomicBool::new(true);
 static SYSTEM_ENABLED: AtomicBool = AtomicBool::new(true);
+/// The recording's sound is being kept on disk (false: the island says so at once)
+static SOUND_KEPT: AtomicBool = AtomicBool::new(true);
 
 #[derive(Default)]
 struct Accumulator {
@@ -75,6 +77,8 @@ pub struct LiveAudioLevels {
     /// The stream delivered samples since the last update
     pub mic_active: bool,
     pub system_active: bool,
+    /// The sound of this recording is being kept on disk
+    pub sound_kept: bool,
 }
 
 /// Called once at startup so the capture threads can emit events
@@ -109,11 +113,28 @@ pub fn record(device_type: &DeviceType, samples: &[f32]) {
             mic_muted: is_mic_muted(),
             mic_active,
             system_active,
+            sound_kept: is_sound_kept(),
         }
     };
     if let Some(app) = APP.get() {
         let _ = app.emit(LIVE_LEVELS_EVENT, &update);
     }
+}
+
+/// A new recording starts with its sound kept
+pub fn reset_sound_kept() {
+    SOUND_KEPT.store(true, Ordering::SeqCst);
+}
+
+/// The sound of the recording is not being kept: said once in the journal
+pub fn sound_not_kept(why: &str) {
+    if SOUND_KEPT.swap(false, Ordering::SeqCst) {
+        log::error!("The recording's sound is not being kept: {why}");
+    }
+}
+
+pub fn is_sound_kept() -> bool {
+    SOUND_KEPT.load(Ordering::SeqCst)
 }
 
 pub fn is_mic_muted() -> bool {

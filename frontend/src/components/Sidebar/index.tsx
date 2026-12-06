@@ -26,6 +26,8 @@ import { VisuallyHidden } from "@/components/ui/visually-hidden"
 import { MessageToast } from '../MessageToast';
 import Logo from '../Logo';
 import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents';
+import { recordStatus, refreshRecordStates, useRecordStates, withApproval, type RecordStatus } from '@/lib/recordState';
+import { RecordStatusLine } from '@/components/RecordStatus';
 import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
 import { popupNativeMenu } from '@/lib/nativeMenu';
@@ -318,7 +320,7 @@ const Sidebar: React.FC = () => {
 
       // Show success toast
       toast.success("Запис видалено", {
-        description: "Запис, стенограму і підсумок видалено"
+        description: "Звук, стенограму та документ видалено"
       });
 
       // If deleting the active meeting, navigate to home
@@ -447,20 +449,14 @@ const Sidebar: React.FC = () => {
 
   const meetingItems: SidebarItem[] = filteredSidebarItems.find(item => item.id === 'meetings')?.children ?? [];
   const recentItems = meetingItems.slice(0, 3);
-  // Under a recent meeting: «Затверджено» or how much of its transcript is checked
-  const [reviewed, setReviewed] = useState<Record<string, number>>({});
+  // Under a recent meeting: what it needs next (lib/recordState)
+  const { states: recordStates, progress: docProgress } = useRecordStates();
   useEffect(() => {
-    const load = () => invoke<Record<string, number>>('get_review_overview').then(setReviewed).catch(() => {});
-    load();
-    window.addEventListener('protokol:review-changed', load);
-    return () => window.removeEventListener('protokol:review-changed', load);
+    refreshRecordStates();
   }, [meetings]);
-  const statusOf = (id: string): { text: string; ok: boolean } | null => {
+  const statusOf = (id: string): RecordStatus | null => {
     const m = (meetings as CurrentMeeting[]).find((x) => x.id === id);
-    if (m?.status === 'approved') return { text: 'Затверджено', ok: true };
-    const r = reviewed[id];
-    if (r === undefined || r <= 0) return null;
-    return { text: r >= 0.999 ? 'Стенограму перевірено' : `Перевірено ${Math.round(r * 100)}%`, ok: r >= 0.999 };
+    return recordStatus(id, withApproval(recordStates[id], m?.status), docProgress);
   };
   const isSearchActive = searchQuery.trim().length > 0;
 
@@ -504,9 +500,7 @@ const Sidebar: React.FC = () => {
         >
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{item.title}</span>
-            {!withActions && statusOf(item.id) && (
-              <span className={`truncate text-[11px] ${statusOf(item.id)!.ok ? 'text-[#2fa66a]' : 'text-[color:var(--muted-text)]'}`}>{statusOf(item.id)!.text}</span>
-            )}
+            {!withActions && statusOf(item.id) && <RecordStatusLine status={statusOf(item.id)!} />}
           </span>
           {withActions && (
             <span className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">

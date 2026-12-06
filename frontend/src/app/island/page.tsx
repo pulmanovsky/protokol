@@ -37,6 +37,8 @@ interface Levels {
   system_rms: number;
   mic_active: boolean;
   system_active: boolean;
+  /** The recording's sound is being kept on disk */
+  sound_kept?: boolean;
 }
 
 function readJson<T>(key: string): T | null {
@@ -285,6 +287,22 @@ export default function IslandPage() {
     return () => clearTimeout(timer);
   }, [phase]);
 
+  // «Стенограма готова · документ: ще ≈ N хв» when its document is being made
+  const [docMinutes, setDocMinutes] = useState<number | null>(null);
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    const look = () =>
+      invoke<{ meetingId: string; plan: { minutesLeft: number | null } | null } | null>('api_document_progress')
+        .then((p) => {
+          const mine = p && (!meetingRef.current || p.meetingId === meetingRef.current);
+          setDocMinutes(mine ? p.plan?.minutesLeft ?? null : null);
+        })
+        .catch(() => {});
+    look();
+    const every = setInterval(look, 1000);
+    return () => clearInterval(every);
+  }, [phase]);
+
   // «Стенограма готова» closes on its own
   useEffect(() => {
     if (phase !== 'ready') return;
@@ -339,7 +357,36 @@ export default function IslandPage() {
     return (
       <div style={row}>
         <div ref={capsuleRef} className={`${capsuleClass} isl-prompt`} role="alertdialog" data-tauri-drag-region>
-          {prompt.kind === 'start' ? (
+          {prompt.kind === 'browser' ? (
+            <>
+              <span className="isl-text" data-tauri-drag-region>
+                {prompt.link
+                  ? `Нарада відкрита в ${prompt.service || 'браузері'}`
+                  : `${prompt.service || 'Браузер'} використовує мікрофон`}
+              </span>
+              <span className="isl-sub" data-tauri-drag-region>
+                {prompt.link ? '· імена учасників лише в Протоколі' : '· якщо це нарада Google Meet'}
+              </span>
+              <button type="button" className="isl-btn isl-btn-ghost isl-x" onClick={() => answerPrompt('no')} title="Не зараз" aria-label="Не зараз">
+                <XIcon />
+              </button>
+              <button type="button" className="isl-pill" onClick={() => answerPrompt('open')}>
+                Відкрити в Протоколі
+              </button>
+            </>
+          ) : prompt.kind === 'hint' ? (
+            <>
+              <span className="isl-text" data-tauri-drag-region>
+                Закрийте нараду в {prompt.service || 'браузері'}
+              </span>
+              <span className="isl-sub" data-tauri-drag-region>
+                · вона вже відкрита в Протоколі
+              </span>
+              <button type="button" className="isl-pill" onClick={() => answerPrompt('no')}>
+                Зрозуміло
+              </button>
+            </>
+          ) : prompt.kind === 'start' ? (
             <>
               <span className="isl-text" data-tauri-drag-region>
                 {prompt.source === 'call' ? 'Дзвінок відкрито' : 'Нарада в Meet почалась'}
@@ -402,6 +449,11 @@ export default function IslandPage() {
               <span className="isl-text" data-tauri-drag-region>
                 Стенограма готова
               </span>
+              {docMinutes !== null && (
+                <span className="isl-sub" data-tauri-drag-region>
+                  документ: ще ≈ {docMinutes} хв
+                </span>
+              )}
               <button type="button" className="isl-open" onClick={openTranscript}>
                 Відкрити
               </button>
@@ -422,6 +474,15 @@ export default function IslandPage() {
   const callIsMuted = callMuted && !callOff;
   // Shown as a warning: no access to the computer's sound, or a Meet call that is not heard
   const callWarn = !callOff && !callIsMuted && (soundNotAllowed || missing.system);
+  // Said at once: the recording goes on, but its sound is not kept (the main window says why)
+  const soundLost = levels.sound_kept === false;
+  const lostTitle = 'Звук запису не зберігається. Натисніть, щоб дізнатися, що робити.';
+  const lostChip = (compact: boolean) => (
+    <button type="button" className={`isl-lost ${compact ? 'isl-lost-compact' : ''}`} onClick={focusMain} title={lostTitle} aria-label={lostTitle}>
+      <WarnIcon />
+      {!compact && <span>Звук не зберігається</span>}
+    </button>
+  );
 
   const micTitle = micOff
     ? 'Мікрофон не записується: його вимкнено перед записом'
@@ -431,14 +492,14 @@ export default function IslandPage() {
         ? 'Звук з мікрофона не надходить понад 10 с. Перевірте мікрофон у Параметрах.'
         : 'Мікрофон записується. Натисніть, щоб вимкнути (⇧⌘M)';
   const callTitle = callOff
-    ? 'Звук дзвінка не записується: його вимкнено перед записом'
+    ? 'Звук комп’ютера не записується: його вимкнено перед записом'
     : callIsMuted
-      ? 'Звук дзвінка вимкнено. Натисніть, щоб увімкнути'
+      ? 'Звук комп’ютера вимкнено. Натисніть, щоб увімкнути'
     : soundNotAllowed
-      ? 'Протокол не має доступу до звуку комп\'ютера: звук дзвінка не записується. Натисніть, щоб надати доступ.'
+      ? 'Протокол не має доступу до звуку комп’ютера: голоси учасників дзвінка не записуються. Натисніть, щоб надати доступ.'
     : missing.system
-      ? 'Звук дзвінка Google Meet не надходить понад 10 с. Натисніть, щоб перевірити доступ до звуку комп\'ютера.'
-      : 'Звук дзвінка записується. Натисніть, щоб вимкнути';
+      ? 'Звук дзвінка Google Meet не надходить понад 10 с. Натисніть, щоб перевірити доступ до звуку комп’ютера.'
+      : 'Звук комп’ютера записується. Натисніть, щоб вимкнути';
 
   const dot = <span className={`isl-dot ${paused ? 'isl-dot-paused' : ''}`} aria-label={paused ? 'Пауза' : 'Іде запис'} data-tauri-drag-region />;
   const clock = (
@@ -455,6 +516,7 @@ export default function IslandPage() {
         <div ref={capsuleRef} className={`${capsuleClass} isl-compact`} data-tauri-drag-region>
           {dot}
           {clock}
+          {soundLost && lostChip(true)}
           <span className={`isl-mini ${micClass}`} role="img" aria-label={micTitle} title={micTitle} data-tauri-drag-region>
             {missing.mic ? <WarnIcon /> : <MicIcon off={micMuted || micOff} size={15} />}
           </span>
@@ -478,6 +540,7 @@ export default function IslandPage() {
       >
         {dot}
         {clock}
+        {soundLost && lostChip(false)}
         <span className="isl-sep" data-tauri-drag-region />
 
         {paused ? (

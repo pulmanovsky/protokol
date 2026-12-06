@@ -64,10 +64,9 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
         await handleSaveSummary(aiSummary);
       }
 
-      toast.success("Зміни збережено");
     } catch (error) {
       console.error('Failed to save changes:', error);
-      toast.error("Не вдалося зберегти зміни", { description: String(error) });
+      toast.error('Документ не збережено', { description: 'Зміни залишилися у вікні. Спробуйте ще раз.' });
     } finally {
       setIsSaving(false);
     }

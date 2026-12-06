@@ -45,6 +45,11 @@ function send(kind: string, message: string, source: string) {
   void invoke('api_journal_ui', { kind, message: message.slice(0, 400), source: source.slice(0, 200) }).catch(() => {});
 }
 
+/** The technical text a notice keeps behind «Подробиці»: kept in the journal too, for a problem report */
+export function journalNotice(title: string, details: string) {
+  send('notice', `${title} | ${details}`, 'notice');
+}
+
 /** Starts sending this window's errors to the journal; returns the undo */
 export function watchWindowErrors(windowName: string): () => void {
   const onError = (e: ErrorEvent) => {

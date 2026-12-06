@@ -1,0 +1,39 @@
+"use client";
+
+import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FilePlus, ListChecks, RefreshCw } from 'lucide-react';
+import type { RecordStatus, StatusIcon } from '@/lib/recordState';
+
+const ICONS: Record<StatusIcon, typeof Clock> = {
+  read: ListChecks,
+  clock: Clock,
+  refresh: RefreshCw,
+  approve: FileCheck2,
+  create: FilePlus,
+  check: CheckCircle2,
+  alert: AlertTriangle,
+};
+
+export function StatusIconOf({ status, className }: { status: RecordStatus; className?: string }) {
+  const Icon = ICONS[status.icon];
+  return <Icon className={className ?? 'w-3 h-3'} strokeWidth={2.4} aria-hidden="true" />;
+}
+
+/** The record's state as a chip: «Перевірте стенограму · 40%», «Затверджено» */
+export function RecordStatusChip({ status }: { status: RecordStatus }) {
+  return (
+    <span className={`rs-chip rs-${status.tone}`}>
+      <StatusIconOf status={status} />
+      {status.chip}
+    </span>
+  );
+}
+
+/** The same state as a small line under a title (the sidebar) */
+export function RecordStatusLine({ status }: { status: RecordStatus }) {
+  return (
+    <span className={`rs-line rs-${status.tone} flex items-center gap-[5px] text-[11.5px] leading-tight truncate`}>
+      <StatusIconOf status={status} className="w-3 h-3 flex-none" />
+      <span className="truncate">{status.chip}</span>
+    </span>
+  );
+}

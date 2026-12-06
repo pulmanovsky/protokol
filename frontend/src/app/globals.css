@@ -964,6 +964,22 @@ button:focus:not(:focus-visible) {
   color: var(--isl-muted-fg);
 }
 .isl-src-warn { color: var(--isl-warn); }
+/* The recording goes on, but its sound is not kept */
+.isl-lost {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 15px;
+  border: 0;
+  background: var(--isl-red);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.isl-lost-compact { width: 30px; padding: 0; justify-content: center; }
 .isl-src-off { color: var(--isl-fg2); opacity: 0.7; }
 .isl-src-off:hover,
 .isl-src-static:hover { background: transparent; }
@@ -3391,6 +3407,16 @@ kbd {
   margin-left: -2px;
   color: var(--muted-text);
 }
+/* The transcript's own toolbar (its panel is the container): «Копіювати» and
+   «Експорт» keep only their icons when the panel is narrow */
+@container (max-width: 600px) {
+  .transcript-bar .tb-btn .tb-label {
+    display: none;
+  }
+  .transcript-bar .tb-btn {
+    padding: 0 8px;
+  }
+}
 @container tvbar (max-width: 640px) {
   .tb-btn .tb-label {
     display: none;
@@ -4451,4 +4477,37 @@ html[data-text-size="small"] {
 }
 html[data-text-size="large"] {
   --reading-scale: 1.15;
+}
+
+/* ---------- The state of a record (lib/recordState): one look in every list ---------- */
+.rs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rs-line { color: var(--rs-fg); }
+.rs-action { --rs-bg: var(--blue-tint); --rs-fg: var(--blue-strong); }
+.rs-progress { --rs-bg: var(--control-fill); --rs-fg: var(--muted-text); }
+.rs-update { --rs-bg: rgba(255, 149, 0, 0.14); --rs-fg: #9a4600; }
+.rs-problem { --rs-bg: rgba(255, 59, 48, 0.12); --rs-fg: #b8261c; }
+.rs-done { --rs-bg: var(--green-tint); --rs-fg: var(--green-text); }
+.dark .rs-update { --rs-bg: rgba(255, 159, 10, 0.18); --rs-fg: #ffb84d; }
+.dark .rs-problem { --rs-bg: rgba(255, 69, 58, 0.18); --rs-fg: #ff8a80; }
+.rs-chip { background: var(--rs-bg); color: var(--rs-fg); }
+.rs-badge {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--rs-bg);
+  color: var(--rs-fg);
 }

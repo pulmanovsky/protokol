@@ -1,15 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { importModelsFromFolder } from '@/lib/importModels';
 import { OnboardingContainer } from '../OnboardingContainer';
 import { useOnboarding } from '@/contexts/OnboardingContext';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 export function SetupOverviewStep() {
   const { goNext } = useOnboarding();
@@ -36,7 +29,7 @@ export function SetupOverviewStep() {
     {
       number: 2,
       type: 'summarization',
-      title: 'Завантажити модель для підсумків',
+      title: 'Завантажити модель для документа',
     },
   ];
 
@@ -47,7 +40,7 @@ export function SetupOverviewStep() {
   return (
     <OnboardingContainer
       title="Що потрібно для роботи"
-      description="Протокол працює локально, тому спершу завантажимо дві моделі: для розпізнавання мовлення і для складання підсумків."
+      description="Протокол працює лише на цьому Mac, тому спершу потрібно завантажити дві моделі: для розпізнавання мовлення і для створення документа."
       step={2}
       totalSteps={isMac ? 4 : 3}
     >
@@ -65,21 +58,6 @@ export function SetupOverviewStep() {
                     <h3 className="font-medium text-gray-900 flex items-center gap-2">
                         Крок {step.number}. {step.title}
 
-                        {step.type === "summarization" && (
-                            <TooltipProvider>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                <button className="text-gray-400 hover:text-gray-600">
-                                    <Info className="w-4 h-4" />
-                                </button>
-                                </TooltipTrigger>
-                                <TooltipContent className="max-w-xs text-sm">
-                                У налаштуваннях можна обрати й зовнішній сервіс (OpenAI, Claude,
-                                Ollama). Тоді текст стенограми надсилатиметься цьому сервісу.
-                                </TooltipContent>
-                            </Tooltip>
-                            </TooltipProvider>
-                        )}
                         </h3>
                   </div>
                 </div>

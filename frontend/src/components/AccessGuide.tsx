@@ -9,6 +9,7 @@ import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useAudioSources } from '@/lib/audioSources';
 import { lacks, onOpenAccessGuide, openAccessGuide, SETTINGS_NAMES, useAccess, type Access, type AccessState } from '@/lib/access';
 import { toast } from '@/lib/notice';
+import { useInstallGuideBusy } from '@/lib/install';
 
 /** A little after launch, so the window is drawn first */
 const FIRST_LOOK_MS = 1500;
@@ -74,6 +75,8 @@ export function AccessGuide() {
   const [asking, setAsking] = useState(false);
   const offered = useRef(false);
   const wasMissing = useRef(false);
+  // The window about this copy of the app comes first
+  const installBusy = useInstallGuideBusy();
 
   const micMissing = sources.micEnabled && lacks(access?.microphone);
   const soundMissing = sources.systemEnabled && lacks(access?.system_sound);
@@ -81,13 +84,13 @@ export function AccessGuide() {
 
   // Once per launch, by itself; never over a recording
   useEffect(() => {
-    if (!access || offered.current || isRecording || !missing) return;
+    if (!access || offered.current || isRecording || !missing || installBusy) return;
     const first = setTimeout(() => {
       offered.current = true;
       setOpen(true);
     }, FIRST_LOOK_MS);
     return () => clearTimeout(first);
-  }, [access, isRecording, missing]);
+  }, [access, isRecording, missing, installBusy]);
 
   // «Надати доступ» anywhere in the app, also from the corner panel
   useEffect(() => {
@@ -123,7 +126,7 @@ export function AccessGuide() {
   sourcesRef.current = sources;
   const warn = useCallback((now: AccessState | null) => {
     if (!now || !sourcesRef.current.systemEnabled || !lacks(now.system_sound)) return;
-    toast.error('Звук дзвінка не записується', {
+    toast.error('Звук комп’ютера не записується', {
       id: NOTICE_ID,
       description: 'Протокол не має доступу до звуку комп\'ютера: голосів учасників у записі не буде.',
       duration: Infinity,

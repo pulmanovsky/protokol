@@ -1,8 +1,6 @@
 'use client';
 
 import { createContext, useContext, useCallback, ReactNode } from 'react';
-import { useConfig } from './ConfigContext';
-import { toast } from '@/lib/notice';
 
 interface ImportDialogContextType {
   openImportDialog: (filePath?: string | null) => void;
@@ -22,19 +20,9 @@ interface ImportDialogProviderProps {
 }
 
 export function ImportDialogProvider({ children, onOpen }: ImportDialogProviderProps) {
-  const { betaFeatures } = useConfig();
-
   const openImportDialog = useCallback((filePath?: string | null) => {
-    // Gate: Check beta feature flag before opening dialog
-    if (!betaFeatures.importAndRetranscribe) {
-      toast.error('Імпорт вимкнено в налаштуваннях', {
-        description: 'Увімкніть імпорт аудіо в Налаштуваннях.'
-      });
-      return;
-    }
-
     onOpen(filePath);
-  }, [onOpen, betaFeatures]);
+  }, [onOpen]);
 
   return (
     <ImportDialogContext.Provider value={{ openImportDialog }}>

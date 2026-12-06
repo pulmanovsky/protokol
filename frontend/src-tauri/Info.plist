@@ -8,6 +8,8 @@
     <string>This application needs screen recording permission to capture system audio during meetings.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>This application needs permission to capture system audio output for meeting transcription and recording.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>When a Google Meet call is open in your browser and you choose to open it in this application's window, the address of the meeting's tab is read from the browser. Nothing else is read or changed.</string>
     <key>NSCameraUsageDescription</key>
     <string>This application needs camera access only when you turn on your camera in a Google Meet call opened in its window.</string>
     <key>com.apple.security.device.audio-input</key>

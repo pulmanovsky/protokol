@@ -607,10 +607,130 @@ fn set_current_stage(stage: &str) {
 /// Nothing is being made: the progress line says nothing
 pub(crate) fn clear_current_stage() {
     set_current_stage("");
+    clear_plan();
 }
 
 pub fn current_stage() -> String {
     CURRENT_STAGE.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// One step of the document being made, as the secretary sees it:
+/// a speaker's block, the decisions and tasks, the overall summary
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    /// `speaker`, `items`, `overall` or `control`
+    pub kind: &'static str,
+    /// The speaker of a speaker's step
+    pub name: Option<String>,
+    pub done: bool,
+}
+
+impl PlanStep {
+    fn new(kind: &'static str, name: Option<String>) -> Self {
+        Self { kind, name, done: false }
+    }
+}
+
+/// «Крок N з M · ще ≈ X хв» for the document being made
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentPlan {
+    /// The step under way, from 1
+    pub step: usize,
+    pub total: usize,
+    /// Minutes left, from how long the finished steps took on this Mac
+    pub minutes_left: Option<u32>,
+    pub steps: Vec<PlanStep>,
+}
+
+#[derive(Default)]
+struct Plan {
+    steps: Vec<PlanStep>,
+    /// Seconds each finished step took
+    took: Vec<f64>,
+    /// When the step under way began
+    since: Option<std::time::Instant>,
+}
+
+static PLAN: Lazy<std::sync::Mutex<Plan>> = Lazy::new(|| std::sync::Mutex::new(Plan::default()));
+/// Seconds a step took on average in the latest document, for a guess
+/// before the first step of the next one is finished
+static LAST_PACE: Lazy<std::sync::Mutex<Option<f64>>> = Lazy::new(|| std::sync::Mutex::new(None));
+
+fn average(took: &[f64]) -> Option<f64> {
+    (!took.is_empty()).then(|| took.iter().sum::<f64>() / took.len() as f64)
+}
+
+fn with_plan<T>(f: impl FnOnce(&mut Plan) -> T) -> T {
+    let mut plan = PLAN.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut plan)
+}
+
+/// The steps of the document about to be made (only the path that knows
+/// them up front sets them; the others keep the stage line alone)
+fn plan_steps(steps: Vec<PlanStep>) {
+    with_plan(|p| *p = Plan { steps, took: Vec::new(), since: Some(std::time::Instant::now()) });
+}
+
+/// The step under way is finished
+fn plan_step_done() {
+    with_plan(|p| {
+        if let Some(step) = p.steps.iter_mut().find(|s| !s.done) {
+            step.done = true;
+            if let Some(since) = p.since {
+                p.took.push(since.elapsed().as_secs_f64());
+                if let Ok(mut pace) = LAST_PACE.lock() {
+                    *pace = average(&p.took);
+                }
+            }
+            p.since = Some(std::time::Instant::now());
+        }
+    });
+}
+
+/// Steps of this kind that will not run (the model gave up on the speakers)
+fn plan_skip(kind: &str) {
+    with_plan(|p| {
+        for step in p.steps.iter_mut().filter(|s| s.kind == kind) {
+            step.done = true;
+        }
+        p.since = Some(std::time::Instant::now());
+    });
+}
+
+pub(crate) fn clear_plan() {
+    with_plan(|p| *p = Plan::default());
+}
+
+/// Minutes left: the steps still to go (the one under way included) at the
+/// average pace of the finished ones (before any, the latest document's),
+/// less what the one under way has had
+fn minutes_left(pace: Option<f64>, remaining: usize, current: f64) -> Option<u32> {
+    let average = pace.filter(|p| *p > 0.0)?;
+    if remaining == 0 {
+        return None;
+    }
+    // A slow step under way never makes the time left run out
+    let seconds = (average * remaining as f64 - current).max(average * 0.25);
+    Some(((seconds / 60.0).ceil() as u32).max(1))
+}
+
+pub fn document_plan() -> Option<DocumentPlan> {
+    with_plan(|p| {
+        if p.steps.is_empty() {
+            return None;
+        }
+        let done = p.steps.iter().filter(|s| s.done).count();
+        let total = p.steps.len();
+        let current = p.since.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+        Some(DocumentPlan {
+            step: (done + 1).min(total),
+            total,
+            minutes_left: minutes_left(average(&p.took).or_else(|| LAST_PACE.lock().ok().and_then(|pace| *pace)), total - done, current),
+            steps: p.steps.clone(),
+        })
+    })
 }
 
 pub(crate) struct LlmCallContext<'a> {
@@ -1036,6 +1156,25 @@ async fn speaker_blocks_document(
     let mut blocks = if has("Хід наради") { materials::speaker_blocks(lines, reports) } else { Vec::new() };
     let words = |b: &materials::SpeakerBlock| b.lines.iter().map(|l| l.1.split_whitespace().count()).sum::<usize>();
     let total = blocks.iter().filter(|b| words(b) >= VERBATIM_BLOCK_WORDS).count();
+    // The steps the secretary sees: each speaker the model writes for, then
+    // the decisions and tasks, the overall summary and the control
+    let wants_items = has("Рішення") || has("Завдання") || has("Відкриті питання");
+    let wants_overall = has(OVERALL_BLOCK) && materials::overall_points_for(materials::substance_words(lines), spec.detailed).is_some();
+    let mut plan: Vec<PlanStep> = blocks
+        .iter()
+        .filter(|b| words(b) >= VERBATIM_BLOCK_WORDS && !materials::working_lines(&b.lines).is_empty())
+        .map(|b| PlanStep::new("speaker", Some(b.speaker.clone())))
+        .collect();
+    if wants_items {
+        plan.push(PlanStep::new("items", None));
+    }
+    if wants_overall {
+        plan.push(PlanStep::new("overall", None));
+    }
+    if has("Контроль") {
+        plan.push(PlanStep::new("control", None));
+    }
+    plan_steps(plan);
     let mut done = 0;
     let mut reasoning_stripped = false;
     let everything = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
@@ -1099,6 +1238,7 @@ async fn speaker_blocks_document(
         if missed {
             kept.push(block.speaker.clone());
         }
+        plan_step_done();
         let said = super::numbers::Said::of(&block.lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>().join(" "));
         let (points, kept) = materials::keep_numbers(&materials::clean_points(&written.join("\n")), &working);
         // A short report loses nothing the model left out
@@ -1126,9 +1266,10 @@ async fn speaker_blocks_document(
     for block in blocks.iter_mut().filter(|b| b.text.is_empty()) {
         block.text = materials::verbatim_points(&block.lines);
     }
+    plan_skip("speaker");
     // Decisions, tasks and open questions: one pass over the transcript
     let (mut decisions, mut tasks, mut questions) = (Vec::new(), Vec::new(), Vec::new());
-    if has("Рішення") || has("Завдання") || has("Відкриті питання") {
+    if wants_items {
         let (items, windowed, stripped) = items_pass(llm, system, text, parts, budget, true, has("Завдання")).await.map_err(|e| {
             if llm.is_cancelled() {
                 return e;
@@ -1144,6 +1285,7 @@ async fn speaker_blocks_document(
         tasks = materials::dedup_tasks(materials::short_tasks_only(found));
         questions = merge(materials::parse_items(&items, "Відкриті питання", lines));
         info!("Items: {} decision(s), {} task(s), {} open question(s)", decisions.len(), tasks.len(), questions.len());
+        plan_step_done();
     }
     let mut overall = String::new();
     if has(OVERALL_BLOCK) {
@@ -1181,8 +1323,12 @@ async fn speaker_blocks_document(
                 }
             },
         };
+        if wants_overall {
+            plan_step_done();
+        }
     }
     let control = if has("Контроль") { control_of_earlier(llm, system, custom_prompt, lines).await } else { Vec::new() };
+    plan_skip("control");
     let absent = if has("Не доповідали") { materials::absent_regulars(custom_prompt, reports) } else { Vec::new() };
     info!("Speaker blocks: {} block(s), {} point(s) with a number the transcript does not back; lost numbers: {numbers:?}", blocks.len(), unbacked);
     #[cfg(test)]
@@ -1803,6 +1949,20 @@ mod tests {
         crate::summary::summary_engine::force_shutdown_sidecar().await.ok();
         std::fs::write(std::env::var("PROTOKOL_BLOCKS_OUT").unwrap(), &out.final_markdown).unwrap();
         println!("built in {:.0} s, {} chars, {} blocks", started.elapsed().as_secs_f64(), out.final_markdown.chars().count(), out.successful_chunk_count);
+    }
+
+    #[test]
+    fn the_time_left_follows_the_pace_of_the_finished_steps() {
+        // No pace known yet: no guess
+        assert_eq!(minutes_left(average(&[]), 9, 30.0), None);
+        // Three steps of 100 s done, six to go (one under way for 40 s): ≈ 560 s
+        assert_eq!(minutes_left(average(&[90.0, 100.0, 110.0]), 6, 40.0), Some(10));
+        // A step slower than the others never brings the time left to zero
+        assert_eq!(minutes_left(average(&[60.0, 60.0]), 1, 300.0), Some(1));
+        // Nothing left
+        assert_eq!(minutes_left(average(&[60.0]), 0, 0.0), None);
+        // Before the first step: the latest document's pace, 9 steps of 100 s
+        assert_eq!(minutes_left(Some(100.0), 9, 0.0), Some(15));
     }
 
     fn three_speakers() -> (Vec<super::super::materials::Line>, Vec<super::super::materials::Report>) {

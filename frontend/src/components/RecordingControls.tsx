@@ -125,13 +125,13 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
         });
       } else if (errorMsg.includes('system audio') || errorMsg.includes('speaker') || errorMsg.includes('output')) {
         setDeviceError({
-          title: 'Звук дзвінка недоступний',
-          message: 'Не вдалося записати звук дзвінка. Перевірте:\n• Протокол має дозвіл на запис екрана та звуку\n• у Налаштуваннях → Запис вибрано джерело звуку дзвінка'
+          title: 'Звук комп’ютера недоступний',
+          message: 'Не вдалося записати звук комп’ютера. Перевірте:\n• Протокол має дозвіл на запис екрана та звуку\n• у Налаштуваннях → Запис вибрано джерело звуку комп’ютера'
         });
       } else if (errorMsg.includes('permission')) {
         setDeviceError({
           title: 'Потрібен дозвіл',
-          message: 'Для запису потрібні дозволи:\n• мікрофон: Системні параметри → Приватність і безпека → Мікрофон\n• звук дзвінка: там само, Запис екрана та системного аудіо\n• після цього перезапустіть Протокол'
+          message: 'Для запису потрібні дозволи:\n• мікрофон: Системні параметри → Приватність і безпека → Мікрофон\n• звук комп’ютера: там само, Запис екрана та системного аудіо\n• після цього перезапустіть Протокол'
         });
       } else {
         setDeviceError({
@@ -353,7 +353,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
           className="accent-button h-10 px-4 gap-2 text-sm font-semibold disabled:opacity-50"
         >
           <span className="w-[11px] h-[11px] rounded-[3px] bg-current" aria-hidden="true" />
-          {isStopping ? 'Завершення…' : 'Завершити і зробити підсумок'}
+          {isStopping ? 'Завершення…' : 'Завершити запис'}
         </button>
       </div>
     );

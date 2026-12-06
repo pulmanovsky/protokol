@@ -28,7 +28,23 @@ export default function MeetPop() {
     };
   }, []);
 
-  if (!prompt) return null;
+  // A call in a browser is offered in the main window or the island, not here
+  if (!prompt || prompt.kind === 'browser') return null;
+  // After «Відкрити в Протоколі» for a call that was open in a browser
+  if (prompt.kind === 'hint') {
+    const browser = prompt.service || 'браузері';
+    return (
+      <div className="mpop" role="alertdialog" aria-label={`Закрийте нараду в ${browser}`}>
+        <p className="mpop-title">Закрийте нараду в {browser}</p>
+        <p className="mpop-sub">Інакше ви будете в ній двічі, і звук повторюватиметься.</p>
+        <div className="mpop-btns">
+          <button type="button" className="mpop-btn" onClick={() => answerPrompt('no')}>
+            Зрозуміло
+          </button>
+        </div>
+      </div>
+    );
+  }
   const start = prompt.kind === 'start';
   const details = start
     ? [live.title, live.inCall ? participantsText(live.participants) : null].filter(Boolean).join(' · ')

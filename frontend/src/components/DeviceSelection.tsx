@@ -344,7 +344,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
           <div className="flex items-center gap-2">
             <Speaker className="h-4 w-4 text-gray-600" />
             <Label htmlFor="system-selection" className="text-sm font-medium text-gray-700">
-              Звук системи
+              Звук комп’ютера
             </Label>
           </div>
 
@@ -354,10 +354,10 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
             disabled={disabled}
           >
             <SelectTrigger id="system-selection" className="w-full">
-              <SelectValue placeholder="Оберіть джерело звуку системи" />
+              <SelectValue placeholder="Оберіть джерело звуку комп’ютера" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="default">Звук системи за замовчуванням</SelectItem>
+              <SelectItem value="default">Звук комп’ютера за замовчуванням</SelectItem>
               {outputDevices.map((device) => (
                 <SelectItem
                   key={device.name}
@@ -370,7 +370,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
           </Select>
 
           {outputDevices.length === 0 && (
-            <p className="text-xs text-gray-500">Джерел звуку системи не знайдено</p>
+            <p className="text-xs text-gray-500">Джерел звуку комп’ютера не знайдено</p>
           )}
 
           {/* Backend Selection - available on all platforms */}
@@ -385,7 +385,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
       {/* Info text */}
       <div className="text-xs text-gray-500 space-y-1">
         <p>• <strong>Мікрофон</strong> записує ваш голос і звук у кімнаті</p>
-        <p>• <strong>Звук системи</strong> записує звук з комп’ютера, зокрема співрозмовників у дзвінку</p>
+        <p>• <strong>Звук комп’ютера</strong> записує все, що звучить на Mac, зокрема співрозмовників у дзвінку</p>
         {isMonitoring && (
           <p>• <strong>Рівень:</strong> зелений — добре, жовтий — гучно, червоний — занадто гучно</p>
         )}

@@ -10,12 +10,14 @@ import { formatTime } from '@/components/CalendarReminder';
 import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents';
 import { SourcePicker } from '@/components/audio/SourcePicker';
 import { popupNativeMenu } from '@/lib/nativeMenu';
+import { recordStatus, refreshRecordStates, useRecordStates, withApproval } from '@/lib/recordState';
+import { RecordStatusChip } from '@/components/RecordStatus';
 
-type Filter = 'all' | 'draft' | 'approved';
+type Filter = 'all' | 'attention' | 'approved';
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'Усі' },
-  { value: 'draft', label: 'Чернетки' },
+  { value: 'attention', label: 'Потребують уваги' },
   { value: 'approved', label: 'Затверджені' },
 ];
 
@@ -67,6 +69,14 @@ export default function ProtocolsPage() {
   const [filter, setFilter] = useState<Filter>('all');
   const [menu, setMenu] = useState<MenuState | null>(null);
   const now = useMemo(() => new Date(), []);
+  // «Усі записи, що потребують уваги» on «Сьогодні» opens the list filtered
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('filter') === 'attention') setFilter('attention');
+  }, []);
+  const { states: recordStates, progress: docProgress } = useRecordStates();
+  useEffect(() => refreshRecordStates(), []);
+  const statusOf = (m: CurrentMeeting) => recordStatus(m.id, withApproval(recordStates[m.id], m.status), docProgress);
+  const waitingCount = meetings.filter((m) => statusOf(m)?.needsAttention).length;
 
   useEffect(() => {
     if (!menu) return;
@@ -85,10 +95,11 @@ export default function ProtocolsPage() {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return meetings
-      .filter((m) => (filter === 'all' ? true : filter === 'approved' ? m.status === 'approved' : m.status !== 'approved'))
+      .filter((m) => (filter === 'all' ? true : filter === 'approved' ? m.status === 'approved' : !!statusOf(m)?.needsAttention))
       .filter((m) => !q || m.title.toLowerCase().includes(q))
       .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  }, [meetings, query, filter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meetings, query, filter, recordStates, docProgress]);
 
   const grouped = useMemo(
     () => GROUPS.map((group) => ({ group, items: visible.filter((m) => groupOf(m.createdAt, now) === group) })).filter((g) => g.items.length > 0),
@@ -108,7 +119,7 @@ export default function ProtocolsPage() {
         <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex flex-col gap-0.5">
             <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Записи</h1>
-            <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">{countLabel(meetings.length)}</span>
+            <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">{countLabel(meetings.length)}{waitingCount > 0 ? `, уваги потребують ${waitingCount}` : ''}</span>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
             {betaFeatures.importAndRetranscribe && (
@@ -171,7 +182,11 @@ export default function ProtocolsPage() {
             </div>
 
             <section aria-label="Список записів" className="card py-2">
-              {grouped.length === 0 && <p className="px-6 py-6 text-sm text-[color:var(--muted-text)]">Нічого не знайдено</p>}
+              {grouped.length === 0 && (
+                <p className="px-6 py-6 text-sm text-[color:var(--muted-text)]">
+                  {filter === 'attention' && !query.trim() ? 'Записів, що потребують уваги, немає' : 'Нічого не знайдено'}
+                </p>
+              )}
               {grouped.map(({ group, items }) => (
                 <div key={group}>
                   <h2 className="px-6 pt-3 pb-1 text-xs font-semibold text-[color:var(--muted-text)]">{group}</h2>
@@ -194,17 +209,19 @@ export default function ProtocolsPage() {
                               if (!shown) openMenu(m, x, y);
                             });
                           }}
-                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_auto_auto_112px_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
+                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_auto_auto_auto_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
                         >
-                          <span className="text-[15px] font-semibold text-gray-900 truncate">{m.title}</span>
+                          <span className="flex flex-col min-w-0">
+                            <span className="text-[15px] font-semibold text-gray-900 truncate">{m.title}</span>
+                            {statusOf(m)?.note && <span className="text-[12.5px] text-[color:var(--muted-text)] truncate">{statusOf(m)!.note}</span>}
+                          </span>
                           <span className="text-[13px] text-[color:var(--muted-text)] whitespace-nowrap">{formatWhen(m.createdAt, now)}</span>
                           <span className="text-[13px] text-[color:var(--muted-text)] whitespace-nowrap tabular-nums w-[72px] text-right">{formatDuration(m.durationSeconds)}</span>
                           <span className="justify-self-end">
-                            {m.status === 'approved' ? (
-                              <span className="inline-flex items-center h-[26px] px-2.5 rounded-full bg-[var(--green-tint)] text-xs font-semibold text-[color:var(--green-text)]">Затверджено</span>
-                            ) : (
-                              <span className="inline-flex items-center h-[26px] px-2.5 rounded-full bg-[var(--control-fill)] text-xs font-semibold text-[color:var(--muted-text)]">Чернетка</span>
-                            )}
+                            {(() => {
+                              const status = statusOf(m);
+                              return status ? <RecordStatusChip status={status} /> : null;
+                            })()}
                           </span>
                           <span aria-hidden="true" />
                         </button>

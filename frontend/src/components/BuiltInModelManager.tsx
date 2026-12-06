@@ -269,7 +269,7 @@ export function BuiltInModelManager({
     return (
       <Alert>
         <AlertDescription>
-          Моделей не знайдено. Завантажте модель, щоб складати підсумки на цьому Mac.
+          Моделей не знайдено. Завантажте модель, щоб створювати документи на цьому Mac.
         </AlertDescription>
       </Alert>
     );

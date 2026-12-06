@@ -32,11 +32,15 @@ export interface MeetLive {
  * Meet window starts or ends, a call link opened in its own app, or the
  * calendar event's time is over. Nothing starts or stops by itself. */
 export interface MeetPrompt {
-  kind: 'start' | 'stop';
+  /** 'browser': a Google Meet call open in a browser, open it in Protokol?
+   * 'hint': after that, close it in the browser */
+  kind: 'start' | 'stop' | 'browser' | 'hint';
   title: string | null;
-  source?: 'meet' | 'call' | 'calendar';
-  /** The service of a call opened in its own app («Zoom») */
+  source?: 'meet' | 'call' | 'calendar' | 'browser';
+  /** The service of a call opened in its own app («Zoom»), or the browser («Chrome») */
   service?: string | null;
+  /** The meeting's link a 'browser' offer knows */
+  link?: string | null;
 }
 
 /** «Google Meet», «Zoom», «Microsoft Teams» or the link's host */
@@ -113,8 +117,10 @@ const DEFAULT_SETTINGS: MeetSettings = { remindStart: true, offerStop: true, spl
 export function isMeetUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   try {
+    // As meet/links.rs: http:// and Google's short link g.co/meet/… open in Protokol too
     const u = new URL(url);
-    return u.protocol === 'https:' && u.hostname === 'meet.google.com';
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    return u.hostname === 'meet.google.com' || (u.hostname === 'g.co' && u.pathname.startsWith('/meet/'));
   } catch {
     return false;
   }

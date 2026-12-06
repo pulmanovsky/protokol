@@ -292,7 +292,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           // Fires at recording start, before isRecording flips true, so this
           // is intentionally NOT gated by isRecordingRef.
           toast.error(
-            'Мікрофон недоступний. Запис триває лише зі звуку дзвінка.',
+            'Мікрофон недоступний. Запис триває лише зі звуку комп’ютера.',
             { duration: 8000 }
           );
         });

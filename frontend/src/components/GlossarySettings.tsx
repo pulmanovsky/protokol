@@ -35,7 +35,7 @@ export function GlossarySettings() {
     <section className="card p-6 flex flex-col gap-3">
       <p className="text-sm text-[color:var(--muted-text)]">
         Імена, посади, назви відділів, абревіатури та терміни, по одному в рядку. Розпізнавання мовлення пише їх
-        правильно, а підсумок використовує саме таке написання.
+        правильно, а документ використовує саме таке написання.
       </p>
       <textarea
         value={glossaryText}

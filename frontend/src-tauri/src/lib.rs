@@ -66,6 +66,9 @@ pub mod meet;
 pub mod quality;
 pub mod learning;
 pub mod settings_extra;
+pub mod install_check;
+pub mod record_state;
+pub mod browser_call;
 
 #[cfg(test)]
 mod eval_pipeline;
@@ -561,6 +564,7 @@ pub fn run() {
             audio::live_levels::init(_app.handle().clone());
             island::init(_app.handle());
             meet::live::init(_app.handle());
+            browser_call::init(_app.handle());
             #[cfg(feature = "test-hooks")]
             meet::test_open_at_start(_app.handle());
             // The main window can be captured (bug screenshots) unless the user
@@ -680,6 +684,13 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            install_check::api_install_state,
+            record_state::api_record_states,
+            record_state::api_document_progress,
+            browser_call::browser_call_state,
+            meet::live::meet_open_from_browser,
+            install_check::api_move_to_applications,
+            install_check::api_trash_other_copy,
             learning::commands::api_learning_status,
             learning::commands::api_learning_set_mode,
             learning::commands::api_learning_start_now,

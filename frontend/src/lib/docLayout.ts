@@ -128,7 +128,14 @@ function build(doc: PMNode, colorOf: (name: string) => string | undefined): Deco
   return DecorationSet.create(doc, out);
 }
 
-/** Registers the layout on a BlockNote editor; returns how to take it off */
+/**
+ * Registers the layout on a BlockNote editor; returns how to take it off.
+ *
+ * An editor that is not shown yet has no view, and TipTap's registerPlugin
+ * then throws: a document saved after an edit (opened from its blocks) took
+ * the whole window down that way. The layout now waits for the view, a few
+ * frames at most, and never throws.
+ */
 export function registerDocLayout(editor: any, colorOf: (name: string) => string | undefined): { refresh: () => void; dispose: () => void } {
   const tiptap = editor?._tiptapEditor;
   if (!tiptap?.registerPlugin) return { refresh: () => {}, dispose: () => {} };
@@ -145,13 +152,39 @@ export function registerDocLayout(editor: any, colorOf: (name: string) => string
       },
     },
   });
-  tiptap.registerPlugin(plugin);
+  let registered = false;
+  let disposed = false;
+  let frame = 0;
+  let tries = 0;
+  const shown = () => !!tiptap.view && !tiptap.view.isDestroyed;
+  const register = () => {
+    frame = 0;
+    if (disposed || registered) return;
+    if (!shown()) {
+      if (++tries < 60 && typeof window !== 'undefined') frame = window.requestAnimationFrame(register);
+      return;
+    }
+    try {
+      tiptap.registerPlugin(plugin);
+      registered = true;
+    } catch (error) {
+      console.warn('Document layout not applied', error);
+    }
+  };
+  register();
   return {
     refresh: () => {
-      const view = tiptap.view;
-      if (view && !view.isDestroyed) view.dispatch(view.state.tr.setMeta(key, true));
+      if (!registered || !shown()) return;
+      try {
+        tiptap.view.dispatch(tiptap.view.state.tr.setMeta(key, true));
+      } catch {
+        /* the editor is going away */
+      }
     },
     dispose: () => {
+      disposed = true;
+      if (frame) window.cancelAnimationFrame(frame);
+      if (!registered) return;
       try {
         tiptap.unregisterPlugin(key);
       } catch {

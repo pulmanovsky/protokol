@@ -226,6 +226,16 @@ impl SummaryService {
         token
     }
 
+    /// The meetings whose document is being made now, the latest started first
+    pub fn running_meetings() -> Vec<String> {
+        let registry = CANCELLATION_REGISTRY
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut running: Vec<(&String, DateTime<Utc>)> = registry.iter().map(|(id, entry)| (id, entry.started_at)).collect();
+        running.sort_by(|a, b| b.1.cmp(&a.1));
+        running.into_iter().map(|(id, _)| id.clone()).collect()
+    }
+
     /// Cancels only the active generation identified by `started_at`.
     pub fn cancel_summary(meeting_id: &str, started_at: DateTime<Utc>) -> bool {
         let registry = CANCELLATION_REGISTRY
@@ -340,6 +350,8 @@ impl SummaryService {
         summary_language: Option<String>,
     ) {
         let start_time = Instant::now();
+        // The steps of an earlier document are not this one's
+        crate::summary::processor::clear_plan();
         // This recording's journal takes the lines while the document is written
         let _journal = crate::logfile::meeting_scope_by_id(&pool, &meeting_id).await;
         info!(
@@ -627,9 +639,13 @@ impl SummaryService {
                             .ok()
                             .flatten();
                         if let Some(title) = title {
+                            let read = crate::speakers::lines::progress(&pool, &meeting_id)
+                                .await
+                                .map(|p| p.seconds_total <= 0.0 || p.seconds_reviewed >= p.seconds_total * 0.999)
+                                .unwrap_or(false);
                             crate::notifications::commands::notify_when_behind(
                                 &app,
-                                crate::notifications::types::Notification::document_ready(&title),
+                                crate::notifications::types::Notification::document_ready(&title, read),
                             )
                             .await;
                         }
@@ -673,6 +689,11 @@ impl SummaryService {
             }
         }
         Self::cleanup_cancellation_token(&meeting_id, started_at);
+        // The lists show the record's new state at once
+        {
+            use tauri::Emitter;
+            let _ = app.emit("document-finished", &meeting_id);
+        }
     }
 
     /// Updates the summary process status to failed with error message

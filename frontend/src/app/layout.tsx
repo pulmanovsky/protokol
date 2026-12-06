@@ -27,7 +27,9 @@ import { JournalBridge, WindowErrors } from '@/components/JournalBridge'
 import { CalendarReminder } from '@/components/CalendarReminder'
 import { LearningPrompts } from '@/components/learning/LearningPrompts'
 import { AccessGuide } from '@/components/AccessGuide'
+import { InstallGuide } from '@/components/InstallGuide'
 import { MeetPrompt } from '@/components/MeetPrompt'
+import { BrowserCallSheets } from '@/components/BrowserCallSheets'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import { ThemeProvider, themeBootScript } from '@/contexts/ThemeContext'
 
@@ -151,16 +153,6 @@ function MainLayout({
 
   // Handle file drop for audio import
   const handleFileDrop = useCallback((paths: string[]) => {
-    // Check if beta features are enabled (read from localStorage directly since we're outside ConfigProvider)
-    const betaFeatures = loadBetaFeatures();
-
-    if (!betaFeatures.importAndRetranscribe) {
-      toast.error('Імпорт вимкнено в налаштуваннях', {
-        description: 'Увімкніть імпорт аудіо в Налаштуваннях.'
-      });
-      return;
-    }
-
     // Find the first audio file
     const audioFile = paths.find(p => {
       const ext = p.split('.').pop()?.toLowerCase();
@@ -266,7 +258,8 @@ function MainLayout({
       listen<{ version: string }>('update-available', (e) => {
         toast.info(`Є нова версія «Протоколу»: ${e.payload.version}`, {
           duration: 20000,
-          action: { label: 'Відкрити', onClick: () => window.location.assign('/settings?section=general') },
+          // Updates are in Settings → Про програму
+          action: { label: 'Відкрити', onClick: () => window.location.assign('/settings?section=about') },
         })
       }).then((u) => (unlisten = u)),
     )
@@ -335,8 +328,10 @@ function MainLayout({
                                   <MainContent>{children}</MainContent>
                                   <CalendarReminder />
                                   <LearningPrompts />
+                                  <InstallGuide />
                                   <AccessGuide />
                                   <MeetPrompt />
+                                  <BrowserCallSheets />
                                 </div>
                               )}
                               {/* Import audio overlay and dialog */}

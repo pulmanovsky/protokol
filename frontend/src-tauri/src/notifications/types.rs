@@ -181,10 +181,16 @@ impl Notification {
             .with_timeout(NotificationTimeout::Seconds(5))
     }
 
-    pub fn document_ready(meeting_title: &str) -> Self {
+    /// `transcript_read`: the whole transcript was checked before the document was made
+    pub fn document_ready(meeting_title: &str, transcript_read: bool) -> Self {
+        let next = if transcript_read {
+            "Перегляньте документ та затвердьте його."
+        } else {
+            "Перегляньте документ, коли стенограму буде перевірено."
+        };
         Notification::new(
             "Документ готовий",
-            format!("{meeting_title}. Перевірте та надішліть учасникам."),
+            format!("{meeting_title}. {next}"),
             NotificationType::DocumentReady,
         )
         .with_priority(NotificationPriority::Normal)

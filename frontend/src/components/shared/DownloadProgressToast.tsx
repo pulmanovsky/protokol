@@ -301,7 +301,7 @@ export function useDownloadProgressToast() {
 
       const downloadData: DownloadProgress = {
         modelName: model,
-        displayName: `Модель підсумку (${getSummaryModelDisplayName(model)})`,
+        displayName: `Модель для документа (${getSummaryModelDisplayName(model)})`,
         progress: progress ?? 0,
         downloadedMb: downloaded_mb ?? 0,
         totalMb: getDownloadTotalMb(total_mb, model),

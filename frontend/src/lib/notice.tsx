@@ -16,6 +16,8 @@
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { openFeedback } from '@/lib/feedback';
+import { journalNotice } from '@/lib/journal';
 
 type Kind = 'plain' | 'done' | 'info' | 'warning' | 'error' | 'progress' | 'custom';
 type Id = string | number;
@@ -197,6 +199,8 @@ function splitText(notice: Notice): Split {
   } else if (description !== undefined && description !== null) {
     line = description;
   }
+  // Technical text is never the only explanation: the person learns where it went
+  if (details && !line) line = 'Причину записано в журналі програми.';
 
   return { title: head, line, details };
 }
@@ -278,6 +282,16 @@ function NoticeView({ notice, leaving }: { notice: Notice; leaving: boolean }) {
     };
   }, [hovered, open, leaving, notice.id, options]);
 
+  // What went wrong stays in the journal, so a problem report carries it
+  useEffect(() => {
+    if (split.details) journalNotice(typeof split.title === 'string' ? split.title : '', split.details);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notice.key]);
+
+  // A notice with technical text and no action of its own leads to the problem report
+  const reportAction: NoticeAction | null =
+    split.details && !options.action ? { label: 'Повідомити', onClick: () => openFeedback('problem') } : null;
+
   const runAction = (action: NoticeAction) => (event: React.MouseEvent<HTMLButtonElement>) => {
     action.onClick(event);
     if (!event.defaultPrevented) dismiss(notice.id);
@@ -339,6 +353,10 @@ function NoticeView({ notice, leaving }: { notice: Notice; leaving: boolean }) {
           </button>
         ) : options.action ? (
           options.action
+        ) : reportAction ? (
+          <button type="button" className="notice-button" onClick={runAction(reportAction)}>
+            {reportAction.label}
+          </button>
         ) : null}
         {closable ? (
           <button type="button" className="notice-close" aria-label="Закрити" onClick={() => dismiss(notice.id)}>

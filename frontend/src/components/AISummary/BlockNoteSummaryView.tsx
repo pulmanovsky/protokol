@@ -9,7 +9,12 @@ import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/shadcn';
 import { blocksToMarkdownSafely } from '@/lib/blocknote-markdown';
 import { registerDocLayout } from '@/lib/docLayout';
+import { toast } from '@/lib/notice';
 import "@blocknote/shadcn/style.css";
+
+/** Edits are saved by themselves this long after the last keystroke */
+const AUTOSAVE_MS = 1200;
+const SAVE_FAILED_ID = 'document-save-failed';
 
 // Dynamically import BlockNote Editor to avoid SSR issues
 const Editor = dynamic(() => import('../BlockNoteEditor/Editor'), { ssr: false });
@@ -102,6 +107,8 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
   const [currentBlocks, setCurrentBlocks] = useState<Block[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const isContentLoaded = useRef(false);
+  // Changes made while a save runs keep the document unsaved
+  const changeSeq = useRef(0);
 
   // Create BlockNote editor for markdown parsing
   const editor = useCreateBlockNote({
@@ -125,7 +132,9 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
     },
     [colorOf],
   );
-  useEffect(() => (editor ? withLayout(editor) : undefined), [editor, withLayout]);
+  // This editor is shown only for a document in markdown; one saved after an
+  // edit (blocks) is shown by <Editor>, whose own editor gets the layout
+  useEffect(() => (editor && format === 'markdown' ? withLayout(editor) : undefined), [editor, format, withLayout]);
   useEffect(() => {
     layouts.current.forEach((l) => l.refresh());
   }, [speakerColors]);
@@ -176,6 +185,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
   const handleEditorChange = useCallback((blocks: Block[]) => {
     // Only set dirty flag if content has finished loading
     if (isContentLoaded.current) {
+      changeSeq.current += 1;
       setCurrentBlocks(blocks);
       setIsDirty(true);
     }
@@ -192,6 +202,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
     if (!onSave || !isDirty) return;
 
     setIsSaving(true);
+    const seq = changeSeq.current;
     try {
       console.log('💾 Saving BlockNote content...');
 
@@ -209,7 +220,8 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
       }
 
       await onSave(saveData);
-      setIsDirty(false);
+      if (changeSeq.current === seq) setIsDirty(false);
+      toast.dismiss(SAVE_FAILED_ID);
       console.log('✅ Save successful');
     } catch (error) {
       console.error('❌ Save failed:', error);
@@ -219,10 +231,44 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
     }
   }, [onSave, isDirty, currentBlocks, editor]);
 
+  // Saved by itself, as in Notes: shortly after the last change, and when the document closes
+  const saveRef = useRef(handleSave);
+  saveRef.current = handleSave;
+  const dirtyRef = useRef(isDirty);
+  dirtyRef.current = isDirty;
+  // A save that failed is tried again after the next change, not in a loop
+  const failedAt = useRef(-1);
+  useEffect(() => {
+    if (!isDirty || isSaving || failedAt.current === changeSeq.current) return;
+    const timer = setTimeout(() => {
+      saveRef.current().catch((error) => {
+        failedAt.current = changeSeq.current;
+        console.error('Autosave failed', error);
+        toast.error('Документ не збережено', {
+          id: SAVE_FAILED_ID,
+          description: 'Зміни залишилися у вікні. Збереження повториться після наступної зміни.',
+          duration: 12000,
+          action: { label: 'Зберегти зараз', onClick: () => void saveRef.current().catch(() => {}) },
+        });
+      });
+    }, AUTOSAVE_MS);
+    return () => clearTimeout(timer);
+  }, [isDirty, isSaving, currentBlocks]);
+  useEffect(
+    () => () => {
+      if (dirtyRef.current) void saveRef.current().catch((error) => console.error('Save on close failed', error));
+    },
+    [],
+  );
+
+  // The editor on screen: a saved-after-edit document (blocks) is shown by
+  // <Editor>; changes made in the hidden one were neither seen nor saved
+  const shownEditor = useCallback(() => (format === 'blocknote' ? innerEditor.current : editor), [format, editor]);
+
   // Expose methods to parent via ref
   useImperativeHandle(ref, () => ({
-    undo: () => (format === 'blocknote' ? innerEditor.current : editor)?.undo?.(),
-    redo: () => (format === 'blocknote' ? innerEditor.current : editor)?.redo?.(),
+    undo: () => shownEditor()?.undo?.(),
+    redo: () => shownEditor()?.redo?.(),
     saveSummary: handleSave,
     getMarkdown: async () => {
       try {
@@ -273,6 +319,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
     },
     isDirty,
     insertBulletAfter: (containing: string, text: string) => {
+      const editor = shownEditor();
       if (!editor) return false;
       const target = allBlocks(editor.document as any[]).find((b) => blockText(b).includes(containing));
       if (!target) return false;
@@ -280,6 +327,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
       return true;
     },
     replaceInBlock: (text: string, from: string, to: string) => {
+      const editor = shownEditor();
       if (!editor) return false;
       const blocks = allBlocks(editor.document as any[]);
       const target = blocks.find((b) => blockText(b) === text) ?? blocks.find((b) => blockText(b).includes(from) && text.includes(blockText(b).slice(0, 20)));
@@ -292,6 +340,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
       return true;
     },
     removeFromBlock: (part: string) => {
+      const editor = shownEditor();
       if (!editor) return false;
       const target = allBlocks(editor.document as any[]).find((b) => blockText(b).includes(part));
       if (!target) return false;
@@ -300,7 +349,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
       else editor.updateBlock(target, { content: rest } as any);
       return true;
     },
-  }), [handleSave, isDirty, editor, format, currentBlocks, data]);
+  }), [handleSave, isDirty, editor, format, currentBlocks, data, shownEditor]);
 
   // Render legacy format
   if (format === 'legacy') {

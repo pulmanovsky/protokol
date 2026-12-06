@@ -36,17 +36,22 @@ const CALL_REPORTS: u8 = 2;
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Prompt {
-    /// "start" or "stop"
+    /// "start" or "stop"; "browser" (a browser uses the microphone, most
+    /// likely for a Google Meet call: open it in Protokol's window?) or
+    /// "hint" (close it in the browser)
     pub kind: String,
     /// The meeting's title: the calendar event the window was opened for, or
     /// the recording's name
     pub title: Option<String>,
     /// Where the meeting is: "meet" (a call in Protokol's Meet window), "call"
-    /// (a call link opened in its own app, such as Zoom) or "calendar" (the
-    /// calendar event's time is over)
+    /// (a call link opened in its own app, such as Zoom), "calendar" (the
+    /// calendar event's time is over) or "browser" (a call in a web browser)
     pub source: String,
-    /// The service of a "call" («Zoom», «Microsoft Teams»)
+    /// The service of a "call" («Zoom», «Microsoft Teams»), the browser of a
+    /// "browser" offer or "hint" («Chrome»)
     pub service: Option<String>,
+    /// The meeting's link when a "browser" offer knows it (Google Meet for sure)
+    pub link: Option<String>,
 }
 
 /// What the recording view shows about the Meet window
@@ -328,7 +333,7 @@ async fn call_started<R: Runtime>(app: &AppHandle<R>) {
         l.start_offered = true;
         l.title.clone()
     };
-    show(app, Prompt { kind: "start".into(), title, source: "meet".into(), service: None });
+    show(app, Prompt { kind: "start".into(), title, source: "meet".into(), service: None, link: None });
 }
 
 async fn call_ended<R: Runtime>(app: &AppHandle<R>) {
@@ -339,7 +344,7 @@ async fn call_ended<R: Runtime>(app: &AppHandle<R>) {
     if !super::flag_on(&pool, super::OFFER_STOP).await {
         return;
     }
-    show(app, Prompt { kind: "stop".into(), title: name.filter(|n| !n.trim().is_empty()), source: "meet".into(), service: None });
+    show(app, Prompt { kind: "stop".into(), title: name.filter(|n| !n.trim().is_empty()), source: "meet".into(), service: None, link: None });
 }
 
 fn show<R: Runtime>(app: &AppHandle<R>, prompt: Prompt) {
@@ -362,6 +367,89 @@ fn dismiss<R: Runtime>(app: &AppHandle<R>, kind: Option<&str>) {
         let _ = app.emit("meet-prompt", None::<Prompt>);
         place(app);
     }
+}
+
+/// A browser uses the microphone (browser_call.rs), most likely for a Google
+/// Meet call: the offer to open the meeting in Protokol's window. Not over
+/// another offer. True when shown.
+pub fn show_browser<R: Runtime>(app: &AppHandle<R>, browser: &str, link: Option<String>) -> bool {
+    if LIVE.lock().unwrap().prompt.is_some() {
+        return false;
+    }
+    show(app, Prompt { kind: "browser".into(), title: None, source: "browser".into(), service: Some(browser.to_string()), link });
+    true
+}
+
+/// The browser's call is over: its offer goes
+pub fn dismiss_browser<R: Runtime>(app: &AppHandle<R>) {
+    dismiss(app, Some("browser"));
+}
+
+/// The browser left the microphone: the reminder to close the call there goes
+pub fn dismiss_hint<R: Runtime>(app: &AppHandle<R>) {
+    dismiss(app, Some("hint"));
+}
+
+/// A call is on in Protokol's Meet window
+pub fn in_call() -> bool {
+    LIVE.lock().unwrap().shown.in_call
+}
+
+/// «Відкрити в Протоколі» for a call open in a browser: the same meeting in
+/// the Meet window, with a reminder to close it in the browser (else the
+/// person is in it twice and its sound comes back). Without the meeting's
+/// link it is read from the browser's tabs (macOS asks once whether
+/// Protokol may control the browser); failing that, the main window asks
+/// for it.
+async fn open_from_browser<R: Runtime>(app: &AppHandle<R>, browser: Option<String>, link: Option<url::Url>) -> Result<(), String> {
+    let named = browser.filter(|b| !b.trim().is_empty());
+    let link = match (link, named.clone()) {
+        (Some(link), _) => Some(link),
+        (None, Some(name)) => tauri::async_runtime::spawn_blocking(move || crate::browser_call::meet_tab_link(&name))
+            .await
+            .ok()
+            .flatten()
+            .and_then(|l| super::links::meet_link(&l)),
+        (None, None) => None,
+    };
+    let browser = named.unwrap_or_else(|| "браузері".to_string());
+    match link {
+        Some(link) => {
+            log::info!("Meet: a call open in {browser} opens in Protokol's window");
+            super::open(app, Some(link.as_str()), None)?;
+            // Only while the browser still has the call
+            if crate::browser_call::detect().is_some() {
+                show(app, Prompt { kind: "hint".into(), title: None, source: "meet".into(), service: Some(browser), link: None });
+            }
+        }
+        None => {
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.unminimize();
+                let _ = main.show();
+                let _ = main.set_focus();
+            }
+            let _ = app.emit_to("main", "browser-call-paste", serde_json::json!({ "browser": browser }));
+        }
+    }
+    Ok(())
+}
+
+/// «Відкрити в Протоколі» from the question before a recording, or a link
+/// (or code) pasted for a call open in a browser: as from the offer. A
+/// given `link` that is not a Google Meet one is refused.
+#[tauri::command]
+pub async fn meet_open_from_browser<R: Runtime>(app: AppHandle<R>, browser: Option<String>, link: Option<String>) -> Result<(), String> {
+    let link = match link.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        None => None,
+        Some(code) if super::links::is_meeting_code(code) => super::links::meet_link(&format!("meet.google.com/{}", code.to_ascii_lowercase())),
+        Some(text) => Some(
+            super::links::meet_link(text)
+                .filter(|u| u.path() != "/")
+                .ok_or_else(|| "Потрібне посилання на нараду Google Meet або її код".to_string())?,
+        ),
+    };
+    dismiss(&app, Some("browser"));
+    open_from_browser(&app, browser, link).await
 }
 
 /// The offer currently shown, if any (for the surfaces when they load)
@@ -423,7 +511,7 @@ pub fn call_opened<R: Runtime>(app: AppHandle<R>, title: Option<String>, service
     }
     *CALL_END.lock().unwrap() = ends_at.as_deref().and_then(parse_end);
     let title = title.filter(|t| !t.trim().is_empty());
-    show(&app, Prompt { kind: "start".into(), title, source: "call".into(), service });
+    show(&app, Prompt { kind: "start".into(), title, source: "call".into(), service, link: None });
 }
 
 /// A recording started by hand for a calendar event: once the event's time is
@@ -467,7 +555,7 @@ fn watch_end<R: Runtime>(app: &AppHandle<R>, title: Option<String>, end: DateTim
             return;
         }
         log::info!("Calendar: the meeting's time is over, offering to end the recording");
-        show(&app, Prompt { kind: "stop".into(), title: name.or(title), source: "calendar".into(), service: None });
+        show(&app, Prompt { kind: "stop".into(), title: name.or(title), source: "calendar".into(), service: None, link: None });
     });
 }
 
@@ -484,7 +572,7 @@ pub fn meet_prompt_current() -> Option<Prompt> {
     prompt()
 }
 
-/// An answer to the offer: "start" or "stop" act, anything else closes it
+/// An answer to the offer: "start", "stop" or "open" (a call in a browser) act, anything else closes it
 #[tauri::command]
 pub async fn meet_prompt_answer<R: Runtime>(app: AppHandle<R>, answer: String) -> Result<(), String> {
     let Some(prompt) = LIVE.lock().unwrap().prompt.take() else { return Ok(()) };
@@ -505,6 +593,12 @@ pub async fn meet_prompt_answer<R: Runtime>(app: AppHandle<R>, answer: String) -
             }
         }
         ("stop", "no") if prompt.source == "meet" => continue_after_call(&app),
+        ("browser", "open") => {
+            let link = prompt.link.as_deref().and_then(super::links::meet_link);
+            if let Err(e) = open_from_browser(&app, prompt.service.clone(), link).await {
+                log::warn!("Meet: could not open the call from the browser: {e}");
+            }
+        }
         _ => {}
     }
     Ok(())

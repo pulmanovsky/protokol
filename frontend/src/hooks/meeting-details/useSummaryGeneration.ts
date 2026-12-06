@@ -130,13 +130,13 @@ export function useSummaryGeneration({
       case 'processing':
         return 'Обробка стенограми…';
       case 'summarizing':
-        return 'Створення підсумку…';
+        return 'Створення документа…';
       case 'regenerating':
-        return 'Оновлення підсумку…';
+        return 'Оновлення документа…';
       case 'completed':
-        return 'Підсумок готовий';
+        return 'Документ готовий';
       case 'error':
-        return 'Не вдалося створити підсумок';
+        return 'Не вдалося створити документ';
       default:
         return '';
     }

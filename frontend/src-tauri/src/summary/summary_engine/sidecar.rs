@@ -52,6 +52,26 @@ pub struct SidecarManager {
 
     /// Idle timeout in seconds (configurable via env var)
     idle_timeout_secs: u64,
+
+    /// A request was dropped half-way (its caller timed out or was cancelled):
+    /// the helper may still be writing that answer, or got half a request, so
+    /// the next request would read the wrong answer. Restart before the next one.
+    abandoned: Arc<AtomicBool>,
+}
+
+/// Marks the manager out of step when a request future is dropped before its
+/// answer was read (an outer `tokio::time::timeout` or `select!` gave up on it)
+struct InFlight {
+    abandoned: Arc<AtomicBool>,
+    done: bool,
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        if !self.done {
+            self.abandoned.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 /// RAII guard for tracking active requests
@@ -101,6 +121,7 @@ impl SidecarManager {
             helper_binary_path,
             current_model_path: Arc::new(RwLock::new(None)),
             idle_timeout_secs,
+            abandoned: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -261,6 +282,13 @@ impl SidecarManager {
 
     /// Ensure sidecar is running, spawn if needed
     pub async fn ensure_running(&self, model_path: PathBuf) -> Result<()> {
+        // An earlier request was given up half-way: its late answer would be
+        // read as the answer to the next one, so start the helper afresh
+        if self.abandoned.swap(false, Ordering::SeqCst) {
+            log::warn!("An earlier request was given up half-way; restarting the sidecar so answers stay in step");
+            return self.spawn(model_path).await;
+        }
+
         // Check if already running with correct model
         {
             let current_model = self.current_model_path.read().await;
@@ -352,6 +380,7 @@ impl SidecarManager {
     pub async fn send_request(&self, request_json: String, timeout: Duration) -> Result<String> {
         // Track active request
         let _guard = RequestGuard::new(self.active_request_count.clone());
+        let mut in_flight = InFlight { abandoned: self.abandoned.clone(), done: false };
 
         // Write request to stdin
         {
@@ -372,12 +401,20 @@ impl SidecarManager {
         }
 
         // Read response from stdout with timeout
-        match tokio::time::timeout(timeout, self.read_response()).await {
+        let read = tokio::time::timeout(timeout, self.read_response()).await;
+        // Either the answer was read whole, or the helper is shut down below:
+        // nothing of this request is left in the pipes
+        in_flight.done = true;
+        match read {
             Ok(Ok(response)) => {
                 self.update_activity().await;
                 Ok(response)
             }
-            Ok(Err(e)) => Err(e),
+            Ok(Err(e)) => {
+                // A broken pipe or a half line: not in step any more
+                self.abandoned.store(true, Ordering::SeqCst);
+                Err(e)
+            }
             Err(_) => {
                 // Timeout reached - shutdown sidecar to stop generation
                 log::error!("Request timeout after {:?}, shutting down sidecar", timeout);
@@ -566,6 +603,7 @@ impl SidecarManager {
             helper_binary_path: self.helper_binary_path.clone(),
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
+            abandoned: self.abandoned.clone(),
         };
 
         tokio::spawn(async move {
@@ -585,8 +623,11 @@ impl SidecarManager {
                     continue;
                 }
 
-                // Don't ping if we are busy with a request
-                if manager.active_request_count.load(Ordering::SeqCst) > 0 {
+                // Don't ping if we are busy with a request, or if a given-up
+                // request's late answer may still be coming (the ping would read it)
+                if manager.active_request_count.load(Ordering::SeqCst) > 0
+                    || manager.abandoned.load(Ordering::SeqCst)
+                {
                     continue;
                 }
 
@@ -614,6 +655,7 @@ impl SidecarManager {
             helper_binary_path: self.helper_binary_path.clone(),
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
+            abandoned: self.abandoned.clone(),
         };
 
         tokio::spawn(async move {
@@ -666,5 +708,55 @@ impl Drop for SidecarManager {
         // Note: Actual cleanup happens in shutdown() method
         // We can't do async work in Drop, so this is best-effort
         log::debug!("SidecarManager dropped");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod in_step_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A stand-in helper: answers each request line with that same line, after
+    /// as many seconds as the request's «wait» says
+    fn fake_helper(dir: &std::path::Path) -> PathBuf {
+        let path = dir.join("fake-helper.sh");
+        std::fs::write(
+            &path,
+            "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in *'\"wait\":1'*) sleep 1;; esac\n  printf '%s\\n' \"$line\"\ndone\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[tokio::test]
+    async fn an_answer_given_up_on_is_never_read_as_the_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("PROTOKOL_LLAMA_HELPER", fake_helper(dir.path()));
+        let manager = SidecarManager::new(dir.path().to_path_buf()).unwrap();
+        let model = dir.path().join("model.gguf");
+
+        manager.ensure_running(model.clone()).await.unwrap();
+        // The first block's caller gives up before its answer comes (like the
+        // processor's 120-s limit), while the helper goes on writing it
+        let first = manager.send_request(r#"{"block":"first","wait":1}"#.into(), Duration::from_secs(30));
+        assert!(tokio::time::timeout(Duration::from_millis(200), first).await.is_err());
+
+        // The next block must get its own answer, not the late one
+        manager.ensure_running(model.clone()).await.unwrap();
+        let second = manager
+            .send_request(r#"{"block":"second","wait":0}"#.into(), Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert!(second.contains("second"), "got {second}");
+
+        // A request answered whole leaves the helper as it is
+        manager.ensure_running(model).await.unwrap();
+        let third = manager
+            .send_request(r#"{"block":"third","wait":0}"#.into(), Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert!(third.contains("third"), "got {third}");
+        manager.shutdown().await.unwrap();
     }
 }

@@ -406,7 +406,7 @@ export function DownloadProgressStep() {
     // Show toast if downloads still in progress
     if (!downloadsComplete) {
       toast.info('Завантаження продовжиться у фоні', {
-        description: 'Можна користуватися застосунком. Запис стане доступним, щойно буде готове розпізнавання мовлення.',
+        description: 'Можна користуватися програмою. Запис стане доступним, щойно буде готове розпізнавання мовлення.',
         duration: 5000,
       });
     }
@@ -506,7 +506,7 @@ export function DownloadProgressStep() {
             {state.status === 'cancelled' ? 'Завантаження скасовано' : 'Помилка завантаження'}
           </p>
           {state.error && <p className="text-xs text-red-500 mt-1">{state.error}</p>}
-          {(title === 'Розпізнавання мовлення' || title === 'Модель для підсумків') && (
+          {(title === 'Розпізнавання мовлення' || title === 'Модель для документа') && (
             <button
               onClick={title === 'Розпізнавання мовлення' ? handleRetryDownload : handleRetrySummaryDownload}
               className="accent-button mt-3 w-full h-9 px-4 text-sm font-medium gap-2"
@@ -525,7 +525,7 @@ export function DownloadProgressStep() {
 
   return (
     <OnboardingContainer
-      title="Готуємо все потрібне"
+      title="Завантаження моделей"
       description="Почати роботу можна, щойно завантажиться розпізнавання мовлення."
       step={3}
       totalSteps={isMac ? 4 : 3}
@@ -541,7 +541,7 @@ export function DownloadProgressStep() {
           )}
 
           {renderDownloadCard(
-            'Модель для підсумків',
+            'Модель для документа',
             <Sparkles className="w-5 h-5 text-gray-600" />,
             summaryState,
             formatSummaryModelSizeLabelFromMb(summaryModelSizeMb || getSummaryModelSizeMb(selectedSummaryModel || recommendedSummaryModel))
@@ -561,7 +561,7 @@ export function DownloadProgressStep() {
               <div className="flex items-start gap-3">
                 <Download className="w-5 h-5 text-gray-600 flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-medium">Можна продовжувати, поки модель для підсумків завантажується</p>
+                  <p className="font-medium">Можна продовжувати, поки модель для документа завантажується</p>
                   <p className="text-gray-700 mt-1">
                     Завантаження продовжиться у фоні.
                   </p>

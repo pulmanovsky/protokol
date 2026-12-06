@@ -37,7 +37,7 @@ export function PermissionWarning({
     ? 'Немає доступу до мікрофона і до звуку комп\'ютера'
     : !hasMicrophone
       ? 'Немає доступу до мікрофона'
-      : 'Звук дзвінка не записуватиметься';
+      : 'Звук комп’ютера не записуватиметься';
 
   return (
     <section aria-label="Дозволи" className="card px-5 py-4 flex flex-col gap-3">

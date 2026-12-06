@@ -484,7 +484,7 @@ export function ModelSettingsModal({
 
       <div className="space-y-4">
         <div>
-          <Label>Модель для підсумку</Label>
+          <Label>Модель для документа</Label>
           <div className="flex space-x-2 mt-1">
             <Select
               value={modelConfig.provider}

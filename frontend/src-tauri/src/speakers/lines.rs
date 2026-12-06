@@ -991,8 +991,8 @@ pub async fn set_segments_excluded<R: tauri::Runtime>(app: tauri::AppHandle<R>, 
 pub async fn get_review_overview<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<std::collections::HashMap<String, f64>, String> {
     let pool = super::commands::pool(&app).map_err(|e| e.to_string())?;
     let rows: Vec<(String, f64, f64)> = sqlx::query_as(
-        "SELECT meeting_id, SUM(CASE WHEN reviewed_at IS NOT NULL THEN MAX(COALESCE(audio_end_time, 0) - COALESCE(audio_start_time, 0), 0) ELSE 0 END),
-                SUM(MAX(COALESCE(audio_end_time, 0) - COALESCE(audio_start_time, 0), 0)) FROM transcripts GROUP BY meeting_id",
+        "SELECT meeting_id, CAST(SUM(CASE WHEN reviewed_at IS NOT NULL THEN MAX(COALESCE(audio_end_time, 0) - COALESCE(audio_start_time, 0), 0) ELSE 0 END) AS REAL),
+                CAST(SUM(MAX(COALESCE(audio_end_time, 0) - COALESCE(audio_start_time, 0), 0)) AS REAL) FROM transcripts GROUP BY meeting_id",
     )
     .fetch_all(&pool)
     .await

@@ -35,7 +35,7 @@ export function LowPowerNotice({ className = '' }: { className?: string }) {
     >
       <BatteryLow className="w-[15px] h-[15px] flex-none mt-[1px] text-[color:var(--muted-text)]" aria-hidden="true" />
       <span>
-        Увімкнено режим енергозбереження: підсумок створюватиметься в 2–3 рази довше.{' '}
+        Увімкнено режим енергозбереження: документ створюватиметься в 2–3 рази довше.{' '}
         <button
           type="button"
           onClick={() => invoke('api_open_battery_settings').catch(() => {})}

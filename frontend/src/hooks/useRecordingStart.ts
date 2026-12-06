@@ -13,6 +13,7 @@ import {
 } from '@/lib/transcription-model-readiness';
 import { toast } from '@/lib/notice';
 import { takeAutoStart } from '@/lib/autoStart';
+import { okToRecord } from '@/lib/browserCall';
 
 const TRANSCRIPTION_RUNTIME_START_ERROR_CODE = 'TRANSCRIPTION_RUNTIME_INITIALIZATION_FAILED';
 const TRANSCRIPTION_RUNTIME_USER_MESSAGE = 'Не вдалося запустити розпізнавання мовлення. Перезапустіть Протокол. Якщо не допоможе, перевстановіть програму.';
@@ -148,6 +149,12 @@ export function useRecordingStart(
 
       console.log('Selected transcription model ready - setting up meeting title and state');
 
+      // A Google Meet call open in a browser: open it in Protokol instead?
+      if (!(await okToRecord())) {
+        setStatus(RecordingStatus.IDLE);
+        return;
+      }
+
       const randomTitle = generateMeetingTitle();
       setMeetingTitle(randomTitle);
 
@@ -231,6 +238,13 @@ export function useRecordingStart(
               });
               showModal?.('modelSelector', 'Потрібна модель розпізнавання');
             }
+            setStatus(RecordingStatus.IDLE);
+            setIsAutoStarting(false);
+            return;
+          }
+
+          // A Google Meet call open in a browser: open it in Protokol instead?
+          if (!(await okToRecord())) {
             setStatus(RecordingStatus.IDLE);
             setIsAutoStarting(false);
             return;
@@ -327,6 +341,13 @@ export function useRecordingStart(
           });
           showModal?.('modelSelector', 'Потрібна модель розпізнавання');
         }
+        setStatus(RecordingStatus.IDLE);
+        setIsAutoStarting(false);
+        return;
+      }
+
+      // A Google Meet call open in a browser: open it in Protokol instead?
+      if (!(await okToRecord())) {
         setStatus(RecordingStatus.IDLE);
         setIsAutoStarting(false);
         return;

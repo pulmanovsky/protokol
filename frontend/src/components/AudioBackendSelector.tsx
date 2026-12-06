@@ -92,7 +92,7 @@ export function AudioBackendSelector({
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <label className="text-sm font-medium text-gray-700">
-          Спосіб запису звуку системи
+          Спосіб запису звуку комп’ютера
         </label>
         <div className="relative">
           <button
@@ -175,7 +175,7 @@ export function AudioBackendSelector({
       </div>
 
       <div className="text-xs text-gray-500 space-y-1">
-        <p>• Впливає лише на запис звуку системи</p>
+        <p>• Впливає лише на запис звуку комп’ютера</p>
         <p>• Мікрофон завжди записується стандартним способом</p>
         <p>• Зміни діють для нових записів</p>
       </div>

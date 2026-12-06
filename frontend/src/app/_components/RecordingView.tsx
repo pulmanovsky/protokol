@@ -98,20 +98,20 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
     },
     {
       key: 'system',
-      kind: 'Звук дзвінка',
+      kind: 'Звук комп’ютера',
       label: audioSources.systemEnabled ? 'весь звук Mac' : 'вимкнено',
       enabled: audioSources.systemEnabled,
       level: levels.system,
       dimmed: !audioSources.systemEnabled,
       hint: soundNotAllowed ? (
         <span className="flex flex-col items-start gap-1.5 font-semibold text-[#B3261E] dark:text-[#FF8A80]">
-          Протокол не має доступу до звуку комп&apos;ютера: звук дзвінка не записується
+          Протокол не має доступу до звуку комп’ютера: голоси учасників дзвінка не записуються
           <button type="button" className="sheet-btn" onClick={openAccessGuide}>
             Надати доступ
           </button>
         </span>
       ) : audioSources.systemEnabled && live && levels.system.silentFor > SILENCE_HINT_S ? (
-        'Звуку дзвінка немає. Якщо співрозмовники говорять, перевірте доступ до звуку комп\'ютера'
+        'Звуку комп’ютера немає. Якщо співрозмовники говорять, перевірте доступ до звуку комп’ютера'
       ) : null,
     },
   ];
@@ -225,7 +225,7 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
             </span>
             <span className="flex gap-2 items-start text-[13px] leading-[1.45] text-[color:var(--muted-text)]">
               <Lock className="w-[15px] h-[15px] flex-none mt-[1px]" aria-hidden="true" />
-              Підсумок готується на цьому Mac. Звук і текст нікуди не надсилаються.
+              Документ створюється на цьому Mac. Звук і текст нікуди не надсилаються.
             </span>
             <LowPowerNotice />
           </section>

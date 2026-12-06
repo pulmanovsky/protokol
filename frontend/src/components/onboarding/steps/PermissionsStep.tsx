@@ -115,7 +115,7 @@ export function PermissionsStep() {
   return (
     <OnboardingContainer
       title="Дозволи"
-      description="Щоб записувати розмови, потрібен доступ до мікрофона і до звуку системи (голоси учасників дзвінка)."
+      description="Щоб записувати розмови, потрібен доступ до мікрофона і до звуку комп’ютера (голоси учасників дзвінка)."
       step={4}
       hideProgress={true}
       showNavigation={allPermissionsGranted}
@@ -137,7 +137,7 @@ export function PermissionsStep() {
           {/* System Audio */}
           <PermissionRow
             icon={<Volume2 className="w-5 h-5" />}
-            title="Звук системи"
+            title="Звук комп’ютера"
             description="Щоб записувати співрозмовників у дзвінку"
             status={permissions.systemAudio}
             isPending={isPending}

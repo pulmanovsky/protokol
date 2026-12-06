@@ -35,6 +35,8 @@ import { JUMP_TO_TIME_EVENT, PLAY_FROM_EVENT, PLAY_RANGE_EVENT, TIME_CLICKED_EVE
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
 import { useConfig } from '@/contexts/ConfigContext';
+import { takeNextStep } from '@/lib/recordState';
+import { SHOW_TRANSCRIPT_EVENT } from '@/components/MeetingDetails/DocumentProgress';
 
 export default function PageContent({
   meeting,
@@ -305,18 +307,18 @@ export default function PageContent({
       setStatus(next);
       if (next === 'approved') {
         const edits = result?.edits ?? 0;
-        toast.success('Підсумок затверджено', {
+        toast.success('Документ затверджено', {
           description: edits > 0
             ? `Додано в пам'ять: ${edits} ${edits === 1 ? 'виправлення' : edits < 5 ? 'виправлення' : 'виправлень'} для наступних записів цього типу`
             : (result?.examples ?? 0) > 0 ? 'Додано в пам\'ять, як оформлено виступи, для наступних записів цього типу' : undefined,
         });
       } else {
-        toast.success('Підсумок повернуто в чернетку');
+        toast.success('Документ повернуто в чернетку');
       }
       onMeetingUpdated?.();
     } catch (error) {
       console.error('Failed to set meeting status:', error);
-      toast.error('Не вдалося змінити статус підсумку');
+      toast.error('Не вдалося змінити статус документа');
     } finally {
       setIsSavingStatus(false);
     }
@@ -334,14 +336,14 @@ export default function PageContent({
     try {
       const markdown = await getProtocolMarkdown();
       if (!markdown.trim()) {
-        toast.error('Підсумок порожній');
+        toast.error('Документ порожній');
         return;
       }
       const path = await invoke<string | null>('api_export_protocol_docx', {
         title: meetingData.meetingTitle || 'Стенограма',
         markdown,
       });
-      if (path) toast.success('Підсумок збережено', { description: path });
+      if (path) toast.success('Документ збережено', { description: path });
     } catch (error) {
       console.error('Failed to export DOCX:', error);
       toast.error(typeof error === 'string' ? error : 'Не вдалося зберегти DOCX');
@@ -375,6 +377,27 @@ export default function PageContent({
     if (hasProtocol) void summaryGeneration.handleRegenerateSummary(docTemplate, trigger);
     else void summaryGeneration.handleGenerateSummary('', templates.selectedTemplate, trigger);
   };
+
+  // «Перевіряти стенограму» under the document being made
+  useEffect(() => {
+    const show = () => setActiveTab('transcript');
+    window.addEventListener(SHOW_TRANSCRIPT_EVENT, show);
+    return () => window.removeEventListener(SHOW_TRANSCRIPT_EVENT, show);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // «Оновити документ» pressed in «Потребують уваги»: done here once the
+  // document is loaded and the change of its transcript is confirmed
+  const pendingUpdate = useRef(false);
+  useEffect(() => {
+    pendingUpdate.current = takeNextStep(meeting.id) === 'update';
+  }, [meeting.id]);
+  useEffect(() => {
+    if (!pendingUpdate.current || !hasProtocol || !transcriptChanged || isGenerating) return;
+    pendingUpdate.current = false;
+    handleRegenerate('attention-card');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasProtocol, transcriptChanged, isGenerating]);
 
   // Points of the document whose source was not found (⟨?⟩): counted in the
   // banner; the editor itself tints them amber (see lib/docLayout: a class
@@ -766,7 +789,7 @@ export default function PageContent({
     <>
       {hasProtocol && transcriptChanged && !staleDismissed && !isGenerating && (
         <div className="doc-banner doc-banner-info" role="status">
-          <span className="flex-1 min-w-0">Стенограму виправлено після створення документа.</span>
+          <span className="flex-1 min-w-0">Стенограму змінено після створення документа.</span>
           <button type="button" className="doc-banner-action" onClick={() => handleRegenerate('stale-banner')}>
             Оновити документ
           </button>
@@ -990,7 +1013,7 @@ export default function PageContent({
                   const ref = meetingData.blockNoteSummaryRef.current as any;
                   const ok = ref?.insertBulletAfter?.('Не враховано', quote) && ref?.removeFromBlock?.(`«${quote}»`);
                   if (ok) {
-                    toast.success('Додано в документ', { description: 'Не забудьте зберегти документ.' });
+                    toast.success('Додано в документ');
                     void getProtocolMarkdown().then((markdown) => setSource((s) => (s ? { ...s, markdown } : s)));
                   } else toast.info('Не вдалося знайти це місце в документі — додайте вручну');
                 }}

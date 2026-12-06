@@ -216,14 +216,14 @@ async fn fetch_feed(url: &str) -> Result<String, String> {
         .get(url)
         .send()
         .await
-        .map_err(|e| format!("Не вдалося завантажити календар: {e}"))?;
+        .map_err(|e| format!("Не вдалося завантажити календар: {}", e.without_url()))?;
     if !response.status().is_success() {
         return Err(format!(
             "Календар повернув помилку {}. Перевірте, що посилання повне і не застаріло.",
             response.status().as_u16()
         ));
     }
-    let bytes = response.bytes().await.map_err(|e| format!("Не вдалося прочитати календар: {e}"))?;
+    let bytes = response.bytes().await.map_err(|e| format!("Не вдалося прочитати календар: {}", e.without_url()))?;
     if bytes.len() > MAX_FEED_BYTES {
         return Err("Календар завеликий (понад 20 МБ).".to_string());
     }

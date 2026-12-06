@@ -349,50 +349,37 @@ export function useRecordingStop(
           // Mark as completed
           setStatus(RecordingStatus.COMPLETED);
 
-          // Show success toast with navigation option. A recording whose
-          // sound was not saved says so: without it there are no speakers,
-          // no listening and no second recognition.
+          // The recording opens by itself, so a whole recording needs no
+          // notice. One whose sound was not saved says so: without it there
+          // are no speakers, no listening and no second recognition.
           const sound = sessionStorage.getItem('last_recording_sound');
           sessionStorage.removeItem('last_recording_sound');
-          const open = {
-            label: 'Відкрити',
-            onClick: () => {
-              router.push(`/meeting-details?id=${meetingId}`);
-            }
-          };
           if (sound === 'lost') {
             toast.error('Запис збережено без звуку', {
-              description: 'Стенограма є. Причину записано в журналі програми.',
-              action: open,
+              description: 'Стенограму збережено. Причину записано в журналі програми.',
             });
           } else if (sound === 'pieces') {
-            toast.warning('Запис збережено, звук ще не зібрано', {
+            toast.warning('Звук запису ще не зібрано', {
               description: 'Частини звуку буде зібрано під час визначення спікерів.',
-              action: open,
-              duration: 10000,
-            });
-          } else {
-            toast.success('Запис збережено', {
-              description: `Збережено фрагментів: ${freshTranscripts.length}`,
-              action: open,
               duration: 10000,
             });
           }
 
-          // Auto-navigate after a short delay with source parameter
+          // The saved recording opens
           setTimeout(() => {
             router.push(`/meeting-details?id=${meetingId}&source=recording`);
             clearTranscripts()
 
             // Reset to IDLE after navigation
             setStatus(RecordingStatus.IDLE);
-          }, 2000);
+          }, 1000);
 
         } catch (saveError) {
           console.error('Failed to save meeting to database:', saveError);
           setStatus(RecordingStatus.ERROR, saveError instanceof Error ? saveError.message : 'невідома помилка');
           toast.error('Не вдалося зберегти запис', {
-            description: saveError instanceof Error ? saveError.message : 'невідома помилка'
+            description: 'Текст запису залишився в резервній копії: після перезапуску Протокол запропонує відновити його. Причину записано в журналі.',
+            duration: Infinity,
           });
           throw saveError;
         }

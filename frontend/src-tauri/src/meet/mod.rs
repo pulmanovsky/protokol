@@ -30,6 +30,7 @@
 
 pub mod captions;
 pub mod frames;
+pub mod links;
 pub mod live;
 
 use std::fs::{self, OpenOptions};
@@ -303,21 +304,18 @@ fn first_in_a_while(host: &str) -> bool {
     }
 }
 
-/// A Google Meet link (https://meet.google.com/…): such a link never opens
+/// A Google Meet link, however written (links.rs): such a link never opens
 /// in a browser, only in Protokol's Meet window
 pub fn is_meet_link(url: &str) -> bool {
-    Url::parse(url.trim()).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some("meet.google.com"))
+    links::meet_link(url).is_some()
 }
 
-/// A meeting address typed or pasted by the user: only https://meet.google.com/…
+/// A meeting address typed or pasted by the user, or given by a button:
+/// https://meet.google.com/… (http://, no scheme, g.co/meet/… and Google's
+/// redirect are turned into it)
 fn meeting_url(input: Option<&str>) -> Result<Url, String> {
     let text = input.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("https://meet.google.com/");
-    let text = if text.starts_with("http") { text.to_string() } else { format!("https://{text}") };
-    let url = Url::parse(&text).map_err(|_| "Це не посилання на Google Meet".to_string())?;
-    if url.scheme() != "https" || url.host_str() != Some("meet.google.com") {
-        return Err("Потрібне посилання на Google Meet (https://meet.google.com/…)".to_string());
-    }
-    Ok(url)
+    links::meet_link(text).ok_or_else(|| "Потрібне посилання на Google Meet (https://meet.google.com/…)".to_string())
 }
 
 /// Where the reports go: one file per opened window
@@ -458,8 +456,8 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, url: Url) -> tauri::Result<()> {
         // Links Meet opens in a new window (chat links, help): the default
         // browser, except a Meet link, which stays in this window
         .on_new_window(move |url, _features| {
-            if is_meet_link(url.as_str()) {
-                another_meeting(&handle, &url);
+            if let Some(link) = links::meet_link(url.as_str()) {
+                another_meeting(&handle, &link);
             } else if matches!(url.scheme(), "https" | "http") {
                 info!("Meet: new window {} opens in the default browser", url.host_str().unwrap_or("?"));
                 let _ = std::process::Command::new("open").arg(url.as_str()).spawn();
@@ -626,6 +624,11 @@ pub(crate) fn show_pop<R: Runtime>(app: &AppHandle<R>, show: bool) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(POP_FOR).await;
+            // The reminder to close the call in the browser stays until it is
+            // answered, the browser leaves the microphone or another offer comes
+            while live::prompt().is_some_and(|p| p.kind == "hint") {
+                tokio::time::sleep(POP_FOR).await;
+            }
             if POP_GENERATION.load(Ordering::SeqCst) == generation && POP_SHOWN.load(Ordering::SeqCst) {
                 POP_DONE.store(true, Ordering::SeqCst);
                 show_pop(&app, false);
@@ -671,7 +674,7 @@ pub async fn meet_go<R: Runtime>(app: AppHandle<R>, target: String, title: Optio
     let url = match target {
         "new" => Url::parse("https://meet.google.com/new").map_err(|e| e.to_string())?,
         "signin" => Url::parse("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmeet.google.com%2F").map_err(|e| e.to_string())?,
-        code if is_meeting_code(code) => meeting_url(Some(&format!("meet.google.com/{}", code.to_lowercase())))?,
+        code if links::is_meeting_code(code) => meeting_url(Some(&format!("meet.google.com/{}", code.to_lowercase())))?,
         link => meeting_url(Some(link))?,
     };
     if url.host_str() == Some("meet.google.com") && url.path() == "/" {
@@ -685,13 +688,6 @@ pub async fn meet_go<R: Runtime>(app: AppHandle<R>, target: String, title: Optio
     live::set_title(&app, title);
     set_start_screen(&app, false);
     Ok(())
-}
-
-/// «abc-defg-hij»
-fn is_meeting_code(text: &str) -> bool {
-    let parts: Vec<&str> = text.split('-').collect();
-    parts.len() == 3
-        && [3, 4, 3].iter().zip(&parts).all(|(n, p)| p.len() == *n && p.chars().all(|c| c.is_ascii_alphabetic()))
 }
 
 /// The app's theme changed (or a window loaded): the Meet window's frame
@@ -1095,7 +1091,8 @@ mod tests {
         assert_eq!(meeting_url(Some("https://meet.google.com/abc-defg-hij")).unwrap().as_str(), "https://meet.google.com/abc-defg-hij");
         assert_eq!(meeting_url(Some("meet.google.com/abc-defg-hij")).unwrap().as_str(), "https://meet.google.com/abc-defg-hij");
         assert_eq!(meeting_url(None).unwrap().as_str(), "https://meet.google.com/");
-        assert!(meeting_url(Some("http://meet.google.com/abc")).is_err());
+        assert_eq!(meeting_url(Some("http://meet.google.com/abc-defg-hij")).unwrap().as_str(), "https://meet.google.com/abc-defg-hij");
+        assert_eq!(meeting_url(Some("g.co/meet/abc-defg-hij")).unwrap().as_str(), "https://meet.google.com/abc-defg-hij");
         assert!(meeting_url(Some("https://meet.google.com.evil.example/abc")).is_err());
         assert!(meeting_url(Some("https://example.com/")).is_err());
     }

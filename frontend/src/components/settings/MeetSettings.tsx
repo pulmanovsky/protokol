@@ -110,7 +110,7 @@ export function MeetSettings() {
           label={
             <Label
               title="Записувати мікрофон, лише коли він увімкнений у Google Meet"
-              sub="Мікрофон вимкнено в Meet: голос із цього Mac не записується. Увімкнули: записується з тієї ж секунди. Звук дзвінка записується завжди"
+              sub="Мікрофон вимкнено в Meet: голос із цього Mac не записується. Увімкнули: записується з тієї ж секунди. Звук комп’ютера записується завжди"
             />
           }
         >
@@ -175,7 +175,7 @@ export function MeetSettings() {
       </SettingsGroup>
 
       <p className="settings-help" style={{ marginTop: -8 }}>
-        Записувати мікрофон і звук дзвінка:{' '}
+        Записувати мікрофон і звук комп’ютера:{' '}
         <button type="button" className="text-[var(--blue)] hover:underline" onClick={() => router.push('/settings?section=recording')}>
           Запис
         </button>

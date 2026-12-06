@@ -10,7 +10,7 @@ import { ModelConfig } from '@/components/ModelSettingsModal';
 import { SummaryGeneratorButtonGroup } from './SummaryGeneratorButtonGroup';
 import React, { useEffect, useRef, useState, RefObject } from 'react';
 import { toast } from '@/lib/notice';
-import { ChevronDown, Globe, Loader2, Save } from 'lucide-react';
+import { ChevronDown, Globe } from 'lucide-react';
 import { speakerColorMap } from '@/lib/speakerColors';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { LanguagePickerPopover } from '@/components/LanguagePickerPopover';
@@ -294,19 +294,11 @@ export function SummaryPanel({
           templateSlot={hasSummary ? templateSlot : undefined}
           showModelButton={!templateSlot}
         />
-        {hasSummary && !isSummaryLoading && (isSummaryDirty || isSaving) && (
-          <button
-            type="button"
-            className="tb-btn"
-            onClick={() => {
-              void onSaveAll();
-            }}
-            disabled={isSaving}
-            title="Зберегти зміни"
-          >
-            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            <span className="tb-label">{isSaving ? 'Збереження…' : 'Зберегти'}</span>
-          </button>
+        {/* Edits are saved by themselves (BlockNoteSummaryView); a short note while that happens */}
+        {hasSummary && !isSummaryLoading && isSummaryDirty && (
+          <span className="tb-label text-[12.5px] text-[color:var(--muted-text)]" role="status">
+            Збереження…
+          </span>
         )}
         <div className="flex-1" />
         <FindField target={docRef} label="Пошук у документі" disabled={!hasSummary} />
@@ -315,8 +307,8 @@ export function SummaryPanel({
       {banner && <div className="doc-banner-slot">{banner}</div>}
 
       {isSummaryLoading ? (
-        <div className="flex items-center justify-center flex-1">
-          <DocumentProgress />
+        <div className="flex items-center justify-center flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar">
+          <DocumentProgress meetingId={meeting.id} />
         </div>
       ) : !hasSummary && emptyState ? (
         <div className="flex flex-1 min-h-0 flex-col">{emptyState}</div>

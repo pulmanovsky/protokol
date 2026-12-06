@@ -201,6 +201,12 @@ impl RecordingSaver {
         let incremental_saver_arc = self.incremental_saver.clone();
         let save_audio = auto_save;
 
+        super::live_levels::reset_sound_kept();
+        if save_audio && super::ffmpeg::find_ffmpeg_path().is_none() {
+            // The chunks stay as they are, but no file is made of them
+            super::live_levels::sound_not_kept("ffmpeg is missing from this copy of the app");
+        }
+
         tokio::spawn(async move {
             info!("Recording saver accumulation task started (save_audio: {})", save_audio);
 
@@ -223,9 +229,11 @@ impl RecordingSaver {
                         let mut saver_guard = saver_arc.lock().await;
                         if let Err(e) = saver_guard.add_chunk(chunk) {
                             error!("Failed to add chunk to incremental saver: {}", e);
+                            super::live_levels::sound_not_kept(&e.to_string());
                         }
                     } else {
                         error!("Incremental saver not available while accumulating");
+                        super::live_levels::sound_not_kept("no saver for the recording's folder");
                     }
                 } else {
                     // auto_save is false: discard audio chunk (no-op)

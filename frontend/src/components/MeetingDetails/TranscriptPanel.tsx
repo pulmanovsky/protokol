@@ -716,8 +716,8 @@ export function TranscriptPanel({
   return (
     <div className="card flex h-full min-w-0 w-full flex-col relative overflow-hidden @container">
       {/* Toolbar: search, which lines, the keys */}
-      <div className="flex items-center gap-2 px-4 pt-3 pb-2">
-        <div className="flex h-8 min-w-[160px] max-w-[260px] flex-1 items-center gap-1.5 rounded-lg bg-[var(--selected)] px-2">
+      <div className="transcript-bar flex items-center gap-2 px-4 pt-3 pb-2">
+        <div className="flex h-8 min-w-[110px] max-w-[260px] flex-1 items-center gap-1.5 rounded-lg bg-[var(--selected)] px-2">
           <Search className="h-3.5 w-3.5 flex-none text-[color:var(--muted-text)]" />
           <input
             value={search}
@@ -727,12 +727,15 @@ export function TranscriptPanel({
             className="min-w-0 flex-1 bg-transparent text-[13px] text-gray-900 outline-none placeholder:text-[color:var(--muted-text)]"
           />
         </div>
-        <div className="step-switch !p-[2px]">
-          <button type="button" className="!h-7 !px-3 !text-[12px]" data-on={!onlyUnchecked} onClick={() => setOnlyUnchecked(false)}>
-            Усі рядки
+        {/* Never squeezed: in a narrow panel the labels get shorter instead of wrapping */}
+        <div className="step-switch !p-[2px] flex-none">
+          <button type="button" className="!h-7 !px-3 !text-[12px] whitespace-nowrap" data-on={!onlyUnchecked} onClick={() => setOnlyUnchecked(false)} title="Усі рядки">
+            <span className="@[720px]:hidden">Усі</span>
+            <span className="hidden @[720px]:inline">Усі рядки</span>
           </button>
-          <button type="button" className="!h-7 !px-3 !text-[12px]" data-on={onlyUnchecked} onClick={() => setOnlyUnchecked(true)}>
-            Лише неперевірені
+          <button type="button" className="!h-7 !px-3 !text-[12px] whitespace-nowrap" data-on={onlyUnchecked} onClick={() => setOnlyUnchecked(true)} title="Лише неперевірені">
+            <span className="@[720px]:hidden">Неперевірені</span>
+            <span className="hidden @[720px]:inline">Лише неперевірені</span>
           </button>
         </div>
         <span className="hidden @[1100px]:flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] text-[color:var(--muted-text)]">
