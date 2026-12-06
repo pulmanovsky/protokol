@@ -275,16 +275,34 @@ pub fn access_now() -> AccessState {
     if let Ok(mut noted) = NOTED.lock() {
         if *noted != Some(now) {
             info!(
-                "Access given by macOS: microphone {:?}, the computer's sound {:?} (learned in this run: {:?} and {:?})",
+                "ACCESS given by macOS: microphone {:?}, the computer's sound {:?} (learned in this run: {:?} and {:?}), screen recording {}",
                 now.microphone,
                 now.system_sound,
                 MICROPHONE_LEARNED.get(),
-                SYSTEM_SOUND_LEARNED.get()
+                SYSTEM_SOUND_LEARNED.get(),
+                if screen_recording_allowed() { "allowed" } else { "not allowed (window titles of other apps unreadable; not needed for recording)" }
             );
             *noted = Some(now);
         }
     }
     now
+}
+
+/// The screen-recording access (never asked for: only window titles of
+/// other apps depend on it), as macOS answers without asking
+pub fn screen_recording_allowed() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGPreflightScreenCaptureAccess() -> bool;
+        }
+        unsafe { CGPreflightScreenCaptureAccess() }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 /// Said in the journal when a recording starts without the computer's sound

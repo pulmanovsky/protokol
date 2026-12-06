@@ -50,14 +50,14 @@ export function journalNotice(title: string, details: string) {
   send('notice', `${title} | ${details}`, 'notice');
 }
 
-/** Starts sending this window's errors to the journal; returns the undo */
+/** Starts sending this window's errors to the journal, with the page shown; returns the undo */
 export function watchWindowErrors(windowName: string): () => void {
   const onError = (e: ErrorEvent) => {
     const where = e.filename ? `${e.filename.replace(/https?:\/\/[^/]+/, '')}:${e.lineno}` : '';
-    send('error', short(e.error ?? e.message), [windowName, where, frames((e.error as Error | undefined)?.stack)].filter(Boolean).join(' '));
+    send('error', short(e.error ?? e.message), [windowName, window.location.pathname, where, frames((e.error as Error | undefined)?.stack)].filter(Boolean).join(' '));
   };
   const onRejection = (e: PromiseRejectionEvent) => {
-    send('promise', short(e.reason), [windowName, frames((e.reason as Error | undefined)?.stack)].filter(Boolean).join(' '));
+    send('promise', short(e.reason), [windowName, window.location.pathname, frames((e.reason as Error | undefined)?.stack)].filter(Boolean).join(' '));
   };
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
@@ -65,6 +65,11 @@ export function watchWindowErrors(windowName: string): () => void {
     window.removeEventListener('error', onError);
     window.removeEventListener('unhandledrejection', onRejection);
   };
+}
+
+/** A call to the core that failed where nothing is shown about it (a check in the background) */
+export function journalFailure(what: string, error: unknown, source: string) {
+  send('error', `${what}: ${short(error)}`, source);
 }
 
 /** A React error caught by an error boundary */

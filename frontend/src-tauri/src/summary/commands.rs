@@ -553,6 +553,11 @@ pub async fn api_process_transcript<R: Runtime>(
 
     let cancellation_token =
         SummaryService::register_cancellation_token(&m_id, started_at);
+    // The lists show «Документ створюється» at once, not a minute later
+    {
+        use tauri::Emitter;
+        let _ = app.emit("document-started", &m_id);
+    }
     let meeting_id_clone = m_id.clone();
     tauri::async_runtime::spawn(async move {
         SummaryService::process_transcript_background(

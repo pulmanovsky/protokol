@@ -631,13 +631,18 @@ pub(crate) fn show_pop<R: Runtime>(app: &AppHandle<R>, show: bool) {
             }
             if POP_GENERATION.load(Ordering::SeqCst) == generation && POP_SHOWN.load(Ordering::SeqCst) {
                 POP_DONE.store(true, Ordering::SeqCst);
+                log::info!("MEET-POP steps aside after {} s", POP_FOR.as_secs());
                 show_pop(&app, false);
             }
         });
     }
     // The main window's dialog steps aside while the offer is here: one place at a time
     let _ = app.emit("meet-pop-shown", show);
-    let Some(pop) = app.get_webview(POP_LABEL) else { return };
+    let Some(pop) = app.get_webview(POP_LABEL) else {
+        log::warn!("MEET-POP {}: no card webview", if show { "show" } else { "hide" });
+        return;
+    };
+    log::info!("MEET-POP {}", if show { "shown under the Meet toolbar" } else { "hidden" });
     if show {
         if let Some(window) = app.get_window(MEET_LABEL) {
             layout(&window);

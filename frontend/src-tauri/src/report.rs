@@ -384,10 +384,16 @@ fn system_text(models: Option<&str>) -> String {
     let (model, memory) = crate::feedback::hardware();
     let macos = crate::feedback::run("sw_vers", &["-productVersion"]).map(|v| format!("macOS {v}")).unwrap_or_else(|| "macOS ?".into());
     let models = models.map(|m| models_line(m, &home())).filter(|m| !m.trim().is_empty()).unwrap_or_else(|| "невідомо".into());
+    let access = crate::audio::permissions::access_now();
     format!(
-        "Протокол {}\n{macos}\n{model}, {memory} пам'яті, {} вільно\nМоделі: {models}\nПристрої звуку: {}\nЗвіт складено: {}\n",
+        "Протокол {} (збірка {}), запущено з: {}\n{macos}\n{model}, {memory} пам'яті, {} вільно\nДоступ macOS: мікрофон {:?}, звук комп'ютера {:?}, запис екрана {}\nМоделі: {models}\nПристрої звуку: {}\nЗвіт складено: {}\n",
         env!("CARGO_PKG_VERSION"),
+        logfile::BUILD,
+        crate::install_check::place(),
         crate::feedback::free_disk(),
+        access.microphone,
+        access.system_sound,
+        if crate::audio::permissions::screen_recording_allowed() { "так" } else { "ні" },
         sound_devices(),
         local_now(),
     )
@@ -650,7 +656,7 @@ pub async fn api_report_discard(code: String) {
 }
 
 fn description(code: &str, what: &str, expected: &str, meeting: Option<&str>, marks: &[logfile::Mark]) -> String {
-    let mut s = format!("{}\nСкладено: {}\nПротокол {}\n\nЩо сталося:\n{}\n\nЩо мало статися:\n{}\n", report_name(code), local_now(), env!("CARGO_PKG_VERSION"), what.trim(), if expected.trim().is_empty() { "—" } else { expected.trim() });
+    let mut s = format!("{}\nСкладено: {}\nПротокол {} (збірка {})\n\nЩо сталося:\n{}\n\nЩо мало статися:\n{}\n", report_name(code), local_now(), env!("CARGO_PKG_VERSION"), logfile::BUILD, what.trim(), if expected.trim().is_empty() { "—" } else { expected.trim() });
     if let Some(m) = meeting {
         s.push_str(&format!("\nНарада: {m}\n"));
     }

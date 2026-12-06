@@ -880,7 +880,8 @@ button:focus:not(:focus-visible) {
   white-space: nowrap;
   cursor: default;
   font-size: 15px;
-  transition: padding 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* No transition of its size: the window takes the capsule's width at once
+     (island/page.tsx), so an animated padding left its edge cut off */
 }
 .dark .isl {
   --isl-fg: #ffffff;
@@ -1035,6 +1036,11 @@ button:focus:not(:focus-visible) {
 .isl-btn-ghost:hover { background: transparent; color: inherit; }
 .isl-text { font-size: 14px; font-weight: 600; }
 .isl-sub { font-size: 14px; color: var(--isl-fg2); }
+/* Never wider than its window can be (island.rs MAX_WIDTH): a text that does
+   not fit ends with «…» instead of running out of the capsule */
+.isl { max-width: 720px; }
+.isl-text,
+.isl-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .isl-open {
   height: 30px;
   padding: 0 14px;
@@ -1718,7 +1724,18 @@ button:focus:not(:focus-visible) {
   to { opacity: 1; transform: none; }
 }
 .mpop-title { margin: 0; font-size: 13px; font-weight: 600; }
-.mpop-sub { margin: -6px 0 0; font-size: 12px; line-height: 1.4; color: var(--p-fg2); overflow-wrap: anywhere; }
+/* At most two lines: the card's window has a fixed height (meet/mod.rs POP_HEIGHT) */
+.mpop-sub {
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--p-fg2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .mpop-btns { display: flex; justify-content: flex-end; gap: 8px; }
 .mpop-btn {
   display: inline-flex;
@@ -3368,8 +3385,11 @@ kbd {
   padding: 0;
 }
 .protocol-main {
-  width: 152px;
+  width: 188px;
   padding: 0 12px;
+}
+.protocol-main-short {
+  display: none;
 }
 
 /* The toolbar under the header, the same on both pages: the page's own
@@ -3971,6 +3991,12 @@ kbd {
   }
   .protocol-main {
     width: 136px;
+  }
+  .protocol-main-long {
+    display: none;
+  }
+  .protocol-main-short {
+    display: inline;
   }
 }
 /* Very narrow (the source panel open beside the document): undo, redo and

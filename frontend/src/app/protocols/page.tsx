@@ -11,7 +11,7 @@ import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents'
 import { SourcePicker } from '@/components/audio/SourcePicker';
 import { popupNativeMenu } from '@/lib/nativeMenu';
 import { recordStatus, refreshRecordStates, useRecordStates, withApproval } from '@/lib/recordState';
-import { RecordStatusChip } from '@/components/RecordStatus';
+import { RecordStatusChip, RecordStatusLine } from '@/components/RecordStatus';
 
 type Filter = 'all' | 'attention' | 'approved';
 
@@ -114,8 +114,10 @@ export default function ProtocolsPage() {
   const openMenu = (m: CurrentMeeting, x: number, y: number) => setMenu({ meeting: m, x, y });
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar">
-      <div className="flex flex-col gap-6 p-8">
+    // Narrower than 640 px: «Імпортувати аудіо» as an icon and the sources
+    // button shorter, so the buttons stay in one row
+    <div className="@container h-full overflow-y-auto custom-scrollbar">
+      <div className="flex flex-col gap-6 p-6 @[640px]:p-8">
         <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex flex-col gap-0.5">
             <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Записи</h1>
@@ -123,12 +125,18 @@ export default function ProtocolsPage() {
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
             {betaFeatures.importAndRetranscribe && (
-              <button type="button" onClick={() => openImportDialog()} className="secondary-button h-11 px-4 gap-2 text-sm font-semibold">
+              <button
+                type="button"
+                onClick={() => openImportDialog()}
+                title="Імпортувати аудіо (⌘O)"
+                aria-label="Імпортувати аудіо"
+                className="secondary-button h-11 w-11 @[640px]:w-auto @[640px]:px-4 gap-2 text-sm font-semibold flex-none"
+              >
                 <Upload className="w-4 h-4" />
-                Імпортувати аудіо
+                <span className="hidden @[640px]:inline">Імпортувати аудіо</span>
               </button>
             )}
-            <SourcePicker />
+            <SourcePicker className="max-w-[170px] @[640px]:max-w-[260px]" />
             <button type="button" onClick={handleRecordingToggle} className="record-button h-11 px-5 gap-2.5 text-[15px] font-semibold">
               <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
               Почати запис
@@ -181,7 +189,9 @@ export default function ProtocolsPage() {
               </div>
             </div>
 
-            <section aria-label="Список записів" className="card py-2">
+            {/* The rows fit the list's width: below 760 px the date and length go
+                under the title, below 560 px the status too (as a short line) */}
+            <section aria-label="Список записів" className="card py-2 @container">
               {grouped.length === 0 && (
                 <p className="px-6 py-6 text-sm text-[color:var(--muted-text)]">
                   {filter === 'attention' && !query.trim() ? 'Записів, що потребують уваги, немає' : 'Нічого не знайдено'}
@@ -209,21 +219,34 @@ export default function ProtocolsPage() {
                               if (!shown) openMenu(m, x, y);
                             });
                           }}
-                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_auto_auto_auto_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
+                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_32px] @[560px]:grid-cols-[minmax(0,1fr)_auto_32px] @[760px]:grid-cols-[minmax(0,1fr)_auto_auto_auto_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
                         >
-                          <span className="flex flex-col min-w-0">
-                            <span className="text-[15px] font-semibold text-gray-900 truncate">{m.title}</span>
-                            {statusOf(m)?.note && <span className="text-[12.5px] text-[color:var(--muted-text)] truncate">{statusOf(m)!.note}</span>}
-                          </span>
-                          <span className="text-[13px] text-[color:var(--muted-text)] whitespace-nowrap">{formatWhen(m.createdAt, now)}</span>
-                          <span className="text-[13px] text-[color:var(--muted-text)] whitespace-nowrap tabular-nums w-[72px] text-right">{formatDuration(m.durationSeconds)}</span>
-                          <span className="justify-self-end">
-                            {(() => {
-                              const status = statusOf(m);
-                              return status ? <RecordStatusChip status={status} /> : null;
-                            })()}
-                          </span>
-                          <span aria-hidden="true" />
+                          {(() => {
+                            const status = statusOf(m);
+                            const when = formatWhen(m.createdAt, now);
+                            const length = formatDuration(m.durationSeconds);
+                            const whenAndLength = [when, length].filter((t) => t && t !== '—').join(' · ');
+                            return (
+                              <>
+                                <span className="flex flex-col min-w-0">
+                                  <span className="text-[15px] font-semibold text-gray-900 truncate">{m.title}</span>
+                                  {/* Wide: the note of a document being made */}
+                                  {status?.note && <span className="hidden @[760px]:block text-[12.5px] text-[color:var(--muted-text)] truncate">{status.note}</span>}
+                                  {/* Middle: the note, else the date and length */}
+                                  <span className="hidden @[560px]:block @[760px]:hidden text-[12.5px] text-[color:var(--muted-text)] truncate">{status?.note ?? whenAndLength}</span>
+                                  {/* Narrow: the status as a short line, then the date */}
+                                  <span className="flex @[560px]:hidden items-center gap-1.5 min-w-0 text-[12.5px] text-[color:var(--muted-text)]">
+                                    {status && <RecordStatusLine status={status} className="text-[12.5px]" />}
+                                    <span className="truncate flex-none">{status ? `· ${when}` : whenAndLength}</span>
+                                  </span>
+                                </span>
+                                <span className="hidden @[760px]:inline text-[13px] text-[color:var(--muted-text)] whitespace-nowrap">{when}</span>
+                                <span className="hidden @[760px]:inline text-[13px] text-[color:var(--muted-text)] whitespace-nowrap tabular-nums w-[72px] text-right">{length}</span>
+                                <span className="hidden @[560px]:inline-flex justify-self-end">{status ? <RecordStatusChip status={status} /> : null}</span>
+                                <span aria-hidden="true" />
+                              </>
+                            );
+                          })()}
                         </button>
                         <button
                           type="button"

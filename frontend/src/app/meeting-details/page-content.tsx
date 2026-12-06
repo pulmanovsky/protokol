@@ -31,12 +31,13 @@ import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
 import { useSummaryGeneration } from '@/hooks/meeting-details/useSummaryGeneration';
 import { useTemplates } from '@/hooks/meeting-details/useTemplates';
 import { useSpeakerRecognition } from '@/hooks/meeting-details/useSpeakerRecognition';
-import { JUMP_TO_TIME_EVENT, PLAY_FROM_EVENT, PLAY_RANGE_EVENT, TIME_CLICKED_EVENT, mmss } from '@/lib/timeline';
+import { FIRST_UNREAD_EVENT, JUMP_TO_TIME_EVENT, PLAY_FROM_EVENT, PLAY_RANGE_EVENT, TIME_CLICKED_EVENT, mmss } from '@/lib/timeline';
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
 import { useConfig } from '@/contexts/ConfigContext';
 import { takeNextStep } from '@/lib/recordState';
 import { SHOW_TRANSCRIPT_EVENT } from '@/components/MeetingDetails/DocumentProgress';
+import { UncheckedQuestion, readPercent } from '@/components/MeetingDetails/UncheckedQuestion';
 
 export default function PageContent({
   meeting,
@@ -276,7 +277,8 @@ export default function PageContent({
     }
   };
 
-  const createWithTemplate = async (templateId: string) => {
+  const createWithTemplate = (templateId: string) => afterCheck(() => void createWithTemplateNow(templateId), hasProtocol);
+  const createWithTemplateNow = async (templateId: string) => {
     if (isGenerating) return;
     // A click in the menu costs minutes of the model: asked once
     const template = templates.templates.find((t) => t.id === templateId);
@@ -374,9 +376,66 @@ export default function PageContent({
   };
 
   const handleRegenerate = (trigger: string) => {
-    if (hasProtocol) void summaryGeneration.handleRegenerateSummary(docTemplate, trigger);
-    else void summaryGeneration.handleGenerateSummary('', templates.selectedTemplate, trigger);
+    const go = () => {
+      if (hasProtocol) void summaryGeneration.handleRegenerateSummary(docTemplate, trigger);
+      else void summaryGeneration.handleGenerateSummary('', templates.selectedTemplate, trigger);
+    };
+    // «Оновити документ» from a list comes only once the transcript is read
+    if (trigger === 'attention-card') go();
+    else afterCheck(go, hasProtocol);
   };
+
+  // A document from a transcript not read to the end: asked first (its
+  // errors would go into the document, and fixing them later means making
+  // it again); «Перевірити зараз» shows the first line not read
+  const [askUnchecked, setAskUnchecked] = useState<{ go: () => void; update: boolean } | null>(null);
+  const unread = !!reviewProgress && reviewProgress.total > 0 && reviewProgress.reviewed < reviewProgress.total;
+  function afterCheck(go: () => void, update: boolean) {
+    if (unread) setAskUnchecked({ go, update });
+    else go();
+  }
+  const showFirstUnread = () => {
+    setStep('transcript');
+    window.setTimeout(() => window.dispatchEvent(new CustomEvent(FIRST_UNREAD_EVENT)), 60);
+  };
+
+  // The last line read: the next step is offered once
+  const wasUnread = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!reviewProgress || reviewProgress.total === 0) return;
+    const nowUnread = reviewProgress.reviewed < reviewProgress.total;
+    const before = wasUnread.current;
+    wasUnread.current = nowUnread;
+    if (before !== true || nowUnread || isGenerating) return;
+    if (!hasProtocol) {
+      toast.success('Стенограму перевірено', {
+        description: 'Тепер можна створити документ.',
+        duration: 20000,
+        action: {
+          label: 'Створити документ',
+          onClick: () => {
+            setStep('document');
+            void summaryGeneration.handleGenerateSummary('', templates.selectedTemplate, 'transcript-checked');
+          },
+        },
+      });
+    } else if (transcriptChanged) {
+      toast.success('Стенограму перевірено', {
+        description: 'Оновіть документ, щоб правки увійшли до нього.',
+        duration: 20000,
+        action: {
+          label: 'Оновити документ',
+          onClick: () => {
+            setStep('document');
+            void summaryGeneration.handleRegenerateSummary(docTemplate, 'transcript-checked');
+          },
+        },
+      });
+    } else {
+      toast.success('Стенограму перевірено', { duration: 8000, action: { label: 'До документа', onClick: () => setStep('document') } });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewProgress]);
 
   // «Перевіряти стенограму» under the document being made
   useEffect(() => {
@@ -422,10 +481,16 @@ export default function PageContent({
   }, [step, meetingData.aiSummary]);
 
   // Numbers of the document checked against the transcript (marked amber, with a fix when likely)
-  const numbers = useNumberCheck(docRef, meeting.id, step === 'document', (blockText, from, to) => {
-    const ref = meetingData.blockNoteSummaryRef.current as any;
-    return !!ref?.replaceInBlock?.(blockText, from, to);
-  });
+  const numbers = useNumberCheck(
+    docRef,
+    meeting.id,
+    step === 'document',
+    (blockText, from, to) => {
+      const ref = meetingData.blockNoteSummaryRef.current as any;
+      return !!ref?.replaceInBlock?.(blockText, from, to);
+    },
+    meetingData.aiSummary,
+  );
 
   // The player under the document: the same timeline as under the transcript
   const docTimelineLines: TimelineLine[] = useMemo(
@@ -832,7 +897,25 @@ export default function PageContent({
         step={step}
         onStep={setStep}
         people={peopleCount}
+        review={reviewProgress}
+        onCheck={showFirstUnread}
       />
+      {askUnchecked && reviewProgress && (
+        <UncheckedQuestion
+          percent={readPercent(reviewProgress)}
+          update={askUnchecked.update}
+          onCheck={() => {
+            setAskUnchecked(null);
+            showFirstUnread();
+          }}
+          onAnyway={() => {
+            const go = askUnchecked.go;
+            setAskUnchecked(null);
+            go();
+          }}
+          onClose={() => setAskUnchecked(null)}
+        />
+      )}
       <LowPowerNotice className="card px-4 py-3" />
       <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden">
         <div className={step === 'transcript' ? 'flex flex-1 min-w-0 min-h-0' : 'hidden'}>
@@ -923,7 +1006,7 @@ export default function PageContent({
               modelConfig={modelConfig}
               setModelConfig={setModelConfig}
               onSaveModelConfig={handleSaveModelConfig}
-              onGenerateSummary={(prompt) => summaryGeneration.handleGenerateSummary(prompt, undefined, 'empty-panel')}
+              onGenerateSummary={async (prompt) => afterCheck(() => void summaryGeneration.handleGenerateSummary(prompt, undefined, 'empty-panel'), false)}
               onStopGeneration={summaryGeneration.handleStopGeneration}
               customPrompt=""
               onSaveSummary={meetingData.handleSaveSummary}
@@ -955,7 +1038,7 @@ export default function PageContent({
                     templates={templates.templates}
                     selected={templates.selectedTemplate}
                     onSelect={templates.setSelectedTemplate}
-                    onCreate={(how) => void summaryGeneration.handleGenerateSummary('', templates.selectedTemplate, how)}
+                    onCreate={(how) => afterCheck(() => void summaryGeneration.handleGenerateSummary('', templates.selectedTemplate, how), false)}
                     minutes={durationSeconds ? durationSeconds / 60 : null}
                     unchecked={reviewProgress ? Math.max(0, reviewProgress.total - reviewProgress.reviewed) : 0}
                     onCheck={() => setStep('transcript')}

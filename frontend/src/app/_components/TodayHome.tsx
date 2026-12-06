@@ -172,8 +172,10 @@ export function TodayHome() {
   const today = now.toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
-    <div className="flex-1 min-w-0 h-full overflow-y-auto custom-scrollbar">
-      <div className="flex flex-col gap-6 p-8">
+    // Narrower than 640 px: the buttons go under the title in one row,
+    // «Google Meet» as an icon and the sources button shorter
+    <div className="@container flex-1 min-w-0 h-full overflow-y-auto custom-scrollbar">
+      <div className="flex flex-col gap-6 p-6 @[640px]:p-8">
         <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex flex-col gap-0.5">
             <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Сьогодні</h1>
@@ -193,11 +195,17 @@ export function TodayHome() {
                 <Upload className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
-            <button type="button" onClick={() => joinInApp(null)} title="Відкрити Google Meet (⇧⌘G)" className="secondary-button h-11 px-4 gap-2 text-sm font-semibold">
+            <button
+              type="button"
+              onClick={() => joinInApp(null)}
+              title="Відкрити Google Meet (⇧⌘G)"
+              aria-label="Google Meet"
+              className="secondary-button h-11 w-11 @[640px]:w-auto @[640px]:px-4 gap-2 text-sm font-semibold flex-none"
+            >
               <Video className="w-4 h-4" aria-hidden="true" />
-              Google Meet
+              <span className="hidden @[640px]:inline">Google Meet</span>
             </button>
-            <SourcePicker />
+            <SourcePicker className="max-w-[170px] @[640px]:max-w-[260px]" />
             <button type="button" onClick={handleRecordingToggle} className="record-button h-11 px-5 gap-2.5 text-[15px] font-semibold">
               <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
               Почати запис
@@ -214,13 +222,14 @@ export function TodayHome() {
             id="today-meet-link"
             value={meetLink}
             onChange={(e) => setMeetLink(e.target.value)}
-            placeholder="Вставте посилання на нараду Google Meet"
+            placeholder="Посилання на нараду Google Meet"
             autoComplete="off"
             spellCheck={false}
             className="flex-1 min-w-0 h-9 bg-transparent text-sm outline-none placeholder:text-[color:var(--muted-text)]"
           />
-          <button type="submit" disabled={!meetLink.trim() || joining} className="accent-button h-9 px-4 text-sm font-semibold disabled:opacity-50">
-            Приєднатися в Протоколі
+          <button type="submit" disabled={!meetLink.trim() || joining} className="accent-button h-9 px-4 text-sm font-semibold flex-none disabled:opacity-50">
+            <span className="@[640px]:hidden">Приєднатися</span>
+            <span className="hidden @[640px]:inline">Приєднатися в Протоколі</span>
           </button>
         </form>
 

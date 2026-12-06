@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
+import { journalFailure } from '@/lib/journal';
 
 /** A number of the document not found in the transcript (places in the bullet's text) */
 interface Issue {
@@ -66,6 +67,8 @@ export function useNumberCheck(
   meetingId: string,
   active: boolean,
   replace: (blockText: string, from: string, to: string) => boolean,
+  /** The document as loaded: another one is checked again from the start */
+  loaded?: unknown,
 ) {
   const [count, setCount] = useState(0);
   const [hover, setHover] = useState<{ x: number; y: number; m: Marked } | null>(null);
@@ -82,12 +85,14 @@ export function useNumberCheck(
     const run = async () => {
       const root = docRef.current;
       if (!root) return;
+      watch(root);
       const blocks = Array.from(root.querySelectorAll('.bn-block-content[data-content-type="bulletListItem"], .bn-block-content[data-content-type="numberedListItem"]'));
       const bullets = blocks.map((b) => ({ text: b.textContent ?? '', seconds: secondsOf(b) }));
       let found: Issue[][] = [];
       try {
         found = await invoke<Issue[][]>('api_check_document_numbers', { meetingId, bullets });
-      } catch {
+      } catch (e) {
+        journalFailure('number check', e, 'main window /meeting-details');
         return;
       }
       if (!alive) return;
@@ -109,13 +114,35 @@ export function useNumberCheck(
         else highlights.delete(HIGHLIGHT);
       }
     };
+    const check = () =>
+      run().catch((e) => journalFailure('number check (page)', e, 'main window /meeting-details'));
+    // 700 ms after the last change, and at least every 3 s while changes go on
+    let waitingSince = 0;
     const later = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => void run(), 700);
+      const now = Date.now();
+      if (!waitingSince) waitingSince = now;
+      const wait = Math.max(0, Math.min(700, waitingSince + 3000 - now));
+      timer = window.setTimeout(() => {
+        waitingSince = 0;
+        void check();
+      }, wait);
     };
-    later();
+    // Changes of the document's text are watched on the element shown now
+    // (it may come later than this hook, or be drawn anew)
     const observer = new MutationObserver(later);
-    if (docRef.current) observer.observe(docRef.current, { childList: true, subtree: true, characterData: true });
+    let watched: HTMLElement | null = null;
+    const watch = (root: HTMLElement | null) => {
+      if (!root || root === watched) return;
+      observer.disconnect();
+      observer.observe(root, { childList: true, subtree: true, characterData: true });
+      watched = root;
+    };
+    watch(docRef.current);
+    later();
+    // Once more a little later, whatever the editor did meanwhile: a document
+    // opened straight on this step was once left unchecked
+    const again = window.setTimeout(() => void check(), 3000);
     // Hovering a marked number: what is wrong, and the fix when there is one
     const onMove = (e: MouseEvent) => {
       if (overPopover.current) return;
@@ -136,18 +163,19 @@ export function useNumberCheck(
         }, 350);
       }
     };
-    const root = docRef.current;
-    root?.addEventListener('mousemove', onMove);
+    // On the whole page: the document's element may be drawn anew
+    window.addEventListener('mousemove', onMove);
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      window.clearTimeout(again);
       observer.disconnect();
-      root?.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mousemove', onMove);
       highlights?.delete(HIGHLIGHT);
       marked.current = [];
       setHover(null);
     };
-  }, [active, meetingId, docRef]);
+  }, [active, meetingId, docRef, loaded]);
 
   const popover =
     hover &&

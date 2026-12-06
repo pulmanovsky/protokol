@@ -1,4 +1,4 @@
-use log::{info, warn};
+use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Runtime};
@@ -233,7 +233,7 @@ pub async fn load_recording_preferences<R: Runtime>(
     let prefs = if let Some(value) = store.get("preferences") {
         match serde_json::from_value::<RecordingPreferences>(value.clone()) {
             Ok(mut p) => {
-                info!("Loaded recording preferences from store");
+                debug!("Loaded recording preferences from store");
                 // Update macOS backend to current value if needed
                 #[cfg(target_os = "macos")]
                 {
@@ -248,11 +248,11 @@ pub async fn load_recording_preferences<R: Runtime>(
             }
         }
     } else {
-        info!("No stored preferences found, using defaults");
+        debug!("No stored preferences found, using defaults");
         RecordingPreferences::default()
     };
 
-    info!("Loaded recording preferences: save_folder={:?}, auto_save={}, format={}, mic={:?}, system={:?}",
+    debug!("Loaded recording preferences: save_folder={:?}, auto_save={}, format={}, mic={:?}, system={:?}",
           prefs.save_folder, prefs.auto_save, prefs.file_format,
           prefs.preferred_mic_device, prefs.preferred_system_device);
     remember_folder(&prefs.save_folder);
@@ -486,6 +486,112 @@ pub async fn get_audio_backend_info() -> Result<Vec<BackendInfo>, String> {
     }
 }
 
+
+/// What became of a deleted record's folder
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeletedFolder {
+    /// In the Trash, where it can be taken back from
+    Trashed,
+    /// The record had no folder, or it is gone already
+    Missing,
+    /// Left where it is: not a record's own folder, or the Trash refused it
+    Kept,
+}
+
+impl DeletedFolder {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeletedFolder::Trashed => "trashed",
+            DeletedFolder::Missing => "missing",
+            DeletedFolder::Kept => "kept",
+        }
+    }
+}
+
+/// Files only a record's own folder has (audio_processing::create_meeting_folder)
+const RECORD_FILES: [&str; 6] = ["audio.mp4", "audio.m4a", "transcripts.json", "metadata.json", "words_segments.json", ".checkpoints"];
+
+/// A deleted record's folder may go to the Trash only when it is that
+/// record's own folder: inside a recordings folder (or holding a record's
+/// files), and never a recordings folder itself, the home folder or one
+/// that holds either of them
+pub fn record_folder_can_go(folder: &Path, bases: &[PathBuf], home: Option<&Path>) -> bool {
+    if !folder.is_absolute() || folder.components().count() < 4 {
+        return false;
+    }
+    let holds = |other: &Path| other.starts_with(folder);
+    if bases.iter().any(|b| holds(b)) || home.is_some_and(holds) {
+        return false;
+    }
+    let in_recordings = folder.parent().is_some_and(|parent| bases.iter().any(|b| b == parent));
+    in_recordings || RECORD_FILES.iter().any(|name| folder.join(name).exists())
+}
+
+/// Puts a deleted record's folder (its sound, transcripts and journal) in the Trash
+pub fn trash_record_folder(folder: &str) -> DeletedFolder {
+    let path = Path::new(folder);
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
+            warn!("Deleted record's folder is not a folder; left as it is");
+            return DeletedFolder::Kept;
+        }
+        Err(_) => return DeletedFolder::Missing,
+    }
+    let bases = [recordings_folder(), get_default_recordings_folder(), legacy_recordings_folder()];
+    let home = dirs::home_dir();
+    if !record_folder_can_go(path, &bases, home.as_deref()) {
+        warn!("Deleted record's folder is not a record's own folder; left as it is");
+        return DeletedFolder::Kept;
+    }
+    match crate::install_check::to_trash(path) {
+        Ok(()) => {
+            info!("Deleted record's folder moved to the Trash");
+            DeletedFolder::Trashed
+        }
+        Err(e) => {
+            warn!("Deleted record's folder not moved to the Trash: {e}");
+            DeletedFolder::Kept
+        }
+    }
+}
+
+#[cfg(test)]
+mod deleted_folder_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_records_own_folder_may_go_to_the_trash() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home").join("olena");
+        let base = home.join("Movies").join("Protokol");
+        let record = base.join("Нарада 01.02.2026 10-00");
+        std::fs::create_dir_all(&record).unwrap();
+        let bases = vec![base.clone()];
+
+        // A record's folder inside the recordings folder, even before it has files
+        assert!(record_folder_can_go(&record, &bases, Some(&home)));
+        // Never the recordings folder, what holds it, or the home folder
+        assert!(!record_folder_can_go(&base, &bases, Some(&home)));
+        assert!(!record_folder_can_go(&home.join("Movies"), &bases, Some(&home)));
+        assert!(!record_folder_can_go(&home, &bases, Some(&home)));
+        assert!(!record_folder_can_go(Path::new("relative/Нарада"), &bases, Some(&home)));
+
+        // Elsewhere (a recordings folder chosen earlier): only with a record's files
+        let elsewhere = home.join("Documents").join("Старі записи").join("Планування");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        assert!(!record_folder_can_go(&elsewhere, &bases, Some(&home)));
+        std::fs::write(elsewhere.join("metadata.json"), b"{}").unwrap();
+        assert!(record_folder_can_go(&elsewhere, &bases, Some(&home)));
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_reported_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let gone = root.path().join("Протокол").join("Запис");
+        assert_eq!(trash_record_folder(&gone.to_string_lossy()), DeletedFolder::Missing);
+    }
+}
 
 #[cfg(test)]
 mod legacy_folder_tests {

@@ -93,6 +93,10 @@ fn digit_numbers(chars: &[char]) -> Vec<Found> {
                     if (1..=31).contains(&d) && (1..=12).contains(&m) {
                         keys.push(format!("date:{d}.{m}"));
                     }
+                    // A time heard as «9.30» is «09:30» of the document
+                    if d <= 23 && b.len() == 2 && m <= 59 {
+                        keys.push(format!("t{d}:{b}"));
+                    }
                 }
             }
             "date3" => {
@@ -105,6 +109,10 @@ fn digit_numbers(chars: &[char]) -> Vec<Found> {
             "time" => {
                 let (h, m) = text.split_once(':').unwrap_or((&text, "00"));
                 keys.push(format!("t{}:{m}", strip_zeros(h)));
+                // «10:00» of the document is «о 10 годині» that was said
+                if m == "00" {
+                    keys.push(strip_zeros(h));
+                }
             }
             _ => {}
         }
@@ -239,11 +247,59 @@ fn marks(chars: &[char]) -> Vec<(usize, usize)> {
     out
 }
 
+/// The value of a word that multiplies the digits before it («86 тисяч»,
+/// «1,5 млн», «12 тис.»)
+fn multiplier(word: &str) -> Option<u64> {
+    match word {
+        "тис" => Some(1000),
+        "млн" => Some(1_000_000),
+        "млрд" | "мільярд" | "мільярди" | "мільярдів" | "мільярда" => Some(1_000_000_000),
+        w => word_value(w).and_then(|(v, mult)| mult.then_some(v)),
+    }
+}
+
+/// «86 тисяч» is one number, 86000: the digits get the whole value and the
+/// word is no number of its own
+fn join_multipliers(chars: &[char], digits: &mut [Found], words: &mut Vec<Found>) {
+    for d in digits.iter_mut() {
+        // Counts and decimals only, not times or dates
+        let Some(key) = d.keys.first() else { continue };
+        if key.starts_with('t') || key.starts_with("date:") || d.text.matches('.').count() > 1 || d.text.contains(':') {
+            continue;
+        }
+        let Ok(value) = key.parse::<f64>() else { continue };
+        let mut i = d.end;
+        while i < chars.len() && SPACES.contains(&chars[i]) {
+            i += 1;
+        }
+        if i == d.end {
+            continue;
+        }
+        let from = i;
+        while i < chars.len() && (chars[i].is_alphabetic() || matches!(chars[i], '\'' | '’' | 'ʼ')) {
+            i += 1;
+        }
+        let word: String = chars[from..i].iter().flat_map(|c| c.to_lowercase()).map(|c| if matches!(c, '’' | 'ʼ') { '\'' } else { c }).collect();
+        let Some(mult) = multiplier(&word) else { continue };
+        let whole = value * mult as f64;
+        if whole.fract() != 0.0 || whole > 1e15 {
+            continue;
+        }
+        d.keys = vec![format!("{}", whole as u64)];
+        d.end = i;
+        d.text = chars[d.start..i].iter().collect();
+        words.retain(|w| w.start >= d.end || w.end <= d.start);
+    }
+}
+
 /// Every number of a text (digits and words), time marks left out
 pub fn extract(text: &str) -> Vec<Found> {
     let chars: Vec<char> = text.chars().collect();
     let skip = marks(&chars);
-    let mut all: Vec<Found> = digit_numbers(&chars).into_iter().chain(word_numbers(&chars)).filter(|f| !skip.iter().any(|(a, b)| f.start >= *a && f.end <= *b)).collect();
+    let mut digits = digit_numbers(&chars);
+    let mut words = word_numbers(&chars);
+    join_multipliers(&chars, &mut digits, &mut words);
+    let mut all: Vec<Found> = digits.into_iter().chain(words).filter(|f| !skip.iter().any(|(a, b)| f.start >= *a && f.end <= *b)).collect();
     all.sort_by_key(|f| f.start);
     all
 }
@@ -466,6 +522,27 @@ mod tests {
     }
 
     #[test]
+    fn a_number_said_otherwise_is_the_same_number() {
+        let nothing = Said::of("");
+        // Thousands and millions said with digits
+        assert_eq!(keys("бюджет 86 тисяч гривень"), vec![vec!["86000".to_string()]]);
+        assert_eq!(keys("1,5 млн грн"), vec![vec!["1500000".to_string()]]);
+        assert_eq!(keys("12 тис. грн"), vec![vec!["12000".to_string()]]);
+        assert!(check("Бюджет 86 000 грн", &Said::of("бюджет 86 тисяч гривень"), &nothing).is_empty());
+        assert!(check("Бюджет 86 тисяч грн", &Said::of("вісімдесят шість тисяч"), &nothing).is_empty());
+        assert!(check("Бюджет 86 тисяч грн", &Said::of("бюджет 86000"), &nothing).is_empty());
+        // A changed amount is still shown
+        assert_eq!(check("Бюджет 68 000 грн", &Said::of("бюджет 86 тисяч гривень"), &nothing).len(), 1);
+        // A time heard with a dot, and a whole hour
+        assert!(check("Нарада о 09:30", &Said::of("збираємося о 9.30"), &nothing).is_empty());
+        assert!(check("Почати о 10:00", &Said::of("о 10 годині"), &nothing).is_empty());
+        assert_eq!(check("Почати о 10:30", &Said::of("о 10 годині"), &nothing).len(), 1);
+        // A year the model added is still shown
+        let issues = check("Термін: 15.12.2024", &Said::of("до 15 грудня"), &nothing);
+        assert_eq!(issues.len(), 1);
+    }
+
+    #[test]
     fn a_number_said_elsewhere_is_fine_and_one_never_said_has_no_guess() {
         let source = Said::of("зафіксовано 101 доставку");
         let transcript = Said::of("вітер 24 метри за секунду; 10 машин");
@@ -495,7 +572,25 @@ pub async fn api_check_document_numbers<R: tauri::Runtime>(app: tauri::AppHandle
     let pool = crate::speakers::commands::pool(&app).map_err(|e| e.to_string())?;
     let rows: Vec<(String, Option<f64>, Option<String>)> =
         sqlx::query_as("SELECT transcript, audio_start_time, speaker FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time").bind(&meeting_id).fetch_all(&pool).await.map_err(|e| e.to_string())?;
-    Ok(check_bullets(&rows, &bullets))
+    let issues = check_bullets(&rows, &bullets);
+    note_numbers(&meeting_id, rows.len(), &bullets, &issues);
+    Ok(issues)
+}
+
+/// One journal line per meeting whenever its check gives another picture
+/// (the check runs on every change of the document): what the document
+/// gave the check and what it found, without the text itself
+fn note_numbers(meeting_id: &str, lines: usize, bullets: &[Bullet], issues: &[Vec<Issue>]) {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<HashMap<String, (usize, usize, usize, usize)>>> = Mutex::new(None);
+    let picture = (lines, bullets.len(), bullets.iter().filter(|b| b.seconds.is_some()).count(), issues.iter().map(Vec::len).sum::<usize>());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.get_or_insert_with(HashMap::new).insert(meeting_id.to_string(), picture) == Some(picture) {
+        return;
+    }
+    let (lines, bullets, timed, found) = picture;
+    log::info!("NUMBERS {meeting_id}: {bullets} points ({timed} with a moment), {lines} transcript lines, {found} number(s) not in the transcript");
 }
 
 /// The lines a bullet comes from: those heard from its moment on for a

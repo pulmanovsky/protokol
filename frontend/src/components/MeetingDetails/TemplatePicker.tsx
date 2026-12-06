@@ -137,7 +137,7 @@ export function TemplatePicker({ templates, selected, onSelect, onCreate, minute
           )}
           <span className="flex-1" />
           {!hasModel && <span className="tpl-footer-note">Спершу оберіть модель у Налаштуваннях</span>}
-          <button type="button" className="accent-button h-[34px] rounded-full px-[18px] text-[13.5px] font-semibold disabled:opacity-50" onClick={() => onCreate('picker-button')} disabled={!hasModel || !selected}>
+          <button type="button" className="accent-button h-[34px] flex-none whitespace-nowrap rounded-full px-[18px] text-[13.5px] font-semibold disabled:opacity-50" onClick={() => onCreate('picker-button')} disabled={!hasModel || !selected}>
             {error ? 'Спробувати ще раз' : 'Створити документ'}
           </button>
         </div>

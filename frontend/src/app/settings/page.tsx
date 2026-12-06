@@ -113,13 +113,33 @@ function SettingsContent() {
   const view = viewName && VIEWS[viewName]?.section === active ? VIEWS[viewName] : null;
 
   return (
-    <div className="h-full min-h-0 flex flex-col">
-      <header data-tauri-drag-region data-notice-anchor className="flex-none px-8 pt-8 pb-5">
+    // Below 720 px of width the list of sections becomes a pop-up menu above
+    // the section, which then gets the whole width
+    <div className="@container h-full min-h-0 flex flex-col">
+      <header data-tauri-drag-region data-notice-anchor className="flex-none px-6 @[720px]:px-8 pt-8 pb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <h1 data-tauri-drag-region className="text-[28px] font-bold tracking-[-0.5px] text-gray-900">Налаштування</h1>
+        <label className="@[720px]:hidden flex items-center gap-2 text-[13px] text-[color:var(--muted-text)]">
+          Розділ
+          <select
+            className="h-8 px-2.5 text-[13.5px] text-gray-900"
+            value={active}
+            onChange={(e) => {
+              const value = e.target.value as typeof active;
+              if (viewName) router.replace(`/settings?section=${value}`);
+              setActive(value);
+            }}
+          >
+            {SECTIONS.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
       </header>
 
-      <div className="flex-1 min-h-0 flex gap-6 px-8 pb-8">
-        <nav aria-label="Розділи налаштувань" className="w-[220px] flex-none flex flex-col gap-0.5">
+      <div className="flex-1 min-h-0 flex gap-6 px-6 @[720px]:px-8 pb-8">
+        <nav aria-label="Розділи налаштувань" className="hidden @[720px]:flex w-[220px] flex-none flex-col gap-0.5">
           {SECTIONS.map(({ value, label, icon: Icon }) => (
             <React.Fragment key={value}>
             {(value === 'recording' || value === 'appearance' || value === 'about') && <div className="h-px bg-[var(--hairline)] mx-2.5 my-2" aria-hidden="true" />}

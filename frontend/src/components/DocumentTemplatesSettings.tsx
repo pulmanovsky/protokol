@@ -509,8 +509,8 @@ function TemplateEditor({
                     <Switch checked={on('Контроль')} onCheckedChange={(v) => toggle('Контроль', v)} />
                   </div>
                   {on('Контроль') && (
-                    <label className="settings-row">
-                      <span>Перевіряти завдання наради за шаблоном</span>
+                    <label className="settings-row flex-wrap gap-y-1.5">
+                      <span className="min-w-0 flex-[1_1_12rem]">Перевіряти завдання наради за шаблоном</span>
                       <select className="h-7 px-2 text-[13px] max-w-[220px]" value={form.controls ?? ''} onChange={(e) => set({ controls: e.target.value || null })}>
                         <option value="">— будь-якої попередньої —</option>
                         {templates.map((t) => (

@@ -149,6 +149,23 @@ fn state_for(exe: &Path, version: String) -> InstallState {
     state
 }
 
+/// Where this copy runs, for the journal's START line and the problem
+/// report: «/Applications», «~/Desktop», «translocated», «development run»,
+/// with the identifier of a test build
+pub fn place() -> String {
+    let Some(bundle) = std::env::current_exe().ok().as_deref().and_then(bundle_of) else { return "development run".to_string() };
+    let mut text = if bundle.to_string_lossy().contains("/AppTranslocation/") {
+        "translocated (started from a disk image or Downloads)".to_string()
+    } else {
+        bundle.parent().map(shown).unwrap_or_else(|| "?".to_string())
+    };
+    let identifier = crate::identity::running();
+    if identifier != IDENTIFIER {
+        text.push_str(&format!(", test build {identifier}"));
+    }
+    text
+}
+
 #[tauri::command]
 pub fn api_install_state<R: Runtime>(app: AppHandle<R>) -> InstallState {
     let version = app.package_info().version.to_string();
@@ -169,7 +186,7 @@ pub fn api_install_state<R: Runtime>(app: AppHandle<R>) -> InstallState {
 
 /// Puts a file or folder in the Trash, where it can be taken back from
 #[cfg(target_os = "macos")]
-fn to_trash(path: &Path) -> Result<(), String> {
+pub(crate) fn to_trash(path: &Path) -> Result<(), String> {
     use objc2::msg_send;
     use objc2::runtime::{AnyClass, AnyObject};
     let text = std::ffi::CString::new(path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
@@ -191,7 +208,7 @@ fn to_trash(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn to_trash(path: &Path) -> Result<(), String> {
+pub(crate) fn to_trash(path: &Path) -> Result<(), String> {
     Err(format!("{} не переміщено в Кошик", shown(path)))
 }
 

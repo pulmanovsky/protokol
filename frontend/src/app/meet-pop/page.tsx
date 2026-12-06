@@ -46,10 +46,12 @@ export default function MeetPop() {
     );
   }
   const start = prompt.kind === 'start';
+  // The card holds two lines under its title: a long meeting name is cut
+  // so that the count of participants and the last sentence stay
   const details = start
-    ? [live.title, live.inCall ? participantsText(live.participants) : null].filter(Boolean).join(' · ')
+    ? [live.title ? shorten(live.title, 60) : null, live.inCall ? participantsText(live.participants) : null].filter(Boolean).join(' · ')
     : prompt.title
-      ? `Завершити запис «${prompt.title}»? Обробка почнеться одразу.`
+      ? `Завершити запис «${shorten(prompt.title, 32)}»? Обробка почнеться одразу.`
       : 'Завершити запис? Обробка почнеться одразу.';
 
   return (
@@ -67,4 +69,9 @@ export default function MeetPop() {
       </div>
     </div>
   );
+}
+
+function shorten(text: string, max: number): string {
+  const t = text.trim();
+  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 }

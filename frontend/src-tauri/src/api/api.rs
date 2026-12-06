@@ -553,12 +553,43 @@ pub async fn api_delete_meeting<R: Runtime>(
 
     let pool = state.db_manager.pool();
 
+    // The record's folder on disk (its sound, transcripts and journal), unless
+    // another record uses the same folder
+    let folder: Option<String> = sqlx::query_scalar::<_, Option<String>>("SELECT folder_path FROM meetings WHERE id = ?")
+        .bind(&meeting_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+        .filter(|f| !f.trim().is_empty());
+    let shared = match &folder {
+        Some(f) => sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM meetings WHERE folder_path = ? AND id != ?")
+            .bind(f)
+            .bind(&meeting_id)
+            .fetch_one(pool)
+            .await
+            .map(|n| n > 0)
+            .unwrap_or(true),
+        None => false,
+    };
+
     match MeetingsRepository::delete_meeting(pool, &meeting_id).await {
         Ok(true) => {
             log_info!("Successfully deleted meeting {}", meeting_id);
+            use crate::audio::recording_preferences::{trash_record_folder, DeletedFolder};
+            let folder_state = match folder {
+                None => DeletedFolder::Missing,
+                Some(_) if shared => {
+                    log_warn!("Deleted record's folder is used by another record; left as it is");
+                    DeletedFolder::Kept
+                }
+                Some(f) => trash_record_folder(&f),
+            };
             Ok(serde_json::json!({
                 "status": "success",
-                "message": "Meeting deleted successfully"
+                "message": "Meeting deleted successfully",
+                "folder": folder_state.as_str(),
             }))
         }
         Ok(false) => {

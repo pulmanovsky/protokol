@@ -52,7 +52,7 @@ export function useSpeakerRecognition(meetingId: string | undefined, onDone: () 
       if (e.payload.ok) {
         const hint = e.payload.suggested > 0 ? `, підказано імен: ${e.payload.suggested}` : '';
         toast.success(`Розпізнано голосів: ${e.payload.speakers}${hint}`, {
-          duration: 15000,
+          duration: 8000,
           action: { label: 'Переглянути', onClick: () => window.dispatchEvent(new Event(OPEN_SPEAKERS_EVENT)) },
         });
         await onDoneRef.current();

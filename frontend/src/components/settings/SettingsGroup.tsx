@@ -33,15 +33,17 @@ export function SettingsRow({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="settings-row">
+    // In a narrow window the control moves under its label instead of
+    // running over it (the label keeps at least 12rem beside a control)
+    <div className="settings-row flex-wrap gap-y-1.5">
       {htmlFor ? (
-        <label htmlFor={htmlFor} className="min-w-0">
+        <label htmlFor={htmlFor} className="min-w-0 flex-[1_1_12rem]">
           {label}
         </label>
       ) : (
-        <span className="min-w-0">{label}</span>
+        <span className="min-w-0 flex-[1_1_12rem]">{label}</span>
       )}
-      {children && <div className="flex items-center gap-2 flex-shrink-0">{children}</div>}
+      {children && <div className="ml-auto flex max-w-full items-center gap-2 flex-shrink-0">{children}</div>}
     </div>
   );
 }

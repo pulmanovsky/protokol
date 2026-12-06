@@ -82,11 +82,15 @@ fn any_browser(mic_users: &[String]) -> bool {
 
 /// A Google Meet call in a browser now, if any
 pub fn detect() -> Option<BrowserCall> {
-    let users = mac::mic_users();
-    if !any_browser(&users) {
+    detect_among(&mac::mic_users())
+}
+
+/// The same, from the programs using the microphone now
+fn detect_among(users: &[String]) -> Option<BrowserCall> {
+    if !any_browser(users) {
         return None;
     }
-    find(&users, &mac::windows(), crate::meet::live::in_call())
+    find(users, &mac::windows(), crate::meet::live::in_call())
 }
 
 /// For «Почати запис»: a Google Meet call open in a browser now
@@ -111,15 +115,27 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
     const EVERY: std::time::Duration = std::time::Duration::from_secs(3);
     let (mut seen, mut gone) = (0u8, 0u8);
     let mut offered = false;
+    // The browser last written to the journal as on the microphone
+    let mut noted: Option<String> = None;
     loop {
         std::thread::sleep(EVERY);
-        match detect() {
+        let users = mac::mic_users();
+        match detect_among(&users) {
             Some(call) => {
                 gone = 0;
                 seen = seen.saturating_add(1);
-                if seen >= 2 && !offered && crate::meet::live::show_browser(&app, &call.browser, call.link.clone()) {
-                    log::info!("{} uses the microphone (Meet link {}): offered to open the meeting in Protokol", call.browser, if call.link.is_some() { "in its title" } else { "not seen" });
-                    offered = true;
+                if seen == 2 && noted.as_deref() != Some(call.browser.as_str()) {
+                    let programs: Vec<&str> = users.iter().take(8).map(String::as_str).collect();
+                    log::info!("BROWSER-CALL {} on the microphone (programs on it: {})", call.browser, programs.join(", "));
+                    noted = Some(call.browser.clone());
+                }
+                if seen >= 2 && !offered {
+                    if crate::meet::live::show_browser(&app, &call.browser, call.link.clone()) {
+                        log::info!("BROWSER-CALL {}: offered to open the meeting in Protokol (Meet link {})", call.browser, if call.link.is_some() { "in its title" } else { "not seen" });
+                        offered = true;
+                    } else if seen == 2 {
+                        log::info!("BROWSER-CALL {}: not offered while another offer is shown", call.browser);
+                    }
                 }
             }
             None => {
@@ -127,6 +143,9 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
                 gone = gone.saturating_add(1);
                 // The call was closed in the browser: the reminder to close it goes
                 if gone == 2 {
+                    if let Some(browser) = noted.take() {
+                        log::info!("BROWSER-CALL {browser} left the microphone");
+                    }
                     crate::meet::live::dismiss_hint(&app);
                 }
                 if offered && gone >= 10 {
@@ -157,6 +176,14 @@ fn pick_meet_link(tabs: &str) -> Option<String> {
         let code = url.path_segments()?.filter(|p| !p.is_empty()).last()?.to_ascii_lowercase();
         links::is_meeting_code(&code).then(|| format!("https://meet.google.com/{code}"))
     })
+}
+
+/// The error number in osascript's message («… (-1743)»), if any
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn error_code(err: &str) -> Option<i32> {
+    let end = err.rfind(')')?;
+    let start = err[..end].rfind('(')?;
+    err[start + 1..end].trim().parse().ok()
 }
 
 #[cfg(target_os = "macos")]
@@ -327,7 +354,7 @@ return """#
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    log::warn!("{name}: no answer about its tabs in 2 min");
+                    log::warn!("BROWSER-CALL {name}: no answer about its tabs in 2 min");
                     return None;
                 }
             }
@@ -335,13 +362,19 @@ return """#
         let (mut out, mut err) = (String::new(), String::new());
         let _ = child.stdout.take()?.read_to_string(&mut out);
         let _ = child.stderr.take().map(|mut e| e.read_to_string(&mut err));
+        let ms = started.elapsed().as_millis();
         if !status.success() {
             // -1743: the person did not let Protokol control the browser
-            let why = if err.contains("-1743") { "control not allowed" } else if err.contains("-600") { "not running" } else { "Apple Events failed" };
-            log::info!("{name}: tabs not read ({why})");
+            let code = super::error_code(&err);
+            let why = match code {
+                Some(-1743) => "control not allowed",
+                Some(-600) => "not running",
+                _ => "Apple Events failed",
+            };
+            log::info!("BROWSER-CALL {name}: tabs not read in {ms} ms ({why}, code {})", code.map_or("none".to_string(), |c| c.to_string()));
             return None;
         }
-        log::info!("{name}: {} Meet tab(s) found", out.lines().filter(|l| !l.trim().is_empty()).count());
+        log::info!("BROWSER-CALL {name}: {} Meet tab(s) found in {ms} ms", out.lines().filter(|l| !l.trim().is_empty()).count());
         Some(out)
     }
 
@@ -396,6 +429,13 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_apple_events_error_number_is_read() {
+        assert_eq!(error_code("execution error: Not authorized to send Apple events to Google Chrome. (-1743)\n"), Some(-1743));
+        assert_eq!(error_code("execution error: Application isn’t running. (-600)"), Some(-600));
+        assert_eq!(error_code("something else"), None);
+    }
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()

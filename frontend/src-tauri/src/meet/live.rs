@@ -122,12 +122,12 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
         // would say the voice is not recorded while it is
         let _ = handle.emit("mic-mute-changed", serde_json::json!({ "muted": crate::audio::live_levels::is_mic_muted(), "at": 0.0 }));
         let _ = handle.emit("call-mute-changed", serde_json::json!({ "muted": crate::audio::live_levels::is_call_muted() }));
-        dismiss(&handle, Some("start"));
+        dismiss(&handle, Some("start"), "a recording started");
     });
     let handle = app.clone();
     app.listen("recording-stopped", move |_| {
         END_WATCH.fetch_add(1, Ordering::SeqCst);
-        dismiss(&handle, Some("stop"));
+        dismiss(&handle, Some("stop"), "the recording stopped");
     });
 }
 
@@ -338,7 +338,7 @@ async fn call_started<R: Runtime>(app: &AppHandle<R>) {
 
 async fn call_ended<R: Runtime>(app: &AppHandle<R>) {
     log::info!("Meet: the call ended");
-    dismiss(app, Some("start"));
+    dismiss(app, Some("start"), "the call ended");
     let Some((_, _, name)) = crate::audio::recording_commands::recording_glance() else { return };
     let Some(pool) = super::pool(app) else { return };
     if !super::flag_on(&pool, super::OFFER_STOP).await {
@@ -348,22 +348,30 @@ async fn call_ended<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn show<R: Runtime>(app: &AppHandle<R>, prompt: Prompt) {
+    log::info!(
+        "MEET-PROMPT {} ({}{}) shown{}",
+        prompt.kind,
+        prompt.source,
+        prompt.service.as_deref().map(|s| format!(", {s}")).unwrap_or_default(),
+        if prompt.link.is_some() { ", meeting link known" } else { "" }
+    );
     super::new_pop();
     LIVE.lock().unwrap().prompt = Some(prompt.clone());
     let _ = app.emit("meet-prompt", Some(prompt));
     place(app);
 }
 
-/// Takes the offer back (only one of `kind`, when given)
-fn dismiss<R: Runtime>(app: &AppHandle<R>, kind: Option<&str>) {
+/// Takes the offer back (only one of `kind`, when given); `why` goes to the journal
+fn dismiss<R: Runtime>(app: &AppHandle<R>, kind: Option<&str>, why: &str) {
     let taken = {
         let mut l = LIVE.lock().unwrap();
         match &l.prompt {
-            Some(p) if kind.map_or(true, |k| p.kind == k) => l.prompt.take().is_some(),
-            _ => false,
+            Some(p) if kind.map_or(true, |k| p.kind == k) => l.prompt.take(),
+            _ => None,
         }
     };
-    if taken {
+    if let Some(p) = taken {
+        log::info!("MEET-PROMPT {} ({}) withdrawn: {why}", p.kind, p.source);
         let _ = app.emit("meet-prompt", None::<Prompt>);
         place(app);
     }
@@ -382,12 +390,12 @@ pub fn show_browser<R: Runtime>(app: &AppHandle<R>, browser: &str, link: Option<
 
 /// The browser's call is over: its offer goes
 pub fn dismiss_browser<R: Runtime>(app: &AppHandle<R>) {
-    dismiss(app, Some("browser"));
+    dismiss(app, Some("browser"), "the browser left the microphone 30 s ago");
 }
 
 /// The browser left the microphone: the reminder to close the call there goes
 pub fn dismiss_hint<R: Runtime>(app: &AppHandle<R>) {
-    dismiss(app, Some("hint"));
+    dismiss(app, Some("hint"), "the browser left the microphone");
 }
 
 /// A call is on in Protokol's Meet window
@@ -448,7 +456,7 @@ pub async fn meet_open_from_browser<R: Runtime>(app: AppHandle<R>, browser: Opti
                 .ok_or_else(|| "Потрібне посилання на нараду Google Meet або її код".to_string())?,
         ),
     };
-    dismiss(&app, Some("browser"));
+    dismiss(&app, Some("browser"), "opened from the question before a recording or a pasted link");
     open_from_browser(&app, browser, link).await
 }
 
@@ -562,7 +570,7 @@ fn watch_end<R: Runtime>(app: &AppHandle<R>, title: Option<String>, end: DateTim
 /// The toolbar's «Почати запис»
 #[tauri::command]
 pub fn meet_start_recording<R: Runtime>(app: AppHandle<R>) {
-    dismiss(&app, Some("start"));
+    dismiss(&app, Some("start"), "«Почати запис» on the Meet toolbar");
     start_recording(&app);
 }
 
@@ -576,6 +584,7 @@ pub fn meet_prompt_current() -> Option<Prompt> {
 #[tauri::command]
 pub async fn meet_prompt_answer<R: Runtime>(app: AppHandle<R>, answer: String) -> Result<(), String> {
     let Some(prompt) = LIVE.lock().unwrap().prompt.take() else { return Ok(()) };
+    log::info!("MEET-PROMPT {} ({}) answered: {}", prompt.kind, prompt.source, answer.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect::<String>());
     let _ = app.emit("meet-prompt", None::<Prompt>);
     place(&app);
     let end = if prompt.source == "call" { CALL_END.lock().unwrap().take() } else { None };

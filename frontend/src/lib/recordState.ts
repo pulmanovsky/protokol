@@ -241,6 +241,7 @@ function wire() {
   window.addEventListener('protokol:records-changed', refreshRecordStates);
   window.addEventListener('focus', refreshRecordStates);
   void listen('document-finished', refreshRecordStates).catch(() => {});
+  void listen('document-started', refreshRecordStates).catch(() => {});
 }
 
 export function useRecordStates(): { states: Record<string, RecordState>; progress: DocumentProgress | null } {

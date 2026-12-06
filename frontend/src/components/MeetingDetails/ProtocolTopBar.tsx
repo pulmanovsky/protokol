@@ -1,7 +1,7 @@
 'use client';
 import { confirmNative } from '@/lib/confirm';
 
-import { ArrowRight, Check, ChevronDown, Copy, Download, Loader2, RefreshCw, Undo2, Users } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Copy, Download, ListChecks, Loader2, RefreshCw, Undo2, Users } from 'lucide-react';
 import { OPEN_SPEAKERS_EVENT } from '@/lib/timeline';
 import { ToolbarMenu } from './ToolbarMenu';
 
@@ -26,6 +26,10 @@ interface ProtocolTopBarProps {
   onStep: (step: MeetingStep) => void;
   /** People heard in the meeting */
   people?: number;
+  /** Lines of the transcript read and in all (null: not known yet) */
+  review?: { reviewed: number; total: number } | null;
+  /** «Почати / Продовжити перевірку»: the first line not read */
+  onCheck?: () => void;
 }
 
 function duration(durationSeconds: number | null): string | null {
@@ -102,6 +106,8 @@ export function ProtocolTopBar({
   step,
   onStep,
   people,
+  review,
+  onCheck,
 }: ProtocolTopBarProps) {
   const approved = status === 'approved';
   const meta = [duration(durationSeconds), people ? `${people} ${people === 1 ? 'людина' : people < 5 ? 'людини' : 'людей'}` : null].filter(Boolean).join(' · ');
@@ -127,8 +133,20 @@ export function ProtocolTopBar({
         </button>
       </div>
 
-      {/* One main action, the same width on both pages, so nothing moves */}
-      {step === 'transcript' ? (
+      {/* One main action, the same width on both pages, so nothing moves.
+          On the transcript: reading it to the end first, then the document */}
+      {step === 'transcript' && review && review.total > 0 && review.reviewed < review.total && onCheck ? (
+        <button
+          type="button"
+          className="accent-button protocol-main h-9 gap-1.5 whitespace-nowrap text-[13px] font-semibold"
+          title={`Перейти до першого неперевіреного рядка · перевірено ${review.reviewed} з ${review.total}`}
+          onClick={onCheck}
+        >
+          <ListChecks className="h-4 w-4 flex-none" />
+          <span className="protocol-main-long">{review.reviewed > 0 ? 'Продовжити перевірку' : 'Почати перевірку'}</span>
+          <span className="protocol-main-short">Перевірити</span>
+        </button>
+      ) : step === 'transcript' ? (
         <button
           type="button"
           className="accent-button protocol-main h-9 gap-1.5 whitespace-nowrap text-[13px] font-semibold"

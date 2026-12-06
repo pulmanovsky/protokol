@@ -387,7 +387,9 @@ async fn run_import<R: Runtime>(
     let decode_progress = Box::new(move |progress: u32, msg: &str| {
         // Map decode progress: 15% + (progress * 0.05) to go from 15% to 20%
         let overall_progress = 15 + ((progress as f32 * 0.05) as u32);
-        emit_progress(&app_for_decode, "decoding", overall_progress, msg);
+        // The decoder's own words are English (they stay in the journal)
+        log::debug!("decoding: {msg}");
+        emit_progress(&app_for_decode, "decoding", overall_progress, &format!("Читання запису… {}%", progress.min(100)));
     });
 
     let path_for_decode = dest_path.clone();
@@ -416,7 +418,8 @@ async fn run_import<R: Runtime>(
     let resample_progress = Box::new(move |progress: u32, msg: &str| {
         // Map resample progress: 20% + (progress * 0.05) to go from 20% to 25%
         let overall_progress = 20 + ((progress as f32 * 0.05) as u32);
-        emit_progress(&app_for_resample, "resampling", overall_progress, msg);
+        log::debug!("resampling: {msg}");
+        emit_progress(&app_for_resample, "resampling", overall_progress, "Підготовка звуку…");
     });
 
     let audio_samples = tokio::task::spawn_blocking(move || {
@@ -444,16 +447,13 @@ async fn run_import<R: Runtime>(
         get_speech_chunks_with_progress(
             &audio_samples,
             VAD_REDEMPTION_TIME_MS,
-            |vad_progress, segments_found| {
+            |vad_progress, _segments_found| {
                 let overall_progress = 25 + (vad_progress as f32 * 0.05) as u32;
                 emit_progress(
                     &app_for_vad,
                     "vad",
                     overall_progress,
-                    &format!(
-                        "Detecting speech segments... {}% ({} found)",
-                        vad_progress, segments_found
-                    ),
+                    &format!("Пошук мовлення… {}%", vad_progress.min(100)),
                 );
                 !IMPORT_CANCELLED.load(Ordering::SeqCst)
             },

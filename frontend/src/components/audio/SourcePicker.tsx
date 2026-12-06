@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useAudioSources } from '@/lib/audioSources';
 import { LevelMeter } from './LevelMeter';
+import { cn } from '@/lib/utils';
 
 interface AudioDevice {
   name: string;
@@ -53,13 +54,15 @@ function useMicPreview(active: boolean, device: string | null) {
 }
 
 interface SourcePickerProps {
+  /** Extra classes of the button (a narrower one in a narrow window) */
+  className?: string;
   /** Locked while a recording is running */
   disabled?: boolean;
   align?: 'start' | 'center' | 'end';
 }
 
 /** Compact sound source picker next to the record button */
-export function SourcePicker({ disabled = false, align = 'end' }: SourcePickerProps) {
+export function SourcePicker({ disabled = false, align = 'end', className = '' }: SourcePickerProps) {
   const { selectedDevices, setSelectedDevices } = useConfig();
   const [sources, setSources] = useAudioSources();
   const [open, setOpen] = useState(false);
@@ -121,7 +124,7 @@ export function SourcePicker({ disabled = false, align = 'end' }: SourcePickerPr
         <button
           type="button"
           disabled={disabled}
-          className="secondary-button h-11 px-3.5 gap-2 text-sm font-medium max-w-[260px] disabled:opacity-50"
+          className={cn('secondary-button h-11 px-3.5 gap-2 text-sm font-medium max-w-[260px] disabled:opacity-50', className)}
           title="Джерела звуку"
         >
           {sources.micEnabled ? <Mic className="w-4 h-4 flex-none" /> : <MicOff className="w-4 h-4 flex-none" />}

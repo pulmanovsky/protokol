@@ -14,7 +14,7 @@ import { TranscriptButtonGroup } from './TranscriptButtonGroup';
 import { SpeakerPicker, SpeakerScope } from './SpeakerPicker';
 import { Timeline, TimelineLine } from './Timeline';
 import { speakerColorMap, isUnnamed } from '@/lib/speakerColors';
-import { JUMP_TO_TIME_EVENT, LINE_CHANGED_EVENT, mmss, playRange } from '@/lib/timeline';
+import { FIRST_UNREAD_EVENT, JUMP_TO_TIME_EVENT, LINE_CHANGED_EVENT, mmss, playRange } from '@/lib/timeline';
 import { followPlayhead, readPlayhead } from '@/lib/playhead';
 import { perfAdd, perfCount, perfOn } from '@/lib/perf';
 import { WORD_HIGHLIGHT_EVENT, effectiveRows } from '@/lib/lineTimes';
@@ -1455,6 +1455,22 @@ export function TranscriptWorkspace({
     };
   }, [rows]);
 
+
+  // The header's «Почати / Продовжити перевірку»: the first line not read yet
+  // (one left out of the document only when nothing else is left)
+  useEffect(() => {
+    const onFirst = () => {
+      const unread = (r: (typeof rows)[number]) => !r.reviewed && !readIdsRef.current.has(r.id);
+      const row = rows.find((r) => unread(r) && !r.excluded) ?? rows.find(unread);
+      if (!row) return;
+      const el = surfaceRef.current?.querySelector(`[data-row="${row.id}"]`);
+      el?.scrollIntoView({ block: 'center' });
+      el?.classList.add('tv-flash');
+      window.setTimeout(() => el?.classList.remove('tv-flash'), 1500);
+    };
+    window.addEventListener(FIRST_UNREAD_EVENT, onFirst);
+    return () => window.removeEventListener(FIRST_UNREAD_EVENT, onFirst);
+  }, [rows]);
 
   // The words chosen, as a time band on the timeline
   const band = useMemo((): [number, number] | null => {

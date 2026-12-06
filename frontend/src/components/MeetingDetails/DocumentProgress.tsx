@@ -41,7 +41,7 @@ function StepRow({ step, current }: { step: PlanStep; current: boolean }) {
   return (
     <li
       aria-current={current ? 'step' : undefined}
-      className={`flex items-center gap-2.5 h-[30px] text-sm ${current ? '-mx-2.5 px-2.5 rounded-lg bg-[var(--blue-tint)] font-semibold text-gray-900' : step.done ? 'text-gray-900' : 'text-[color:var(--muted-text)]'}`}
+      className={`flex items-center gap-2.5 h-[30px] px-2.5 rounded-lg text-sm ${current ? 'bg-[var(--selected)] font-semibold text-gray-900' : step.done ? 'text-gray-900' : 'text-[color:var(--muted-text)]'}`}
     >
       <span className="w-4 flex justify-center flex-none" aria-hidden="true">
         {step.done ? (
@@ -53,7 +53,6 @@ function StepRow({ step, current }: { step: PlanStep; current: boolean }) {
         )}
       </span>
       <span className="flex-1 min-w-0 truncate">{stepLabel(step)}</span>
-      {current && <span className="text-[12.5px] font-medium text-[color:var(--blue-strong)]">пишеться</span>}
     </li>
   );
 }
@@ -118,12 +117,14 @@ export function DocumentProgress({ meetingId }: { meetingId?: string }) {
       >
         <div className="h-full rounded-full bg-[var(--blue)] transition-all duration-500" style={{ width: `${Math.max(3, (100 * done) / plan.total)}%` }} />
       </div>
-      <ol className="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar">
-        {speakers.length > 0 && <li className="pb-1.5 text-xs font-semibold text-[color:var(--muted-text)]">Підсумок кожного доповідача</li>}
+      {/* The rows' rounded backgrounds stand 10 px past the text on each side:
+          the list widens by as much so its scroll box does not cut them */}
+      <ol className="-mx-2.5 flex flex-col gap-0.5 max-h-[320px] overflow-y-auto custom-scrollbar">
+        {speakers.length > 0 && <li className="px-2.5 pb-1.5 text-xs font-semibold text-[color:var(--muted-text)]">Підсумок кожного доповідача</li>}
         {speakers.map(({ s, i }) => (
           <StepRow key={i} step={s} current={i === currentIndex} />
         ))}
-        {rest.length > 0 && speakers.length > 0 && <li className="pt-2.5 pb-1.5 text-xs font-semibold text-[color:var(--muted-text)]">Наприкінці</li>}
+        {rest.length > 0 && speakers.length > 0 && <li className="px-2.5 pt-2.5 pb-1.5 text-xs font-semibold text-[color:var(--muted-text)]">Наприкінці</li>}
         {rest.map(({ s, i }) => (
           <StepRow key={i} step={s} current={i === currentIndex} />
         ))}

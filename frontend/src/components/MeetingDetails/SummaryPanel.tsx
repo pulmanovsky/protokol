@@ -307,8 +307,12 @@ export function SummaryPanel({
       {banner && <div className="doc-banner-slot">{banner}</div>}
 
       {isSummaryLoading ? (
-        <div className="flex items-center justify-center flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar">
-          <DocumentProgress meetingId={meeting.id} />
+        // Centred by auto margins, not by align-items: a card taller than the
+        // window then scrolls from its top instead of being cut at both ends
+        <div className="flex flex-col flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar">
+          <div className="m-auto flex w-full justify-center">
+            <DocumentProgress meetingId={meeting.id} />
+          </div>
         </div>
       ) : !hasSummary && emptyState ? (
         <div className="flex flex-1 min-h-0 flex-col">{emptyState}</div>

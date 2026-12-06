@@ -302,26 +302,24 @@ const Sidebar: React.FC = () => {
 
 
   const handleDelete = async (itemId: string) => {
-    console.log('Deleting item:', itemId);
-    const payload = {
-      meetingId: itemId
-    };
-
     try {
       const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('api_delete_meeting', {
+      // folder: «trashed» (in the Trash), «missing» (none on disk) or «kept» (left where it is)
+      const result = await invoke<{ folder?: string } | null>('api_delete_meeting', {
         meetingId: itemId,
       });
-      console.log('Meeting deleted successfully');
       const updatedMeetings = meetings.filter((m: CurrentMeeting) => m.id !== itemId);
       setMeetings(updatedMeetings);
 
-      // Track meeting deletion
-
-      // Show success toast
-      toast.success("Запис видалено", {
-        description: "Звук, стенограму та документ видалено"
-      });
+      if (result?.folder === 'kept') {
+        toast.warning('Запис видалено, але папку зі звуком не переміщено в Кошик', {
+          description: 'Її можна видалити у Finder, у папці записів.',
+        });
+      } else {
+        toast.success('Запис видалено', {
+          description: result?.folder === 'trashed' ? 'Папку зі звуком переміщено в Кошик.' : 'Стенограму та документ видалено.',
+        });
+      }
 
       // If deleting the active meeting, navigate to home
       if (currentMeeting?.id === itemId) {
@@ -337,7 +335,7 @@ const Sidebar: React.FC = () => {
   };
 
   const askDelete = async (itemId: string) => {
-    if (await confirmNative('Видалити запис?', 'Звук, стенограму та документ буде видалено назавжди.', 'Видалити')) {
+    if (await confirmNative('Видалити запис?', 'Стенограму та документ буде видалено, а папку зі звуком переміщено в Кошик.', 'Видалити')) {
       handleDelete(itemId);
     }
   };

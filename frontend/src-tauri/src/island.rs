@@ -21,7 +21,8 @@ pub const ISLAND_LABEL: &str = "island";
 pub const ISLAND_WIDTH: f64 = 372.0;
 pub const ISLAND_HEIGHT: f64 = 44.0;
 const MIN_WIDTH: f64 = 44.0;
-const MAX_WIDTH: f64 = 640.0;
+/// The capsule never grows past this (globals.css `.isl { max-width }`)
+const MAX_WIDTH: f64 = 720.0;
 const EDGE_MARGIN: f64 = 16.0;
 
 static RECORDING: AtomicBool = AtomicBool::new(false);
@@ -36,6 +37,11 @@ static ISLAND_FOCUSED: AtomicBool = AtomicBool::new(false);
 static MEET_LAST_IN_FRONT: AtomicBool = AtomicBool::new(false);
 /// A Google Meet offer is waiting for an answer (meet/live.rs)
 static PROMPT: AtomicBool = AtomicBool::new(false);
+/// The page has sized the new window to its capsule and put it at its edge.
+/// Until then the window stays hidden, so an empty or cut capsule never shows.
+static PLACED: AtomicBool = AtomicBool::new(false);
+/// Shown anyway after this long, should the page not say it is placed
+const PLACE_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 /// Each change asks for a new decision; only the last one within SETTLE acts,
 /// so a switch between windows (one loses focus, the other gets it) does not
 /// flash the island
@@ -120,7 +126,7 @@ fn apply<R: Runtime>(app: &AppHandle<R>) {
     let should_show = active && !in_window && outside;
     match (app.get_webview_window(ISLAND_LABEL), should_show) {
         (Some(window), true) => {
-            if !window.is_visible().unwrap_or(false) {
+            if PLACED.load(Ordering::SeqCst) && !window.is_visible().unwrap_or(false) {
                 show_without_focus(&window);
             }
         }
@@ -209,6 +215,7 @@ fn close<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    PLACED.store(false, Ordering::SeqCst);
     let builder = WebviewWindowBuilder::new(app, ISLAND_LABEL, WebviewUrl::App("island".into()));
     // macOS: the system material behind the transparent page, rounded to the
     // capsule. It follows the window appearance, which the page keeps in step
@@ -254,7 +261,15 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     configure_floating(&window);
 
-    show_without_focus(&window);
+    // Shown once the page has fitted and placed it (`island_action("placed")`)
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(PLACE_WAIT).await;
+        if !PLACED.swap(true, Ordering::SeqCst) {
+            log::warn!("Recording island shown before its page placed it");
+            sync(&handle);
+        }
+    });
     Ok(())
 }
 
@@ -308,9 +323,16 @@ pub fn island_focus_main<R: Runtime>(app: AppHandle<R>) {
 }
 
 /// Pause, resume or stop, through the same handlers as the menu bar icon;
-/// `close` ends the «Стенограма готова» state
+/// `close` ends the «Стенограма готова» state; `placed`: the page has fitted
+/// the new window to its capsule, so it may show
 #[tauri::command]
 pub fn island_action<R: Runtime>(app: AppHandle<R>, action: String) -> Result<(), String> {
+    if action == "placed" {
+        if !PLACED.swap(true, Ordering::SeqCst) {
+            sync(&app);
+        }
+        return Ok(());
+    }
     if action == "close" {
         AFTER_RECORDING.store(false, Ordering::SeqCst);
         if !RECORDING.load(Ordering::SeqCst) && !PROMPT.load(Ordering::SeqCst) {

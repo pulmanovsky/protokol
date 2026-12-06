@@ -31,7 +31,7 @@ pub async fn initialize_notification_manager<R: Runtime>(
 pub async fn get_notification_settings(
     manager_state: State<'_, NotificationManagerState<Wry>>
 ) -> Result<NotificationSettings, String> {
-    log_info!("Getting notification settings");
+    log::debug!("Getting notification settings");
 
     let manager_lock = manager_state.read().await;
     if let Some(manager) = manager_lock.as_ref() {
@@ -47,7 +47,7 @@ pub async fn set_notification_settings(
     settings: NotificationSettings,
     manager_state: State<'_, NotificationManagerState<Wry>>
 ) -> Result<(), String> {
-    log_info!("Setting notification settings");
+    log::debug!("Setting notification settings");
 
     let manager_lock = manager_state.read().await;
     if let Some(manager) = manager_lock.as_ref() {

@@ -163,14 +163,20 @@ export default function IslandPage() {
         .then(async () => {
           if (placedRef.current) return;
           placedRef.current = true;
-          if (readJson(POSITION_KEY)) await restorePosition(width);
-          else await snapToEdge(width);
+          try {
+            if (readJson(POSITION_KEY)) await restorePosition(width);
+            else await snapToEdge(width);
+          } finally {
+            // The window shows only now, already its final size and place
+            await invoke('island_action', { action: 'placed' });
+          }
         })
         .catch(() => {});
     };
     fit();
     const observer = new ResizeObserver(fit);
-    observer.observe(el);
+    // The whole capsule, padding included (a padding change leaves its content box as it was)
+    observer.observe(el, { box: 'border-box' });
     return () => observer.disconnect();
   }, [phase, collapsed, side, prompt?.kind]);
 
@@ -359,18 +365,26 @@ export default function IslandPage() {
         <div ref={capsuleRef} className={`${capsuleClass} isl-prompt`} role="alertdialog" data-tauri-drag-region>
           {prompt.kind === 'browser' ? (
             <>
+              {/* Short enough for the capsule: the reason is in the button's tooltip */}
               <span className="isl-text" data-tauri-drag-region>
                 {prompt.link
-                  ? `Нарада відкрита в ${prompt.service || 'браузері'}`
+                  ? `Нарада Google Meet відкрита в ${prompt.service || 'браузері'}`
                   : `${prompt.service || 'Браузер'} використовує мікрофон`}
               </span>
-              <span className="isl-sub" data-tauri-drag-region>
-                {prompt.link ? '· імена учасників лише в Протоколі' : '· якщо це нарада Google Meet'}
-              </span>
+              {!prompt.link && (
+                <span className="isl-sub" data-tauri-drag-region>
+                  · це нарада Google Meet?
+                </span>
+              )}
               <button type="button" className="isl-btn isl-btn-ghost isl-x" onClick={() => answerPrompt('no')} title="Не зараз" aria-label="Не зараз">
                 <XIcon />
               </button>
-              <button type="button" className="isl-pill" onClick={() => answerPrompt('open')}>
+              <button
+                type="button"
+                className="isl-pill"
+                onClick={() => answerPrompt('open')}
+                title="У вікні Протоколу видно імена учасників і голос кожного окремо"
+              >
                 Відкрити в Протоколі
               </button>
             </>
@@ -451,7 +465,7 @@ export default function IslandPage() {
               </span>
               {docMinutes !== null && (
                 <span className="isl-sub" data-tauri-drag-region>
-                  документ: ще ≈ {docMinutes} хв
+                  · документ: ще ≈ {docMinutes} хв
                 </span>
               )}
               <button type="button" className="isl-open" onClick={openTranscript}>

@@ -251,6 +251,11 @@ impl MeetingsRepository {
     }
 }
 
+/// A meeting's rows in tables without a foreign key to `meetings`
+/// (migrations/20261206000000_remove_rows_of_deleted_meetings.sql clears
+/// those left by earlier versions)
+const LEFT_WITHOUT_KEYS: [&str; 6] = ["edit_journal", "segment_edits", "segment_exclusions", "segment_reviews", "speaker_overrides", "voice_profile_exclusions"];
+
 async fn delete_meeting_with_transaction(
     transaction: &mut SqliteConnection,
     meeting_id: &str,
@@ -282,6 +287,20 @@ async fn delete_meeting_with_transaction(
         .bind(meeting_id)
         .execute(&mut *transaction)
         .await?;
+    // The record's edits, checked lines and speaker choices: these tables have
+    // no foreign keys, so nothing removes them with the meeting by itself
+    for table in LEFT_WITHOUT_KEYS {
+        sqlx::query(&format!("DELETE FROM {table} WHERE meeting_id = ?"))
+            .bind(meeting_id)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    // A document never approved goes too; an approved one stays for the
+    // learning until it is forgotten in «Навчання»
+    sqlx::query("DELETE FROM protocol_revisions WHERE meeting_id = ? AND approved_at IS NULL")
+        .bind(meeting_id)
+        .execute(&mut *transaction)
+        .await?;
 
     // 3. Delete from transcripts
     sqlx::query("DELETE FROM transcripts WHERE meeting_id = ?")
@@ -296,4 +315,40 @@ async fn delete_meeting_with_transaction(
         .await?;
 
     Ok(result.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    async fn count(pool: &SqlitePool, table: &str) -> i64 {
+        sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}")).fetch_one(pool).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_deleted_meeting_leaves_nothing_but_its_approved_document() {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        for id in ["m1", "m2"] {
+            sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES (?, 'Нарада', '2026-12-06T08:00:00Z', '2026-12-06T08:00:00Z')").bind(id).execute(&pool).await.unwrap();
+            for table in LEFT_WITHOUT_KEYS {
+                // Every column these tables need, filled the same way
+                let columns: Vec<(String, i64, Option<String>)> = sqlx::query_as(&format!("SELECT name, \"notnull\", dflt_value FROM pragma_table_info('{table}')")).fetch_all(&pool).await.unwrap();
+                let needed: Vec<String> = columns.into_iter().filter(|(name, notnull, default)| *notnull == 1 && default.is_none() && name != "id").map(|c| c.0).collect();
+                let values: Vec<String> = needed.iter().map(|c| if c == "meeting_id" { format!("'{id}'") } else { "'1'".to_string() }).collect();
+                sqlx::query(&format!("INSERT INTO {table} ({}) VALUES ({})", needed.join(", "), values.join(", "))).execute(&pool).await.unwrap();
+            }
+        }
+        sqlx::query("INSERT INTO protocol_revisions (meeting_id, meeting_type, draft_md, generated_at, approved_at) VALUES ('m1', 'x', 'd', 't', 't'), ('m2', 'x', 'd', 't', NULL)").execute(&pool).await.unwrap();
+
+        assert!(MeetingsRepository::delete_meeting(&pool, "m1").await.unwrap());
+        assert!(MeetingsRepository::delete_meeting(&pool, "m2").await.unwrap());
+        for table in LEFT_WITHOUT_KEYS {
+            assert_eq!(count(&pool, table).await, 0, "{table}");
+        }
+        // The approved document stays for the learning, the draft goes
+        let left: Vec<String> = sqlx::query_scalar("SELECT meeting_id FROM protocol_revisions").fetch_all(&pool).await.unwrap();
+        assert_eq!(left, vec!["m1".to_string()]);
+    }
 }

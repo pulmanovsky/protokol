@@ -20,6 +20,9 @@ export function segmentIndexAt(segments: { timestamp: number }[], seconds: numbe
 
 /** Event: show this moment in the transcript (scroll and highlight its line) */
 export const JUMP_TO_TIME_EVENT = 'protokol:jump-to-time';
+
+/** «Почати / Продовжити перевірку» in the record's header: the transcript shows its first line not read yet */
+export const FIRST_UNREAD_EVENT = 'protokol:first-unread';
 /** Event: a time mark was clicked in the transcript; offer to play from it */
 export const TIME_CLICKED_EVENT = 'protokol:time-clicked';
 /** Event: play the recording from this moment now */

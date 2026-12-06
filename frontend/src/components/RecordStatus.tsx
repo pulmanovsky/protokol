@@ -29,9 +29,9 @@ export function RecordStatusChip({ status }: { status: RecordStatus }) {
 }
 
 /** The same state as a small line under a title (the sidebar) */
-export function RecordStatusLine({ status }: { status: RecordStatus }) {
+export function RecordStatusLine({ status, className = '' }: { status: RecordStatus; className?: string }) {
   return (
-    <span className={`rs-line rs-${status.tone} flex items-center gap-[5px] text-[11.5px] leading-tight truncate`}>
+    <span className={`rs-line rs-${status.tone} flex min-w-0 items-center gap-[5px] text-[11.5px] leading-tight truncate ${className}`}>
       <StatusIconOf status={status} className="w-3 h-3 flex-none" />
       <span className="truncate">{status.chip}</span>
     </span>

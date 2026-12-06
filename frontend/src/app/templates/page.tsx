@@ -26,13 +26,15 @@ export default function GlossaryPage() {
     <div className="h-full overflow-y-auto custom-scrollbar">
       <div className="flex flex-col gap-6 p-8 max-w-[860px]">
         <header data-tauri-drag-region data-notice-anchor className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-0.5">
+          {/* The line under the title wraps in itself, so the switch keeps its
+              place whichever tab (and line) is shown */}
+          <div className="flex flex-col gap-0.5 min-w-0 flex-[1_1_16rem]">
             <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Словник</h1>
             <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">
               {tab === 'memory' ? "Що програма бере з ваших виправлень" : 'Як правильно писати імена, посади та абревіатури'}
             </span>
           </div>
-          <div className="step-switch" role="tablist" aria-label="Розділ словника">
+          <div className="step-switch flex-none" role="tablist" aria-label="Розділ словника">
             <button type="button" role="tab" aria-selected={tab === 'memory'} data-on={tab === 'memory'} onClick={() => setTab('memory')}>
               Пам&apos;ять
             </button>

@@ -7,6 +7,8 @@ fn main() {
     // GPU Acceleration Detection and Build Guidance
     detect_and_report_gpu_capabilities();
 
+    build_commit();
+
     #[cfg(target_os = "macos")]
     {
         println!("cargo:rustc-link-lib=framework=AVFoundation");
@@ -114,4 +116,38 @@ fn detect_and_report_gpu_capabilities() {
         println!("cargo:warning=📊 Performance: CPU-only builds are significantly slower than GPU/BLAS builds");
         println!("cargo:warning=📚 See README.md for GPU/BLAS setup instructions");
     }
+}
+
+/// The commit the app is built from («139c606», «139c606+» with changes not
+/// committed yet), for the journal's START line and the problem report:
+/// builds of one version told apart. PROTOKOL_COMMIT set by hand wins.
+fn build_commit() {
+    println!("cargo:rerun-if-env-changed=PROTOKOL_COMMIT");
+    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = manifest.join("../..");
+    for watched in [".git/HEAD", ".git/index"] {
+        let path = root.join(watched);
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    let commit = std::env::var("PROTOKOL_COMMIT").ok().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| {
+        match git(&["rev-parse", "--short=7", "HEAD"]) {
+            Some(head) => {
+                let changed = git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+                format!("{head}{}", if changed { "+" } else { "" })
+            }
+            None => "?".to_string(),
+        }
+    });
+    println!("cargo:rustc-env=PROTOKOL_COMMIT={commit}");
 }

@@ -38,6 +38,9 @@ use std::time::{Duration, Instant};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use serde::{Deserialize, Serialize};
 
+/// The commit the app is built from (build.rs): builds of one version told apart
+pub const BUILD: &str = env!("PROTOKOL_COMMIT");
+
 /// Days of journal files kept, and how far back a problem report looks
 pub const KEEP_DAYS: i64 = 7;
 /// After this a day's file takes warnings and errors only
@@ -641,7 +644,7 @@ fn journal_mut<'a>(st: &'a mut State, folder: &Path) -> Option<&'a mut MeetingJo
     let mut journal = MeetingJournal { folder: folder.to_path_buf(), file, bytes, holders: 0, recording: false, until: None };
     if let Some(f) = journal.file.as_mut() {
         let stamp = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
-        let head = format!("[{stamp} INFO  app_lib::logfile] JOURNAL Протокол {} · this recording's lines from here\n", env!("CARGO_PKG_VERSION"));
+        let head = format!("[{stamp} INFO  app_lib::logfile] JOURNAL Протокол {} ({BUILD}) · this recording's lines from here\n", env!("CARGO_PKG_VERSION"));
         if f.write_all(head.as_bytes()).is_ok() {
             journal.bytes += head.len() as u64;
         }
@@ -848,7 +851,7 @@ pub fn init() {
         log::set_max_level(LevelFilter::Debug);
     }
     install_panic_hook();
-    log::info!("START Протокол {}", env!("CARGO_PKG_VERSION"));
+    log::info!("START Протокол {} ({}) from {}", env!("CARGO_PKG_VERSION"), BUILD, crate::install_check::place());
     if crashed {
         log::warn!("CRASH the last run ended with an error");
     }
