@@ -2479,6 +2479,32 @@ kbd {
 .tv-assign .tv-other {
   color: var(--blue);
 }
+/* Words chosen over several lines (the system's selection stays inside one line) */
+.tw-chosen {
+  background: color-mix(in srgb, var(--blue) 30%, transparent);
+  box-shadow: 0.3em 0 0 color-mix(in srgb, var(--blue) 30%, transparent);
+}
+.tw-chosen:last-child,
+.tw-chosen + :not(.tw-chosen) {
+  box-shadow: none;
+}
+.tv-crossing .tv-text {
+  -webkit-user-select: none;
+  user-select: none;
+  caret-color: transparent;
+}
+.tv-assign-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 4px 2px;
+  background: var(--card-border);
+}
+.tv-assign .tv-exclude {
+  color: var(--muted-text);
+}
+.tv-assign .tv-exclude:hover {
+  color: inherit;
+}
 .tv-dot {
   width: 8px;
   height: 8px;

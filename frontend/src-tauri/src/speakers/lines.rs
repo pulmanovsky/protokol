@@ -297,6 +297,18 @@ async fn split_row(pool: &SqlitePool, id: &str, words: &[WordTime], at: usize, t
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    // A line left out of the document stays out in both halves
+    sqlx::query(
+        "INSERT INTO segment_exclusions (meeting_id, start, end, created_at, segment_id)
+         SELECT meeting_id, ?, ?, created_at, ? FROM segment_exclusions WHERE segment_id = ? LIMIT 1",
+    )
+    .bind(t)
+    .bind(end)
+    .bind(&new_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE segment_exclusions SET end = ? WHERE segment_id = ?").bind(t).bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(new_id)
 }
@@ -338,6 +350,18 @@ async fn merge_rows(pool: &SqlitePool, first: &Row, second: &Row) -> Result<()> 
     .execute(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM transcripts WHERE id = ?").bind(&second.0).execute(&mut *tx).await?;
+    // The joined line stays out of the document only when both were out
+    let both: i64 = sqlx::query_scalar("SELECT COUNT(DISTINCT segment_id) FROM segment_exclusions WHERE segment_id IN (?, ?)")
+        .bind(&first.0)
+        .bind(&second.0)
+        .fetch_one(&mut *tx)
+        .await?;
+    if both == 2 {
+        sqlx::query("UPDATE segment_exclusions SET end = ? WHERE segment_id = ?").bind(second.3).bind(&first.0).execute(&mut *tx).await?;
+    } else {
+        sqlx::query("DELETE FROM segment_exclusions WHERE segment_id = ?").bind(&first.0).execute(&mut *tx).await?;
+    }
+    sqlx::query("DELETE FROM segment_exclusions WHERE segment_id = ?").bind(&second.0).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -453,38 +477,98 @@ pub async fn set_reviewed(pool: &SqlitePool, meeting_id: &str, segment_ids: &[St
     Ok(())
 }
 
+/// A mark «Не включати в документ»: the line it was made on and that
+/// line's time. Marks made before 0.4.14 have no line, and a new
+/// recognition writes lines with new ids: such marks work by time alone.
+type Exclusion = (Option<String>, f64, f64);
+
+async fn exclusions_of(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Exclusion>> {
+    Ok(sqlx::query_as("SELECT segment_id, start, end FROM segment_exclusions WHERE meeting_id = ? ORDER BY id").bind(meeting_id).fetch_all(pool).await?)
+}
+
+/// The lines left out: each line with a mark of its own; a line without
+/// one only when half of it or more lies under marks whose line is gone.
+/// A mark never reaches another line by time while its own line is there,
+/// so lines that overlap (two people at once, or a word shared at the
+/// seam) keep their marks apart.
+fn left_out(rows: &[Row], marks: &[Exclusion]) -> std::collections::HashSet<String> {
+    let ids: std::collections::HashSet<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    let own: std::collections::HashSet<&str> = marks.iter().filter_map(|m| m.0.as_deref()).filter(|id| ids.contains(id)).collect();
+    let loose: Vec<(f64, f64)> = marks.iter().filter(|m| m.0.as_deref().map_or(true, |id| !ids.contains(id))).map(|m| (m.1, m.2)).collect();
+    rows.iter()
+        .filter(|(id, _, a, b, _)| {
+            if own.contains(id.as_str()) {
+                return true;
+            }
+            if loose.is_empty() {
+                return false;
+            }
+            let length = (b - a).max(0.01);
+            let covered: f64 = loose.iter().map(|(s, e)| (b.min(*e) - a.max(*s)).max(0.0)).sum();
+            covered >= length / 2.0 || (b - a < 0.01 && loose.iter().any(|(s, e)| *s <= *a && *a <= *e))
+        })
+        .map(|r| r.0.clone())
+        .collect()
+}
+
 /// Lines left out of the document («Не включати в документ»), or taken back
-/// in: kept by time, like the checks, for a new recognition
+/// in. Only the lines named change. Marks that work by time alone first
+/// become marks of the lines they leave out now, so nothing else moves.
 pub async fn set_excluded(pool: &SqlitePool, meeting_id: &str, segment_ids: &[String], excluded: bool) -> Result<()> {
     let rows = rows_of(pool, meeting_id).await?;
+    let marks = exclusions_of(pool, meeting_id).await?;
+    let ids: std::collections::HashSet<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    let mut own: std::collections::HashSet<String> = marks.iter().filter_map(|m| m.0.clone()).filter(|id| ids.contains(id.as_str())).collect();
     let now = chrono::Utc::now().to_rfc3339();
+    let mut tx = pool.begin().await?;
+    if marks.iter().any(|m| m.0.as_deref().map_or(true, |id| !ids.contains(id))) {
+        let shown = left_out(&rows, &marks);
+        for r in &rows {
+            if shown.contains(&r.0) && !own.contains(&r.0) {
+                sqlx::query("INSERT INTO segment_exclusions (meeting_id, start, end, created_at, segment_id) VALUES (?, ?, ?, ?, ?)")
+                    .bind(meeting_id)
+                    .bind(r.2)
+                    .bind(r.3)
+                    .bind(&now)
+                    .bind(&r.0)
+                    .execute(&mut *tx)
+                    .await?;
+                own.insert(r.0.clone());
+            }
+        }
+        sqlx::query("DELETE FROM segment_exclusions WHERE meeting_id = ? AND (segment_id IS NULL OR segment_id NOT IN (SELECT id FROM transcripts WHERE meeting_id = ?))")
+            .bind(meeting_id)
+            .bind(meeting_id)
+            .execute(&mut *tx)
+            .await?;
+    }
     for id in segment_ids {
         let Some(r) = rows.iter().find(|r| &r.0 == id) else { continue };
-        sqlx::query("DELETE FROM segment_exclusions WHERE meeting_id = ? AND start < ? AND end > ?").bind(meeting_id).bind(r.3.max(r.2 + 0.01)).bind(r.2).execute(pool).await?;
-        if excluded {
-            sqlx::query("INSERT INTO segment_exclusions (meeting_id, start, end, created_at) VALUES (?, ?, ?, ?)").bind(meeting_id).bind(r.2).bind(r.3).bind(&now).execute(pool).await?;
+        if excluded && !own.contains(id) {
+            sqlx::query("INSERT INTO segment_exclusions (meeting_id, start, end, created_at, segment_id) VALUES (?, ?, ?, ?, ?)")
+                .bind(meeting_id)
+                .bind(r.2)
+                .bind(r.3)
+                .bind(&now)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            own.insert(id.clone());
+        } else if !excluded && own.remove(id) {
+            sqlx::query("DELETE FROM segment_exclusions WHERE meeting_id = ? AND segment_id = ?").bind(meeting_id).bind(id).execute(&mut *tx).await?;
         }
     }
+    tx.commit().await?;
     Ok(())
 }
 
-/// The lines of a meeting left out of the document: half of a line or more
-/// under a span left out
+/// The lines of a meeting left out of the document
 pub async fn excluded_ids(pool: &SqlitePool, meeting_id: &str) -> Result<std::collections::HashSet<String>> {
-    let spans: Vec<(f64, f64)> = sqlx::query_as("SELECT start, end FROM segment_exclusions WHERE meeting_id = ?").bind(meeting_id).fetch_all(pool).await?;
-    if spans.is_empty() {
+    let marks = exclusions_of(pool, meeting_id).await?;
+    if marks.is_empty() {
         return Ok(Default::default());
     }
-    Ok(rows_of(pool, meeting_id)
-        .await?
-        .into_iter()
-        .filter(|(_, _, a, b, _)| {
-            let length = (b - a).max(0.01);
-            let covered: f64 = spans.iter().map(|(s, e)| (b.min(*e) - a.max(*s)).max(0.0)).sum();
-            covered >= length / 2.0 || (b - a < 0.01 && spans.iter().any(|(s, e)| *s <= *a && *a <= *e))
-        })
-        .map(|r| r.0)
-        .collect())
+    Ok(left_out(&rows_of(pool, meeting_id).await?, &marks))
 }
 
 async fn mark_reviewed_from_spans(pool: &SqlitePool, meeting_id: &str) -> Result<usize> {
@@ -983,7 +1067,66 @@ pub async fn set_segments_reviewed<R: tauri::Runtime>(
 pub async fn set_segments_excluded<R: tauri::Runtime>(app: tauri::AppHandle<R>, meeting_id: String, segment_ids: Vec<String>, excluded: bool) -> Result<(), String> {
     let pool = super::commands::pool(&app).map_err(|e| e.to_string())?;
     let label = if excluded { "рядок не включено в документ" } else { "рядок знову включено в документ" };
-    crate::speakers::journal::journaled(&pool, &meeting_id, label, || async { set_excluded(&pool, &meeting_id, &segment_ids, excluded).await.map_err(|e| e.to_string()) }).await
+    crate::speakers::journal::journaled(&pool, &meeting_id, label, || async { set_excluded(&pool, &meeting_id, &segment_ids, excluded).await.map_err(|e| e.to_string()) }).await?;
+    journal_exclusions(&pool, &meeting_id, excluded, &segment_ids, 0).await;
+    Ok(())
+}
+
+/// Words chosen in the transcript, line by line: words `from..to` of a line
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChosenWords {
+    pub segment_id: String,
+    pub from: usize,
+    pub to: usize,
+}
+
+/// The chosen words left out of the document, or taken back in: a part of
+/// a line becomes a line of its own first (same speaker). One step of the
+/// history; the ids of the lines marked
+#[tauri::command]
+pub async fn set_words_excluded<R: tauri::Runtime>(app: tauri::AppHandle<R>, meeting_id: String, parts: Vec<ChosenWords>, excluded: bool) -> Result<Vec<String>, String> {
+    let pool = super::commands::pool(&app).map_err(|e| e.to_string())?;
+    let label = if excluded { "виділене не включено в документ" } else { "виділене знову включено в документ" };
+    let before = rows_of(&pool, &meeting_id).await.map(|r| r.len()).unwrap_or(0);
+    let ids = crate::speakers::journal::journaled(&pool, &meeting_id, label, || async { exclude_words(&pool, &meeting_id, &parts, excluded).await.map_err(|e| e.to_string()) }).await?;
+    let cuts = rows_of(&pool, &meeting_id).await.map(|r| r.len()).unwrap_or(before).saturating_sub(before);
+    journal_exclusions(&pool, &meeting_id, excluded, &ids, cuts).await;
+    Ok(ids)
+}
+
+pub async fn exclude_words(pool: &SqlitePool, meeting_id: &str, parts: &[ChosenWords], excluded: bool) -> Result<Vec<String>> {
+    let mut ids = Vec::new();
+    for p in parts {
+        ids.push(cut_out(pool, meeting_id, &p.segment_id, p.from, p.to).await?);
+    }
+    set_excluded(pool, meeting_id, &ids, excluded).await?;
+    Ok(ids)
+}
+
+/// One EXCLUDE line in the day journal: which lines (by time, no words),
+/// how many lines were cut for it and how many are out of the document now
+async fn journal_exclusions(pool: &SqlitePool, meeting_id: &str, excluded: bool, ids: &[String], cuts: usize) {
+    let rows = rows_of(pool, meeting_id).await.unwrap_or_default();
+    let out = excluded_ids(pool, meeting_id).await.map(|s| s.len()).unwrap_or(0);
+    let at: Vec<String> = ids
+        .iter()
+        .filter_map(|id| rows.iter().find(|r| &r.0 == id))
+        .map(|r| format!("{}-{}", mmss(r.2), mmss(r.3)))
+        .collect();
+    log::info!(
+        "EXCLUDE {meeting_id}: {} line(s) {} [{}]{}; {out} of {} line(s) out of the document now",
+        ids.len(),
+        if excluded { "left out" } else { "taken back in" },
+        at.join(", "),
+        if cuts > 0 { format!(", {cuts} cut(s) to fit the words chosen") } else { String::new() },
+        rows.len()
+    );
+}
+
+fn mmss(seconds: f64) -> String {
+    let s = seconds.max(0.0).round() as u64;
+    format!("{}:{:02}", s / 60, s % 60)
 }
 
 /// Every meeting's checked share of speaking time (0..1), for the list of meetings
@@ -1122,6 +1265,101 @@ mod tests {
 
     async fn lines(pool: &SqlitePool) -> Vec<(String, String, f64, f64, Option<String>)> {
         rows_of(pool, "m1").await.unwrap()
+    }
+
+    async fn out(pool: &SqlitePool) -> Vec<String> {
+        let mut v: Vec<String> = excluded_ids(pool, "m1").await.unwrap().into_iter().collect();
+        v.sort();
+        v
+    }
+
+    #[tokio::test]
+    async fn a_line_marked_leaves_the_others_as_they_were() {
+        let (_d, m) = meeting().await;
+        let pool = m.pool().clone();
+        // Lines that overlap: a word shared at the seam of a and b, and c said over b
+        sqlx::query("UPDATE transcripts SET audio_start_time = 9.9 WHERE id = 'b'").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, speaker) VALUES ('c', 'm1', 'Так, згоден', 'x', 10.5, 12.5, 'Марта')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        set_excluded(&pool, "m1", &["a".to_string()], true).await.unwrap();
+        assert_eq!(out(&pool).await, ["a"]);
+        set_excluded(&pool, "m1", &["b".to_string()], true).await.unwrap();
+        assert_eq!(out(&pool).await, ["a", "b"], "the earlier mark stays; the line said over b is not taken with it");
+        set_excluded(&pool, "m1", &["b".to_string()], true).await.unwrap();
+        assert_eq!(out(&pool).await, ["a", "b"]);
+        set_excluded(&pool, "m1", &["a".to_string()], false).await.unwrap();
+        assert_eq!(out(&pool).await, ["b"]);
+        set_excluded(&pool, "m1", &["c".to_string()], true).await.unwrap();
+        set_excluded(&pool, "m1", &["b".to_string()], false).await.unwrap();
+        assert_eq!(out(&pool).await, ["c"]);
+    }
+
+    #[tokio::test]
+    async fn marks_by_time_alone_keep_working_and_move_nothing() {
+        let (_d, m) = meeting().await;
+        let pool = m.pool().clone();
+        sqlx::query("INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, speaker) VALUES ('c', 'm1', 'Так, згоден', 'x', 10.5, 12.5, 'Марта')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Marks made before they belonged to a line: c lies under b's time
+        sqlx::query("INSERT INTO segment_exclusions (meeting_id, start, end, created_at) VALUES ('m1', 0.0, 10.0, 't'), ('m1', 10.0, 14.0, 't')").execute(&pool).await.unwrap();
+        assert_eq!(out(&pool).await, ["a", "b", "c"]);
+        // One line taken back in: the others stay as they were shown
+        set_excluded(&pool, "m1", &["c".to_string()], false).await.unwrap();
+        assert_eq!(out(&pool).await, ["a", "b"]);
+        let loose: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM segment_exclusions WHERE segment_id IS NULL").fetch_one(&pool).await.unwrap();
+        assert_eq!(loose, 0);
+        // A line written again with a new id (a new recognition): its mark follows by time
+        sqlx::query("UPDATE transcripts SET id = 'z' WHERE id = 'a'").execute(&pool).await.unwrap();
+        assert_eq!(out(&pool).await, ["b", "z"]);
+    }
+
+    #[tokio::test]
+    async fn chosen_words_leave_the_document_and_the_rest_of_the_line_stays() {
+        let (_d, m) = meeting().await;
+        let pool = m.pool().clone();
+        let chosen = |id: &str, from: usize, to: usize| vec![ChosenWords { segment_id: id.to_string(), from, to }];
+        // «Склад отримав генератори», the middle of a
+        let ids = crate::speakers::journal::journaled(&pool, "m1", "x", || async { exclude_words(&pool, "m1", &chosen("a", 3, 6), true).await.map_err(|e| e.to_string()) })
+            .await
+            .unwrap();
+        let rows = lines(&pool).await;
+        let texts: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+        assert_eq!(texts, ["Добрий ранок, починаємо.", "Склад отримав генератори", "і пальне", "Дякую, далі зв'язок"]);
+        assert_eq!(ids, [rows[1].0.clone()]);
+        assert_eq!(out(&pool).await, [rows[1].0.clone()]);
+        assert_eq!(rows[1].4.as_deref(), Some("Тарас"));
+        // ⌘Z: the line is whole again and in the document
+        crate::speakers::journal::undo_last(&pool, "m1").await.unwrap();
+        assert_eq!(lines(&pool).await.len(), 2);
+        assert!(out(&pool).await.is_empty());
+        crate::speakers::journal::redo_last(&pool, "m1").await.unwrap();
+        assert_eq!(out(&pool).await, [rows[1].0.clone()]);
+        let (mid, tail) = (rows[1].0.clone(), rows[2].0.clone());
+        // Both out, joined: one line out
+        set_excluded(&pool, "m1", &[tail.clone()], true).await.unwrap();
+        merge(&pool, "m1", &mid).await.unwrap();
+        assert_eq!(out(&pool).await, [mid.clone()]);
+        // Two words taken back in: the rest of the line stays out
+        let back = exclude_words(&pool, "m1", &chosen(&mid, 0, 2), false).await.unwrap();
+        assert_eq!(back, [mid.clone()]);
+        let rows = lines(&pool).await;
+        let texts: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+        assert_eq!(texts, ["Добрий ранок, починаємо.", "Склад отримав", "генератори і пальне", "Дякую, далі зв'язок"]);
+        assert_eq!(out(&pool).await, [rows[2].0.clone()]);
+        // Joined with a line in the document: the joined line goes in
+        merge(&pool, "m1", "a").await.unwrap();
+        merge(&pool, "m1", "a").await.unwrap();
+        assert!(out(&pool).await.is_empty());
+        // A line out, cut in two: both halves stay out
+        set_excluded(&pool, "m1", &["b".to_string()], true).await.unwrap();
+        let half = split(&pool, "m1", "b", 1).await.unwrap();
+        let mut both = vec!["b".to_string(), half];
+        both.sort();
+        assert_eq!(out(&pool).await, both);
     }
 
     #[tokio::test]

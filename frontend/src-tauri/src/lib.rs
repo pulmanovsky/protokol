@@ -851,6 +851,7 @@ pub fn run() {
             speakers::lines::assign_words_speaker,
             speakers::lines::set_segments_reviewed,
             speakers::lines::set_segments_excluded,
+            speakers::lines::set_words_excluded,
             speakers::lines::get_review_progress,
             speakers::lines::find_voice_changes,
             speakers::lines::get_review_overview,

@@ -6,7 +6,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { toast } from '@/lib/notice';
-import { ChevronLeft, ChevronRight, Copy, Volume2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Strikethrough, Volume2 } from 'lucide-react';
 import { copySpeakerText } from '@/lib/copySpeaker';
 import { snippetRange } from '@/lib/snippet';
 import { Transcript } from '@/types';
@@ -503,7 +503,10 @@ export function TranscriptWorkspace({
   // A click on a word: while playing the recording goes there; while paused
   // the playhead moves there (the caret is put in the text as usual); ⌥-click
   // plays the word itself
+  // Set when the mouse chose words over more than one line (the click that ends it is not a click on a word)
+  const draggedAcross = useRef(false);
   const onSurfaceClick = (e: React.MouseEvent) => {
+    if (draggedAcross.current) return;
     const target = e.target as HTMLElement;
     if (!target.closest('.tv-text')) return;
     const rowId = target.closest('[data-row]')?.getAttribute('data-row');
@@ -798,7 +801,9 @@ export function TranscriptWorkspace({
   );
 
   // «Хто це сказав?» for words chosen with the mouse (or by the check queue)
-  type Chosen = { from: { rowId: string; w: number }; to: { rowId: string; w: number }; rect: DOMRect; likely?: string };
+  type Word = { rowId: string; w: number };
+  /** `painted`: chosen over several lines, shown by the words' own marks (not the system's selection) */
+  type Chosen = { from: Word; to: Word; rect: DOMRect; likely?: string; painted?: boolean };
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const chosenRef = useRef(chosen);
   chosenRef.current = chosen;
@@ -843,8 +848,141 @@ export function TranscriptWorkspace({
     return { from: a, to: b, rect: range.getBoundingClientRect(), likely };
   };
   const onSurfaceMouseUp = () => {
+    if (draggedAcross.current) return;
     window.setTimeout(() => setChosen(readSelection()), 250);
   };
+  // Words over many lines and speakers. Each line is a text field of its
+  // own and the system's selection stops at its edge, so once the mouse
+  // leaves the line it started in, the choice is followed here: the words
+  // are marked, the transcript scrolls at its edges, and the bar comes up
+  // as for words chosen in one line. ⇧-click extends from the last click.
+  const lastWord = useRef<Word | null>(null);
+  const chosenMarks = useRef<HTMLElement[]>([]);
+  const ordered = (a: Word, b: Word): [Word, Word] => {
+    const ia = rowsRef.current.findIndex((r) => r.id === a.rowId);
+    const ib = rowsRef.current.findIndex((r) => r.id === b.rowId);
+    return ia < ib || (ia === ib && a.w <= b.w) ? [a, b] : [b, a];
+  };
+  const markChosen = (a: Word | null, b: Word | null) => {
+    for (const el of chosenMarks.current) el.classList.remove('tw-chosen');
+    chosenMarks.current = [];
+    if (!a || !b) return;
+    const [p, q] = ordered(a, b);
+    const all = rowsRef.current;
+    const ia = all.findIndex((r) => r.id === p.rowId);
+    const ib = all.findIndex((r) => r.id === q.rowId);
+    if (ia < 0 || ib < 0) return;
+    for (let k = ia; k <= ib; k++) {
+      surfaceRef.current?.querySelectorAll<HTMLElement>(`[data-row="${all[k].id}"] .tv-text [data-w]`).forEach((el) => {
+        const w = Number(el.getAttribute('data-w'));
+        if ((k > ia || w >= p.w) && (k < ib || w <= q.w)) {
+          el.classList.add('tw-chosen');
+          chosenMarks.current.push(el);
+        }
+      });
+    }
+  };
+  /** The word under a point of the transcript: between words, beside the text or by the name, the nearest one of that line */
+  const wordAtClient = (x: number, y: number): (Word & { rect: DOMRect }) | null => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    const row = el?.closest('[data-row]') as HTMLElement | null;
+    if (!row || !surfaceRef.current?.contains(row)) return null;
+    const rowId = row.getAttribute('data-row')!;
+    const direct = el?.closest('.tv-text [data-w]') as HTMLElement | null;
+    if (direct) return { rowId, w: Number(direct.getAttribute('data-w')), rect: direct.getBoundingClientRect() };
+    let best: HTMLElement | null = null;
+    let score = Infinity;
+    row.querySelectorAll<HTMLElement>('.tv-text [data-w]').forEach((s) => {
+      const r = s.getBoundingClientRect();
+      const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      if (dy * 1000 + dx < score) {
+        score = dy * 1000 + dx;
+        best = s;
+      }
+    });
+    const b = best as HTMLElement | null;
+    return b ? { rowId, w: Number(b.getAttribute('data-w')), rect: b.getBoundingClientRect() } : null;
+  };
+  const chooseAcross = (a: Word, b: Word, end: DOMRect) => {
+    const [from, to] = ordered(a, b);
+    markChosen(from, to);
+    // The bar over the first chosen word in sight, else over the word the mouse ended on
+    const top = surfaceRef.current?.getBoundingClientRect().top ?? 0;
+    const first = chosenMarks.current.find((el) => el.getBoundingClientRect().top >= top);
+    setChosen({ from, to, rect: first?.getBoundingClientRect() ?? end, painted: true });
+  };
+  const onSurfaceMouseDown = (e: React.MouseEvent) => {
+    draggedAcross.current = false;
+    if (e.button !== 0 || !(e.target as HTMLElement).closest('.tv-text')) return;
+    const hit = wordAtClient(e.clientX, e.clientY);
+    if (!hit) return;
+    const anchor = lastWord.current;
+    if (e.shiftKey && anchor && anchor.rowId !== hit.rowId && rowsRef.current.some((r) => r.id === anchor.rowId)) {
+      e.preventDefault();
+      draggedAcross.current = true;
+      flush();
+      window.getSelection()?.removeAllRanges();
+      chooseAcross(anchor, hit, hit.rect);
+      return;
+    }
+    lastWord.current = { rowId: hit.rowId, w: hit.w };
+    const start: Word = { rowId: hit.rowId, w: hit.w };
+    let to: Word | null = null;
+    let end = hit.rect;
+    let point = { x: e.clientX, y: e.clientY };
+    let timer: number | null = null;
+    const track = () => {
+      const box = surfaceRef.current?.getBoundingClientRect();
+      if (!box) return;
+      // Outside the transcript the nearest line inside it counts
+      const y = Math.min(box.bottom - 4, Math.max(box.top + 4, point.y));
+      const x = Math.min(box.right - 4, Math.max(box.left + 4, point.x));
+      const h = wordAtClient(x, y);
+      if (!h || (!to && h.rowId === start.rowId)) return;
+      if (!to) {
+        flush();
+        surfaceRef.current?.classList.add('tv-crossing');
+      }
+      to = { rowId: h.rowId, w: h.w };
+      end = h.rect;
+      window.getSelection()?.removeAllRanges();
+      markChosen(start, to);
+    };
+    const scroll = () => {
+      const el = surfaceRef.current;
+      if (!el || !to) return;
+      const box = el.getBoundingClientRect();
+      const over = point.y < box.top + 36 ? point.y - (box.top + 36) : point.y > box.bottom - 36 ? point.y - (box.bottom - 36) : 0;
+      if (over) {
+        el.scrollTop += Math.max(-28, Math.min(28, over / 2));
+        track();
+      }
+    };
+    const move = (ev: MouseEvent) => {
+      if (!(ev.buttons & 1)) return;
+      point = { x: ev.clientX, y: ev.clientY };
+      track();
+      if (to && timer === null) timer = window.setInterval(scroll, 30);
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move, true);
+      window.removeEventListener('mouseup', up, true);
+      if (timer !== null) window.clearInterval(timer);
+      surfaceRef.current?.classList.remove('tv-crossing');
+      if (!to) return;
+      draggedAcross.current = true;
+      window.getSelection()?.removeAllRanges();
+      chooseAcross(start, to, end);
+    };
+    window.addEventListener('mousemove', move, true);
+    window.addEventListener('mouseup', up, true);
+  };
+  // The marks go with the choice
+  useEffect(() => {
+    if (!chosen?.painted) markChosen(null, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosen]);
   // Who the chosen words most likely belong to: a voice that sounds like them, the neighbours, then everyone
   const candidates = useMemo(() => {
     if (!chosen) return [] as { name: string; likely: boolean }[];
@@ -864,6 +1002,18 @@ export function TranscriptWorkspace({
     [...time.entries()].sort((x, y) => y[1] - x[1]).forEach(([n]) => n !== own && add(n));
     return out.slice(0, 4);
   }, [chosen, voices, rows, rowIndex]);
+  // What the chosen words hold: some in the document, some out (the bar offers each way that changes something)
+  const chosenMix = useMemo(() => {
+    const mix = { anyIn: false, anyOut: false };
+    if (!chosen) return mix;
+    const ia = rowIndex.get(chosen.from.rowId) ?? -1;
+    const ib = rowIndex.get(chosen.to.rowId) ?? -1;
+    for (let k = Math.max(0, ia); k <= ib; k++) {
+      if (rows[k]?.excluded) mix.anyOut = true;
+      else mix.anyIn = true;
+    }
+    return mix;
+  }, [chosen, rows, rowIndex]);
   useLayoutEffect(() => {
     if (!chosen) {
       setBarPlace(null);
@@ -878,7 +1028,7 @@ export function TranscriptWorkspace({
     const w = el?.offsetWidth ?? 0;
     const h = el?.offsetHeight ?? 40;
     setBarPlace({ left: Math.max(lo, Math.min(chosen.rect.left, hi - w)), top: Math.max(8, chosen.rect.top - h - 8), maxWidth });
-  }, [chosen, candidates.length]);
+  }, [chosen, candidates.length, chosenMix]);
 
   const [picker, setPicker] = useState<{ id: string; current?: string; anchor: DOMRect; chosen?: Chosen } | null>(null);
   const assign = async (c: Chosen, name: string) => {
@@ -903,6 +1053,39 @@ export function TranscriptWorkspace({
     } catch (e) {
       toast.error(`${e}`);
     }
+  };
+  // «Не включати в документ» for the words chosen with the mouse: a part of a
+  // line becomes a line of its own (same speaker); one step of the history
+  const excludeChosen = async (c: Chosen, excluded: boolean) => {
+    setChosen(null);
+    window.getSelection()?.removeAllRanges();
+    flush();
+    const ia = rowIndex.get(c.from.rowId)!;
+    const ib = rowIndex.get(c.to.rowId)!;
+    const parts: { segmentId: string; from: number; to: number }[] = [];
+    let cut = false;
+    for (let k = ia; k <= ib; k++) {
+      const r = rows[k];
+      const n = wordsOf(r.text).length;
+      const from = k === ia ? c.from.w : 0;
+      const to = k === ib ? c.to.w + 1 : n;
+      // Lines already as asked stay whole
+      if (from >= to || !!r.excluded === excluded) continue;
+      parts.push({ segmentId: r.id, from, to });
+      cut ||= from > 0 || to < n;
+    }
+    if (parts.length === 0) return;
+    try {
+      await invoke('set_words_excluded', { meetingId, parts, excluded });
+    } catch (e) {
+      toast.error(`Не вдалося змінити позначку: ${e}`);
+      return;
+    }
+    await refresh();
+    toast(excluded ? 'Виділене не буде включено в документ' : 'Виділене знову буде включено в документ', {
+      description: cut ? 'Виділені слова стали окремим рядком того самого спікера.' : undefined,
+      action: { label: 'Скасувати', onClick: () => void undo() },
+    });
   };
   const changeLineSpeaker = async (name: string, scope: SpeakerScope) => {
     if (!picker) return;
@@ -1603,7 +1786,7 @@ export function TranscriptWorkspace({
           До місця, що звучить
         </button>
       )}
-      <div className="tv-surface custom-scrollbar" ref={surfaceRef} onMouseUp={onSurfaceMouseUp} onClick={onSurfaceClick}>
+      <div className="tv-surface custom-scrollbar" ref={surfaceRef} onMouseDown={onSurfaceMouseDown} onMouseUp={onSurfaceMouseUp} onClick={onSurfaceClick}>
         {rows.map((r, i) => (
           <Row
             key={r.id}
@@ -1690,27 +1873,43 @@ export function TranscriptWorkspace({
         }}
       />
 
-      {chosen && candidates.length > 0 && (
+      {chosen && (
         <div
           ref={barRef}
           className="tv-assign"
           role="toolbar"
-          aria-label="Хто це сказав"
+          aria-label="Виділені слова"
           style={{ top: barPlace?.top ?? Math.max(8, chosen.rect.top - 48), left: barPlace?.left ?? 8, maxWidth: barPlace?.maxWidth, visibility: barPlace ? undefined : 'hidden' }}
           onMouseDown={(e) => e.preventDefault()}
         >
-          <span className="tv-assign-q">Хто це сказав?</span>
-          {candidates.map((c, k) => (
-            <button key={c.name} type="button" onClick={() => void assign(chosen, c.name)}>
-              <kbd>⌘{k + 1}</kbd>
-              <span className="tv-dot" style={{ background: colorOf(c.name) }} />
-              {c.name}
-              {c.likely && <span className="tv-likely">схоже</span>}
+          {candidates.length > 0 && (
+            <>
+              <span className="tv-assign-q">Хто це сказав?</span>
+              {candidates.map((c, k) => (
+                <button key={c.name} type="button" onClick={() => void assign(chosen, c.name)}>
+                  <kbd>⌘{k + 1}</kbd>
+                  <span className="tv-dot" style={{ background: colorOf(c.name) }} />
+                  {c.name}
+                  {c.likely && <span className="tv-likely">схоже</span>}
+                </button>
+              ))}
+              <button type="button" className="tv-other" onClick={() => setPicker({ id: chosen.from.rowId, anchor: chosen.rect, chosen })}>
+                Інша людина…
+              </button>
+              <span className="tv-assign-sep" aria-hidden="true" />
+            </>
+          )}
+          {chosenMix.anyIn && (
+            <button type="button" className="tv-exclude" onClick={() => void excludeChosen(chosen, true)} title="Виділене залишиться в стенограмі, але не потрапить у документ">
+              <Strikethrough className="h-3.5 w-3.5" aria-hidden="true" />
+              Не включати в документ
             </button>
-          ))}
-          <button type="button" className="tv-other" onClick={() => setPicker({ id: chosen.from.rowId, anchor: chosen.rect, chosen })}>
-            Інша людина…
-          </button>
+          )}
+          {chosenMix.anyOut && (
+            <button type="button" className="tv-exclude" onClick={() => void excludeChosen(chosen, false)} title="Виділене знову потрапить у документ">
+              Включати в документ
+            </button>
+          )}
         </div>
       )}
 
