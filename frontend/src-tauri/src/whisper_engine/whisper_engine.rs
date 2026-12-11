@@ -126,6 +126,10 @@ pub struct WhisperEngine {
     transcription_count: Arc<RwLock<u64>>,
     // A model remains active until its owning worker has completed cleanup.
     active_downloads: Arc<Mutex<HashMap<String, Arc<ActiveDownload>>>>,
+    /// One piece of sound at a time: whisper.cpp is not safe with one loaded
+    /// model used by two threads at once (whisper.h), and a recording's live
+    /// text can run while the speakers of the previous one are recognised
+    hearing: Arc<tokio::sync::Mutex<()>>,
     #[cfg(test)]
     download_state_test_hook: std::sync::Mutex<Option<Arc<DownloadStateTestHook>>>,
 }
@@ -242,6 +246,7 @@ impl WhisperEngine {
             // Performance optimization: reduce logging frequency
             transcription_count: Arc::new(RwLock::new(0)),
             active_downloads: Arc::new(Mutex::new(HashMap::new())),
+            hearing: Arc::new(tokio::sync::Mutex::new(())),
             #[cfg(test)]
             download_state_test_hook: std::sync::Mutex::new(None),
         };
@@ -630,7 +635,7 @@ impl WhisperEngine {
     
     /// Transcribe audio with streaming support for partial results and adaptive quality
     pub async fn transcribe_audio_with_confidence(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<(String, f32, bool)> {
-        let (text, confidence, partial, _, _) = self.transcribe_audio_inner(audio_data, language, false, None).await?;
+        let (text, confidence, partial, _, _) = self.transcribe_audio_inner(audio_data, language, false, None, false).await?;
         Ok((text, confidence, partial))
     }
 
@@ -639,7 +644,7 @@ impl WhisperEngine {
     /// Whisper's token timestamps. Speakers are attached to text by these
     /// times, so the recording is transcribed only once.
     pub async fn transcribe_audio_with_words(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<(String, Vec<(String, f64)>)> {
-        let (text, _, _, words, _) = self.transcribe_audio_inner(audio_data, language, true, None).await?;
+        let (text, _, _, words, _) = self.transcribe_audio_inner(audio_data, language, true, None, false).await?;
         Ok((text, words))
     }
 
@@ -647,7 +652,16 @@ impl WhisperEngine {
     /// probability in it, 0..1). `beam` overrides the beam size (a second,
     /// more careful pass over doubtful pieces).
     pub async fn transcribe_audio_with_word_probs(&self, audio_data: Vec<f32>, language: Option<String>, beam: Option<i32>) -> Result<(String, Vec<(String, f64)>, Vec<f32>)> {
-        let (text, _, _, words, probs) = self.transcribe_audio_inner(audio_data, language, true, beam).await?;
+        let (text, _, _, words, probs) = self.transcribe_audio_inner(audio_data, language, true, beam, false).await?;
+        Ok((text, words, probs))
+    }
+
+    /// The same, for speech that gave (next to) no words the usual way:
+    /// nothing is skipped as «no speech» and no initial prompt is given
+    /// (a poor sound can make Whisper skip a whole piece, or repeat its
+    /// prompt, which is then dropped)
+    pub async fn transcribe_audio_again(&self, audio_data: Vec<f32>, language: Option<String>, beam: Option<i32>) -> Result<(String, Vec<(String, f64)>, Vec<f32>)> {
+        let (text, _, _, words, probs) = self.transcribe_audio_inner(audio_data, language, true, beam, true).await?;
         Ok((text, words, probs))
     }
 
@@ -660,7 +674,7 @@ impl WhisperEngine {
         prompt
     }
 
-    async fn transcribe_audio_inner(&self, audio_data: Vec<f32>, language: Option<String>, want_words: bool, beam: Option<i32>) -> Result<(String, f32, bool, Vec<(String, f64)>, Vec<f32>)> {
+    async fn transcribe_audio_inner(&self, audio_data: Vec<f32>, language: Option<String>, want_words: bool, beam: Option<i32>, again: bool) -> Result<(String, f32, bool, Vec<(String, f64)>, Vec<f32>)> {
         let ctx_lock = self.current_context.read().await;
         let ctx = ctx_lock.as_ref()
             .ok_or_else(|| anyhow!("No model loaded. Please load a model first."))?;
@@ -684,7 +698,7 @@ impl WhisperEngine {
         // the user's glossary keeps names and anglicisms spelled consistently.
         let (language_code, should_translate) =
             crate::ukrainian::resolve_transcription_language(language.as_deref());
-        let initial_prompt = initial_prompt_for(ctx, language_code.as_deref());
+        let initial_prompt = if again { None } else { initial_prompt_for(ctx, language_code.as_deref()) };
         params.set_language(language_code.as_deref());
         let auto_detect = language_code.is_none();
         params.set_translate(should_translate);
@@ -720,7 +734,8 @@ impl WhisperEngine {
         // BALANCED FIX: Lowered from 0.75 to 0.55 to allow quiet speech detection
         // Previous value was too aggressive and rejected valid quiet speech
         // 0.55 is balanced - prevents hallucinations while preserving quiet speech
-        params.set_no_speech_thold(0.55);
+        // Heard again: a probability never passes 1.0, so nothing is skipped as «no speech»
+        params.set_no_speech_thold(if again { 1.0 } else { 0.55 });
         params.set_max_len(200);
         params.set_split_on_word(true); // never cut a segment inside a word
         params.set_single_segment(false);
@@ -752,6 +767,7 @@ impl WhisperEngine {
         let (num_segments, state) = {
             // let _suppressor = crate::whisper_engine::StderrSuppressor::new();
 
+            let _one_at_a_time = self.hearing.lock().await;
             let mut state = ctx.create_state()?;
             state.full(params, &audio_data)?;
             log_detected_language(&state, auto_detect);
@@ -946,6 +962,7 @@ impl WhisperEngine {
             log::info!("Starting transcription #{} of {} samples ({:.1}s duration)",
                       transcription_count, audio_data.len(), duration_seconds);
         }
+        let _one_at_a_time = self.hearing.lock().await;
         let mut state = ctx.create_state()?;
         state.full(params, &audio_data)?;
         log_detected_language(&state, auto_detect);

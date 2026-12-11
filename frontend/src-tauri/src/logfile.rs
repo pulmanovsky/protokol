@@ -87,7 +87,8 @@ static SCRUB: once_cell::sync::Lazy<Vec<(regex::Regex, &'static str)>> = once_ce
         (r"/Users/[^/\s]+/", "~/"),
         (r"(Movies/Protokol[^/\n]*/)[^/\x22\n]+", "${1}…"),
         (r"(?i)(meeting title: )[^\n]*", "${1}…"),
-        (r#"(?i)(meeting(?:_name)?: Some\(")[^"]*"#, "${1}…"),
+        // «Meeting: Some("…")», «meeting_name: Some("…")», «meeting=Some("…")»
+        (r#"(?i)(meeting(?:_name)?(?::\s*|\s*=\s*)Some\(")[^"]*"#, "${1}…"),
         (r"(?i)(notification: )[^\n]*", "${1}…"),
         (r"«[^»\n]*»", "«…»"),
         // A web address keeps only its site: a calendar's secret iCal link
@@ -923,6 +924,13 @@ mod tests {
         assert_eq!(scrub("Summary status for meeting-1a2b: pending, has_data: true, meeting_name: Some(\"Планування\")"), "Summary status for meeting-1a2b: pending, has_data: true, meeting_name: Some(\"…\")");
         assert_eq!(scrub("🚀 CALLED start_recording - Mic: None, System: None, Meeting: Some(\"Планування\")"), "🚀 CALLED start_recording - Mic: None, System: None, Meeting: Some(\"…\")");
         assert_eq!(scrub("✅ Incremental audio saver initialized for meeting: Планування"), "✅ Incremental audio saver initialized for meeting: …");
+        // The start of a recording names its meeting with «=» too
+        assert_eq!(
+            scrub("Starting with specified devices: mic=Some(\"[пристрій USB 1a2]\"), system=None, meeting=Some(\"Планування\")"),
+            "Starting with specified devices: mic=Some(\"[пристрій USB 1a2]\"), system=None, meeting=Some(\"…\")"
+        );
+        assert_eq!(scrub("Starting recording with specific devices: mic=None, system=None, meeting = Some(\"Планування (2)\")"), "Starting recording with specific devices: mic=None, system=None, meeting = Some(\"…\")");
+        assert_eq!(scrub("HEARD meeting-1a2b: 45 piece(s) from the call's streams, 1520 word(s); 0 without words []"), "HEARD meeting-1a2b: 45 piece(s) from the call's streams, 1520 word(s); 0 without words []");
         assert_eq!(
             scrub("Calendar refresh failed: error sending request for url (https://calendar.example.org/calendar/ical/someone%40example.org/private-0123abcd/basic.ics): operation timed out"),
             "Calendar refresh failed: error sending request for url (https://calendar.example.org/…): operation timed out"

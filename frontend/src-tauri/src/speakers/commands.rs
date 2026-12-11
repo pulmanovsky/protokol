@@ -187,6 +187,83 @@ pub(crate) struct StreamCall {
     pub(crate) voices: Vec<Vec<f32>>,
 }
 
+/// What became of the pieces of speech Whisper heard, for the day journal
+/// (times and counts only, never words)
+#[derive(Default)]
+struct HeardTally {
+    pieces: usize,
+    words: usize,
+    /// Pieces that gave no words in the end: (from, to) in seconds
+    silent: Vec<(f64, f64)>,
+    /// Heard again from the same sound / from the mix, with words then
+    again_same: Vec<(f64, f64)>,
+    again_mix: Vec<(f64, f64)>,
+    /// Heard again, still next to nothing
+    in_vain: Vec<(f64, f64)>,
+    repeats: usize,
+}
+
+impl HeardTally {
+    fn note(&mut self, from: f64, to: f64, words: usize, how: super::words::Hearing) {
+        use super::words::Hearing;
+        self.pieces += 1;
+        self.words += words;
+        if words == 0 {
+            self.silent.push((from, to));
+        }
+        match how {
+            Hearing::Once => {}
+            Hearing::AgainSame => self.again_same.push((from, to)),
+            Hearing::AgainMix => self.again_mix.push((from, to)),
+            Hearing::InVain => self.in_vain.push((from, to)),
+        }
+    }
+
+    /// «HEARD meeting-…: 45 piece(s) from the call's streams, 1520 word(s);
+    /// 2 without words [0:45-1:10 …]; 3 heard again: 2 from the same sound,
+    /// 1 from the mix [1:10-1:35 …], 1 in vain [2:00-2:20]; 1 repeat(s) left out»
+    fn line(&self, meeting_id: &str, streams: bool) -> String {
+        let spans = |v: &[(f64, f64)]| -> String {
+            const SHOWN: usize = 12;
+            let mut s: Vec<String> = v.iter().take(SHOWN).map(|(a, b)| format!("{}-{}", mmss(*a), mmss(*b))).collect();
+            if v.len() > SHOWN {
+                s.push(format!("+{}", v.len() - SHOWN));
+            }
+            format!("[{}]", s.join(" "))
+        };
+        let mut out = format!(
+            "HEARD {meeting_id}: {} piece(s) {}, {} word(s); {} without words {}",
+            self.pieces,
+            if streams { "from the call's streams" } else { "of the recording" },
+            self.words,
+            self.silent.len(),
+            spans(&self.silent)
+        );
+        let again = self.again_same.len() + self.again_mix.len() + self.in_vain.len();
+        if again > 0 {
+            let mut rescued: Vec<(f64, f64)> = self.again_same.iter().chain(&self.again_mix).copied().collect();
+            rescued.sort_by(|a, b| a.0.total_cmp(&b.0));
+            out.push_str(&format!(
+                "; {again} heard again: {} from the same sound, {} from the mix {}, {} in vain {}",
+                self.again_same.len(),
+                self.again_mix.len(),
+                spans(&rescued),
+                self.in_vain.len(),
+                spans(&self.in_vain)
+            ));
+        }
+        if self.repeats > 0 {
+            out.push_str(&format!("; {} repeat(s) left out", self.repeats));
+        }
+        out
+    }
+}
+
+fn mmss(seconds: f64) -> String {
+    let s = seconds.max(0.0).round() as u64;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
 impl StreamCall {
     /// The speakers and their turns as diarization would give them
     fn diarization(&self) -> Diarization {
@@ -617,6 +694,7 @@ pub async fn identify_with_stop(
             let mut from_call: Vec<bool> = Vec::new();
             // The last text heard from each speaker (the mixed recording is one)
             let mut previous: std::collections::HashMap<Option<String>, String> = std::collections::HashMap::new();
+            let mut heard = HeardTally::default();
             for (i, (seg, call, who)) in segments.iter().enumerate() {
                 if stop() {
                     return Err(anyhow!(super::diarize::STOPPED));
@@ -624,12 +702,16 @@ pub async fn identify_with_stop(
                 if i % 5 == 0 {
                     progress("transcribing", 30 + (65 * i / segments.len().max(1)) as u32);
                 }
-                let Some(mut piece) =
-                    super::words::transcribe_piece(engine, &seg.samples, seg.start_timestamp_ms / 1000.0, seg.end_timestamp_ms / 1000.0, language.clone()).await?
-                else {
+                let (a, b) = (seg.start_timestamp_ms / 1000.0, seg.end_timestamp_ms / 1000.0);
+                // A piece of a call's stream: the mix of the same moment, should the stream give next to nothing
+                let mix = (who.is_some() && by_streams.is_some()).then(|| mixed.get(((a * 16_000.0) as usize).min(mixed.len())..((b * 16_000.0) as usize).min(mixed.len()))).flatten();
+                let (got, how) = super::words::transcribe_piece_surely(engine, &seg.samples, a, b, language.clone(), mix).await?;
+                heard.note(a, b, got.as_ref().map_or(0, |p| p.words.len()), how);
+                let Some(mut piece) = got else {
                     continue;
                 };
                 if crate::ukrainian::hallucination::is_repeated_segment(previous.get(who).map(|t| t.as_str()), &piece.text) {
+                    heard.repeats += 1;
                     continue;
                 }
                 previous.insert(who.clone(), piece.text.clone());
@@ -637,6 +719,7 @@ pub async fn identify_with_stop(
                 pieces.push(piece);
                 from_call.push(*call);
             }
+            info!("{}", heard.line(meeting_id, by_streams.is_some()));
             // Each word placed where it sounds in the recording (a speech
             // model's forced alignment); any failure keeps Whisper's times
             let mut aligned = 0usize;
@@ -1504,6 +1587,28 @@ mod short_voice_tests {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_journal_says_which_pieces_gave_no_words_without_any_words() {
+        use super::super::words::Hearing;
+        use super::HeardTally;
+        let mut t = HeardTally::default();
+        t.note(10.0, 35.0, 60, Hearing::Once);
+        t.note(45.0, 70.0, 0, Hearing::InVain);
+        t.note(70.0, 95.0, 55, Hearing::AgainSame);
+        t.note(95.0, 120.0, 48, Hearing::AgainMix);
+        t.note(125.0, 126.0, 0, Hearing::Once);
+        t.repeats = 1;
+        let line = t.line("meeting-1", true);
+        assert_eq!(
+            line,
+            "HEARD meeting-1: 5 piece(s) from the call's streams, 163 word(s); 2 without words [0:45-1:10 2:05-2:06]; \
+             3 heard again: 1 from the same sound, 1 from the mix [1:10-1:35 1:35-2:00], 1 in vain [0:45-1:10]; 1 repeat(s) left out"
+        );
+        let mut quiet = HeardTally::default();
+        quiet.note(0.0, 3.0, 4, Hearing::Once);
+        assert_eq!(quiet.line("meeting-2", false), "HEARD meeting-2: 1 piece(s) of the recording, 4 word(s); 0 without words []");
+    }
     /// Runs speaker recognition, a rename and the profile match on a COPY of
     /// the app database. PROTOKOL_SPEAKERS_DB = copied meeting_minutes.sqlite,
     /// PROTOKOL_SPEAKERS_MODELS = folder with the two models,

@@ -144,6 +144,19 @@ pub async fn transcribe_piece(
     end_s: f64,
     language: Option<String>,
 ) -> anyhow::Result<Option<PieceWords>> {
+    hear_piece(engine, samples, start_s, end_s, language, false).await
+}
+
+/// `transcribe_piece`, the usual way or `again` (nothing skipped as «no
+/// speech», no initial prompt: `WhisperEngine::transcribe_audio_again`)
+async fn hear_piece(
+    engine: &crate::whisper_engine::WhisperEngine,
+    samples: &[f32],
+    start_s: f64,
+    end_s: f64,
+    language: Option<String>,
+    again: bool,
+) -> anyhow::Result<Option<PieceWords>> {
     let terms = crate::ukrainian::glossary_terms();
     let bars = engine.bars().await;
     let bars = (bars != crate::ukrainian::doubt::Thresholds::DEFAULT).then_some(bars);
@@ -155,13 +168,23 @@ pub async fn transcribe_piece(
         probs,
         auto: Vec::new(), aligned: false, heard: vec![], bars, who: None,
     };
-    let (text, words, probs) = engine.transcribe_audio_with_word_probs(samples.to_vec(), language.clone(), None).await?;
+    let decode = |beam: Option<i32>| {
+        let (audio, language) = (samples.to_vec(), language.clone());
+        async move {
+            if again {
+                engine.transcribe_audio_again(audio, language, beam).await
+            } else {
+                engine.transcribe_audio_with_word_probs(audio, language, beam).await
+            }
+        }
+    };
+    let (text, words, probs) = decode(None).await?;
     let mut piece = make(text, words, probs);
     if piece.text.is_empty() {
         return Ok(None);
     }
     if piece.probs.iter().filter(|p| **p < REDECODE_P).count() >= REDECODE_MIN_DOUBTFUL {
-        let (text, words, probs) = engine.transcribe_audio_with_word_probs(samples.to_vec(), language, Some(REDECODE_BEAM)).await?;
+        let (text, words, probs) = decode(Some(REDECODE_BEAM)).await?;
         let second = make(text, words, probs);
         if !second.text.is_empty() && mean(&second.probs) > mean(&piece.probs) {
             log::debug!("Doubtful piece decoded again: mean confidence {:.2} → {:.2}", mean(&piece.probs), mean(&second.probs));
@@ -170,6 +193,92 @@ pub async fn transcribe_piece(
     }
     snap_doubtful(&mut piece, &terms);
     Ok(Some(piece))
+}
+
+/// A piece of speech this long or longer is expected to give words: the
+/// speech detector found speech there
+const FEW_WORDS_MIN_S: f64 = 4.0;
+/// Fewer words a second than this over such a piece: next to nothing was
+/// heard (people say about two words a second, pauses included)
+const FEW_WORDS_PER_S: f64 = 0.5;
+/// The mix holds the same voice as a stream's piece when their loudness
+/// moves together this closely (correlation of 100 ms levels)
+const SAME_VOICE: f64 = 0.6;
+
+/// Next to no words for a piece of speech this long (`seconds`)
+pub fn too_few_words(piece: Option<&PieceWords>, seconds: f64) -> bool {
+    seconds >= FEW_WORDS_MIN_S && (piece.map_or(0, |p| p.words.len()) as f64) < FEW_WORDS_PER_S * seconds
+}
+
+/// How closely the loudness of two recordings of the same moment moves
+/// together (-1..1; 0 when either is silent or too short): a stream's piece
+/// against the mix, to know the mix holds that voice and not another
+pub fn same_voice(a: &[f32], b: &[f32]) -> f64 {
+    const FRAME: usize = 1600;
+    let level = |x: &[f32]| -> Vec<f64> { x.chunks(FRAME).filter(|c| c.len() == FRAME).map(|c| (c.iter().map(|v| (*v as f64) * (*v as f64)).sum::<f64>() / FRAME as f64).sqrt()).collect() };
+    let (la, lb) = (level(a), level(b));
+    let n = la.len().min(lb.len());
+    if n < 10 {
+        return 0.0;
+    }
+    let (la, lb) = (&la[..n], &lb[..n]);
+    let (ma, mb) = (la.iter().sum::<f64>() / n as f64, lb.iter().sum::<f64>() / n as f64);
+    let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+    for (x, y) in la.iter().zip(lb) {
+        ab += (x - ma) * (y - mb);
+        aa += (x - ma) * (x - ma);
+        bb += (y - mb) * (y - mb);
+    }
+    if aa <= f64::EPSILON || bb <= f64::EPSILON {
+        return 0.0;
+    }
+    ab / (aa * bb).sqrt()
+}
+
+/// How a piece of speech was heard in the end
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hearing {
+    /// The usual way, and that was enough
+    Once,
+    /// Next to nothing the usual way: heard again from the same sound
+    AgainSame,
+    /// Next to nothing from a call's stream: heard from the mix of the same moment
+    AgainMix,
+    /// Heard again, still next to nothing
+    InVain,
+}
+
+/// A piece of speech heard the usual way; when that gives next to no words
+/// (a long report once came out as its last two words), heard again
+/// from the same sound without the usual skipping, then, for a piece of a
+/// call's stream, from the mix of the same moment (`mix`) when it holds the
+/// same voice. A second hearing is kept only when it gives words enough for
+/// the piece's length (a cough or a noise heard again stays as it was).
+pub async fn transcribe_piece_surely(
+    engine: &crate::whisper_engine::WhisperEngine,
+    samples: &[f32],
+    start_s: f64,
+    end_s: f64,
+    language: Option<String>,
+    mix: Option<&[f32]>,
+) -> anyhow::Result<(Option<PieceWords>, Hearing)> {
+    let seconds = samples.len() as f64 / 16_000.0;
+    let first = hear_piece(engine, samples, start_s, end_s, language.clone(), false).await?;
+    if !too_few_words(first.as_ref(), seconds) {
+        return Ok((first, Hearing::Once));
+    }
+    let enough = |p: &Option<PieceWords>| !too_few_words(p.as_ref(), seconds);
+    let again = hear_piece(engine, samples, start_s, end_s, language.clone(), true).await?;
+    if enough(&again) {
+        return Ok((again, Hearing::AgainSame));
+    }
+    if let Some(mix) = mix.filter(|mix| same_voice(samples, mix) >= SAME_VOICE) {
+        let heard = hear_piece(engine, mix, start_s, end_s, language, true).await?;
+        if enough(&heard) {
+            return Ok((heard, Hearing::AgainMix));
+        }
+    }
+    Ok((first, Hearing::InVain))
 }
 
 pub fn save(folder: &Path, pieces: &[PieceWords]) -> std::io::Result<()> {
@@ -878,6 +987,48 @@ fn snap_to_sentences(words: &mut [(String, f64, usize, f64, bool)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn piece_of(words: usize) -> PieceWords {
+        PieceWords { words: (0..words).map(|i| (format!("слово{i}"), i as f64 * 0.4)).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_long_piece_with_next_to_no_words_is_heard_again() {
+        // 25 s of a report that came out as two words
+        assert!(too_few_words(Some(&piece_of(2)), 25.0));
+        assert!(too_few_words(None, 25.0));
+        assert!(too_few_words(None, 4.0));
+        // Ordinary speech, a slow one with pauses, and short remarks are left alone
+        assert!(!too_few_words(Some(&piece_of(50)), 25.0));
+        assert!(!too_few_words(Some(&piece_of(13)), 25.0));
+        assert!(!too_few_words(Some(&piece_of(1)), 2.5));
+        assert!(!too_few_words(None, 3.0));
+    }
+
+    /// Speech-like loudness: bursts of `tone` on silence, `on` of each 1.6 s
+    fn bursts(seconds: f64, on: f64, phase: f64, gain: f32) -> Vec<f32> {
+        (0..(seconds * 16_000.0) as usize)
+            .map(|i| {
+                let t = i as f64 / 16_000.0;
+                let inside = ((t + phase) % 1.6) < on;
+                if inside { gain * (t * 2.0 * std::f64::consts::PI * 220.0).sin() as f32 } else { 0.0 }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_mix_is_taken_only_where_it_holds_the_same_voice() {
+        let stream = bursts(10.0, 0.9, 0.0, 0.3);
+        // The mix: the same voice, quieter, with a little of the room
+        let mix: Vec<f32> = stream.iter().enumerate().map(|(i, x)| 0.6 * x + 0.01 * ((i % 7) as f32 / 7.0 - 0.5)).collect();
+        assert!(same_voice(&stream, &mix) > 0.9, "{}", same_voice(&stream, &mix));
+        // Someone else speaking then (bursts where the stream is quiet)
+        let other = bursts(10.0, 0.7, 0.8, 0.3);
+        assert!(same_voice(&stream, &other) < SAME_VOICE, "{}", same_voice(&stream, &other));
+        // Silence or too little sound tells nothing
+        assert_eq!(same_voice(&stream, &vec![0.0; stream.len()]), 0.0);
+        assert_eq!(same_voice(&stream[..8000], &mix[..8000]), 0.0);
+    }
 
     fn turn(start: f64, end: f64, speaker: usize) -> Turn {
         Turn { start, end, speaker }

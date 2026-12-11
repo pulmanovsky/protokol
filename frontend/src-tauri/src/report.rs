@@ -10,11 +10,12 @@
 //! - `журнал/`: the journal of the last 7 days (see `logfile`);
 //! - `нарада/` (when a recording is chosen): its own journal, numbers from
 //!   the database, the Meet reports of its time and the Meet frames it used,
-//!   with participant names replaced by «Учасник 1…N»;
+//!   with participant names replaced by «Учасник 1…N» and Meet's captions
+//!   reduced to their times and word counts;
 //! - `падіння/`: macOS's reports of Protokol's crashes of the last 7 days;
 //! - `зміст.txt`: the list of files and what is never in a report.
 //!
-//! Never in a report: sound, transcript and document text, meeting titles,
+//! Never in a report: sound, transcript, document and caption text, meeting titles,
 //! names of people, the Mac's user name. Every journal line is cleaned again
 //! on the way in (lines of 0.4.3 and earlier were written before some of the
 //! cleaning existed).
@@ -238,6 +239,7 @@ impl Names {
                 *m = Value::String("…".into());
             }
         }
+        drop_spoken_text(report);
         if let Some(arr) = report.get_mut("errors").and_then(|v| v.as_array_mut()) {
             let home = home();
             for e in arr.iter_mut() {
@@ -256,6 +258,26 @@ impl Names {
             }
         }
         line
+    }
+}
+
+/// What was said never goes into a report: Meet's captions (in the frames
+/// file and in the Meet reports) keep their times and speaker labels, and
+/// their text becomes the number of its words. Any «text» anywhere goes the same way.
+fn drop_spoken_text(v: &mut Value) {
+    match v {
+        Value::Object(map) => {
+            if let Some(text) = map.remove("text") {
+                let words = match &text {
+                    Value::String(s) => s.split_whitespace().count(),
+                    _ => 0,
+                };
+                map.insert("words".into(), Value::from(words));
+            }
+            map.values_mut().for_each(drop_spoken_text);
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_spoken_text),
+        _ => {}
     }
 }
 
@@ -520,13 +542,13 @@ async fn meeting_files<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, dir: &P
         }
         if let Some(text) = fs::read_to_string(folder.join(crate::meet::frames::FOLDER_FILE)).ok().and_then(|t| hide_call(&t)) {
             if fs::write(meeting_dir.join("meet-кадри.json"), &text).is_ok() {
-                files.push(ReportFile { name: "нарада/meet-кадри.json".into(), bytes: text.len() as u64, about: "Хто світився в Meet кожні 100 мс; імена замінено на «Учасник N»".into() });
+                files.push(ReportFile { name: "нарада/meet-кадри.json".into(), bytes: text.len() as u64, about: "Хто світився в Meet кожні 100 мс; імена замінено на «Учасник N», замість субтитрів лише кількість слів".into() });
             }
         }
     }
     if let Some((from, to)) = span {
         if let Some(bytes) = meet_reports(from, to, &meeting_dir.join("meet-звіти.jsonl")) {
-            files.push(ReportFile { name: "нарада/meet-звіти.jsonl".into(), bytes, about: "Звіти вікна Meet за час запису; імена замінено на «Учасник N»".into() });
+            files.push(ReportFile { name: "нарада/meet-звіти.jsonl".into(), bytes, about: "Звіти вікна Meet за час запису; імена замінено на «Учасник N», замість субтитрів лише кількість слів".into() });
         }
     }
 }
@@ -559,7 +581,7 @@ fn file_list(dir: &Path) -> Vec<(String, u64)> {
     out
 }
 
-const NEVER: &str = "Ніколи не додається: звук, тексти стенограм і документів, назви нарад, імена людей і назви їхніх пристроїв, ім'я користувача Mac.";
+const NEVER: &str = "Ніколи не додається: звук, тексти стенограм, документів і субтитрів Meet, назви нарад, імена людей і назви їхніх пристроїв, ім'я користувача Mac.";
 
 /// Puts the report's files together (without the person's words yet), for
 /// the form to show before anything is saved
@@ -899,6 +921,22 @@ mod tests {
         assert!(la.contains("Учасник 1") && la.contains("Учасник 2"), "{la}");
         // The same person keeps the same label in every report
         assert!(lb.contains("\"names\":[\"Учасник 2\",\"Учасник 3\"]"), "{lb}");
+    }
+
+    #[test]
+    fn meet_captions_keep_their_times_but_not_what_was_said() {
+        let frames = r#"{"v":1,"t":[0.0,0.1],"names":["Олена Тест","Гість Перший"],"captions":[{"key":"1:0","who":"Гість Перший","t0":1.5,"t1":4.0,"text":"Склад отримав три машини","grew":[[1,2]]}],"captions_lang":"uk"}"#;
+        let call = hide_call(frames).unwrap();
+        for said in ["Склад", "машини", "Олена", "Перший"] {
+            assert!(!call.contains(said), "{said}: {call}");
+        }
+        assert!(call.contains("\"words\":4") && call.contains("\"t0\":1.5") && call.contains("Учасник 2"), "{call}");
+        let mut report = serde_json::json!({"t": 1.0, "names": ["Гість Перший"], "captions": [{"who": "Гість Перший", "text": "Доповідь закінчив"}, {"who": "Гість Перший", "text": ""}]});
+        let mut names = Names::default();
+        names.learn(&report);
+        let line = names.hide(&mut report);
+        assert!(!line.contains("Доповідь") && !line.contains("\"text\""), "{line}");
+        assert!(line.contains("\"words\":2") && line.contains("\"words\":0"), "{line}");
     }
 
     #[test]
