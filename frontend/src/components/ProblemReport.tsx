@@ -68,6 +68,12 @@ function meetingLabel(m: MeetingItem): string {
 }
 
 interface Props {
+  /** «Звіт про роботу програми»: the same report, the fields are optional */
+  general: boolean;
+  /** The window before the dialog covered it (lib/usage.ts) */
+  snapshot: unknown;
+  doing: string;
+  setDoing: (v: string) => void;
   what: string;
   setWhat: (v: string) => void;
   expected: string;
@@ -77,7 +83,8 @@ interface Props {
   onPublic: () => void;
 }
 
-export function ProblemReport({ what, setWhat, expected, setExpected, onClose, onPublic }: Props) {
+export function ProblemReport({ general, snapshot, doing, setDoing, what, setWhat, expected, setExpected, onClose, onPublic }: Props) {
+  const [wholeJournal, setWholeJournal] = useState(false);
   const [meetings, setMeetings] = useState<MeetingItem[]>([]);
   const [meetingId, setMeetingId] = useState<string>(openMeetingId);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
@@ -106,7 +113,7 @@ export function ProblemReport({ what, setWhat, expected, setExpected, onClose, o
       const before = codeRef.current;
       if (before) void invoke('api_report_discard', { code: before }).catch(() => {});
       try {
-        const p = await invoke<Prepared>('api_report_prepare', { meetingId: meetingId || null, models: models || null });
+        const p = await invoke<Prepared>('api_report_prepare', { meetingId: meetingId || null, models: models || null, wholeJournal, window: general ? null : snapshot });
         if (!alive) {
           void invoke('api_report_discard', { code: p.code }).catch(() => {});
           return;
@@ -122,7 +129,8 @@ export function ProblemReport({ what, setWhat, expected, setExpected, onClose, o
     return () => {
       alive = false;
     };
-  }, [meetingId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meetingId, wholeJournal]);
 
   // Closed without saving: the gathered files are deleted
   useEffect(
@@ -141,14 +149,10 @@ export function ProblemReport({ what, setWhat, expected, setExpected, onClose, o
   );
 
   const save = async () => {
-    if (!what.trim()) {
-      toast.error('Заповніть поле «Що сталося?»');
-      return;
-    }
     if (!prepared) return;
     setSaving(true);
     try {
-      const s = await invoke<Saved>('api_report_save', { code: prepared.code, what, expected, meetingId: meetingId || null });
+      const s = await invoke<Saved>('api_report_save', { code: prepared.code, doing, what, expected, meetingId: meetingId || null });
       savedRef.current = true;
       setSaved(s);
     } catch (e) {
@@ -210,13 +214,19 @@ export function ProblemReport({ what, setWhat, expected, setExpected, onClose, o
     <>
       <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1">
         <div className="flex flex-col gap-3.5">
+          {general ? (
+            <p className="text-[13px] leading-relaxed">
+              Звіт показує, як працювала програма за весь час: версії й збої, скільки часу пішло на кожну нараду, якими екранами користувалися, як
+              іде навчання. Поля нижче можна не заповнювати.
+            </p>
+          ) : null}
           <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
-            Що сталося?
+            Що ви робили?
             <textarea
-              className="min-h-[72px] px-2.5 py-2 text-[13px] font-normal leading-relaxed"
-              value={what}
-              placeholder="Наприклад: після наради в Meet знайдено лише двох спікерів, хоча виступало десять."
-              onChange={(e) => setWhat(e.target.value)}
+              className="min-h-[52px] px-2.5 py-2 text-[13px] font-normal leading-relaxed"
+              value={doing}
+              placeholder="Наприклад: після наради в Meet відкрили стенограму і натиснули «Спікери»."
+              onChange={(e) => setDoing(e.target.value)}
               autoFocus
             />
           </label>
@@ -227,6 +237,15 @@ export function ProblemReport({ what, setWhat, expected, setExpected, onClose, o
               value={expected}
               placeholder="Наприклад: кожен доповідач окремим спікером з іменем з Meet."
               onChange={(e) => setExpected(e.target.value)}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
+            Що сталося натомість?
+            <textarea
+              className="min-h-[52px] px-2.5 py-2 text-[13px] font-normal leading-relaxed"
+              value={what}
+              placeholder="Наприклад: знайдено лише двох спікерів, хоча виступало десять."
+              onChange={(e) => setWhat(e.target.value)}
             />
           </label>
           <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
@@ -246,7 +265,7 @@ export function ProblemReport({ what, setWhat, expected, setExpected, onClose, o
 
           {marks.length > 0 && (
             <div className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-semibold">Позначки проблем за 7 днів</span>
+              <span className="text-[13px] font-semibold">Останні позначки проблем</span>
               <div className="settings-list">
                 {marks.slice(-8).map((m) => (
                   <div key={m.n} className="flex items-center gap-2.5 px-3 py-1.5 text-[13px] border-t border-[var(--hairline)] first:border-t-0">
@@ -292,6 +311,11 @@ export function ProblemReport({ what, setWhat, expected, setExpected, onClose, o
                 })
               )}
             </div>
+            <label className="flex items-center gap-2 text-[13px]">
+              <input type="checkbox" checked={wholeJournal} onChange={(e) => setWholeJournal(e.target.checked)} disabled={preparing} />
+              Додати весь журнал
+              <span className="text-xs text-[color:var(--muted-text)]">(звичайно лише за 30 днів; числа у звіті завжди за весь час)</span>
+            </label>
             <p className="text-xs text-[color:var(--muted-text)]">
               Звіт зберігається на цьому Mac і нікуди не надсилається. Імена учасників замінено на «Учасник 1, 2…», назви пристроїв приховано. Звук,
               тексти стенограм і документів, назви нарад та ім'я користувача Mac не додаються ніколи.

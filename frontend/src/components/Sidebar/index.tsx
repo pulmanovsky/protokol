@@ -31,6 +31,8 @@ import { RecordStatusLine } from '@/components/RecordStatus';
 import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
 import { popupNativeMenu } from '@/lib/nativeMenu';
+import { FlagIcon } from '@/components/capsule/parts';
+import { openFeedback } from '@/lib/feedback';
 
 interface SidebarItem {
   id: string;
@@ -638,9 +640,24 @@ const Sidebar: React.FC = () => {
       {/* Clean strip for the overlaid traffic lights; nothing else may sit here */}
       <div className="titlebar h-[44px] flex-shrink-0 flex items-center justify-end px-2" data-tauri-drag-region>
         {!isCollapsed && (
-          <button type="button" onClick={toggleCollapse} className="no-drag icon-btn-sm" aria-label="Згорнути бічну панель">
-            <PanelLeft className="w-4 h-4" />
-          </button>
+          <>
+            {/* «Повідомити про проблему» from any screen: the moment is marked in the journal and the report form opens */}
+            <button
+              type="button"
+              onClick={() => {
+                void invoke('api_journal_mark', { note: null, source: 'window' }).catch(() => {});
+                openFeedback('problem');
+              }}
+              className="no-drag icon-btn-sm"
+              aria-label="Повідомити про проблему"
+              title="Повідомити про проблему (⇧⌘P лише позначає момент)"
+            >
+              <FlagIcon />
+            </button>
+            <button type="button" onClick={toggleCollapse} className="no-drag icon-btn-sm" aria-label="Згорнути бічну панель">
+              <PanelLeft className="w-4 h-4" />
+            </button>
+          </>
         )}
       </div>
 

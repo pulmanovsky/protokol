@@ -8,11 +8,13 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export type FeedbackKind = 'problem' | 'idea';
+/** What opens the dialog: a problem, a suggestion, or the report about the app with no problem in mind */
+export type FeedbackOpen = FeedbackKind | 'report';
 
 export const FEEDBACK_EVENT = 'protokol:feedback';
 export const FEEDBACK_REPO = 'https://github.com/pulmanovsky/protokol';
 
-export function openFeedback(kind: FeedbackKind = 'problem') {
+export function openFeedback(kind: FeedbackOpen = 'problem') {
   window.dispatchEvent(new CustomEvent(FEEDBACK_EVENT, { detail: kind }));
 }
 

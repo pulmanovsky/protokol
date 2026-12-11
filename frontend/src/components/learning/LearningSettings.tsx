@@ -8,6 +8,7 @@ import { SettingsBlock, SettingsGroup, SettingsLinkRow, SettingsRow } from '@/co
 import { confirmNative } from '@/lib/confirm';
 import { plural } from '@/lib/plural';
 import { toast } from '@/lib/notice';
+import { openFeedback } from '@/lib/feedback';
 import {
   MIN_HOURS,
   MODE_LABEL,
@@ -307,6 +308,11 @@ export function LearningSettings() {
         label="Якість розпізнавання"
         sub="Скільки слів доводиться виправляти від наради до наради"
         onClick={() => router.push('/settings?section=memory&view=quality')}
+      />
+      <SettingsLinkRow
+        label="Звіт про роботу програми…"
+        sub="Один файл про все: навчання, якість, наради, версії, збої. Нічого не надсилається само"
+        onClick={() => openFeedback('report')}
       />
     </SettingsGroup>
   );

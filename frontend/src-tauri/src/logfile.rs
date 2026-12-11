@@ -3,8 +3,10 @@
 //! - Terminal: every line from info up, as before.
 //! - Files: `~/Library/Logs/<the running app's identifier>/protokol-<day>.log`
 //!   (`ua.protokol.app`; a test build its own), one per day
-//!   (UTC, as the times in the lines), kept [`KEEP_DAYS`] days and 50 MB in
-//!   all. After 20 MB a day's file takes only warnings and errors.
+//!   (UTC, as the times in the lines). Today and yesterday stay as text;
+//!   older days are compressed (`.log.gz`, about a tenth of the size) and
+//!   kept for good, until all of them pass [`ARCHIVE_LIMIT`]: then the
+//!   oldest go. After 20 MB a day's file takes only warnings and errors.
 //! - Lines that could hold what was said in a meeting (recognised text from
 //!   the speech modules) go to the terminal only. Meeting titles, recording
 //!   folders, notification texts and the Mac's user name are taken out of the
@@ -41,12 +43,18 @@ use serde::{Deserialize, Serialize};
 /// The commit the app is built from (build.rs): builds of one version told apart
 pub const BUILD: &str = env!("PROTOKOL_COMMIT");
 
-/// Days of journal files kept, and how far back a problem report looks
-pub const KEEP_DAYS: i64 = 7;
+/// Days of journal files kept (in practice: until [`ARCHIVE_LIMIT`])
+pub const KEEP_DAYS: i64 = 3650;
+/// How far back a report looks unless the whole journal is asked for
+pub const REPORT_DAYS: i64 = 30;
+/// Days kept as plain text (today and yesterday); older ones are compressed
+const RAW_DAYS: i64 = 2;
+/// All the day files together, compressed ones included
+pub const ARCHIVE_LIMIT: u64 = 300 * 1024 * 1024;
+/// Marks kept, at most
+const MARKS_KEEP: usize = 5000;
 /// After this a day's file takes warnings and errors only
 const DAY_LIMIT: u64 = 20 * 1024 * 1024;
-/// All the day files together
-const TOTAL_LIMIT: u64 = 50 * 1024 * 1024;
 /// One recording's journal
 const MEETING_LIMIT: u64 = 5 * 1024 * 1024;
 /// Lines kept in memory for the black box
@@ -90,6 +98,8 @@ static SCRUB: once_cell::sync::Lazy<Vec<(regex::Regex, &'static str)>> = once_ce
         // «Meeting: Some("…")», «meeting_name: Some("…")», «meeting=Some("…")»
         (r#"(?i)(meeting(?:_name)?(?::\s*|\s*=\s*)Some\(")[^"]*"#, "${1}…"),
         (r"(?i)(notification: )[^\n]*", "${1}…"),
+        // An imported file's record title (older versions wrote it)
+        (r"(?i)(import for ')[^'\n]*", "${1}…"),
         (r"«[^»\n]*»", "«…»"),
         // A web address keeps only its site: a calendar's secret iCal link
         // carries the owner's address and key in its path
@@ -99,6 +109,32 @@ static SCRUB: once_cell::sync::Lazy<Vec<(regex::Regex, &'static str)>> = once_ce
     .filter_map(|(re, to)| regex::Regex::new(re).ok().map(|re| (re, to)))
     .collect()
 });
+
+/// A sound or video file in a path: its name is often the meeting's name
+/// («…/Downloads/Нарада 10.12.m4a»), so only the app's own names stay
+static MEDIA: once_cell::sync::Lazy<Option<regex::Regex>> = once_cell::sync::Lazy::new(|| {
+    regex::Regex::new(r#"(?i)/([^/\n"']+)\.(m4a|mp4|m4v|mov|wav|mp3|flac|ogg|opus|aac|mkv|webm|wma|aiff?|caf|amr|3gp)\b"#).ok()
+});
+
+/// «audio», «system», «audio_chunk_003», «slot-2»: names the app gives its own files
+fn own_file_name(name: &str) -> bool {
+    static OWN: once_cell::sync::Lazy<Option<regex::Regex>> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r"^(?:(?:audio|system|mic|microphone|recording|mixed|joined|chunk|probe|slot|stream|protokol)(?:[-_][A-Za-z0-9]+)*|[0-9]+|…)$").ok()
+    });
+    OWN.as_ref().map_or(false, |re| re.is_match(name))
+}
+
+fn hide_media_names(line: &str) -> String {
+    let Some(re) = MEDIA.as_ref() else { return line.to_string() };
+    re.replace_all(line, |c: &regex::Captures| {
+        if own_file_name(&c[1]) {
+            c[0].to_string()
+        } else {
+            format!("/….{}", &c[2])
+        }
+    })
+    .into_owned()
+}
 
 /// The recordings folder chosen in Settings, when it is not the usual one:
 /// the folder inside it is named after the meeting as well
@@ -206,16 +242,20 @@ fn hide_devices(line: &str) -> Option<String> {
 /// «for meeting: …» keeps a meeting id («meeting-…») and hides a title.
 pub(crate) fn scrub(line: &str) -> String {
     static FOR_MEETING: once_cell::sync::Lazy<Option<regex::Regex>> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?i)(for meeting: )([^,\n]*)").ok());
-    const MARKS: &[&str] = &["/Users/", "Movies/Protokol", "eeting", "otification", "«", "http"];
+    const MARKS: &[&str] = &["/Users/", "Movies/Protokol", "eeting", "otification", "«", "http", "mport for '"];
     let devices_hidden = hide_devices(line);
     let line = devices_hidden.as_deref().unwrap_or(line);
     let chosen = lock(&RECORDINGS).as_ref().filter(|(mark, _)| line.contains(mark.as_str())).map(|(_, re)| re.clone());
-    if chosen.is_none() && !MARKS.iter().any(|m| line.contains(m)) {
+    let media = line.contains('/') && MEDIA.as_ref().map_or(false, |re| re.is_match(line));
+    if chosen.is_none() && !media && !MARKS.iter().any(|m| line.contains(m)) {
         return line.to_string();
     }
     let mut s = line.to_string();
     for (re, to) in SCRUB.iter() {
         s = re.replace_all(&s, *to).into_owned();
+    }
+    if media {
+        s = hide_media_names(&s);
     }
     if let Some(re) = chosen {
         s = re.replace_all(&s, "${1}…").into_owned();
@@ -247,9 +287,14 @@ fn day_name(date: &str) -> String {
     format!("protokol-{date}.log")
 }
 
-/// «2026-11-21» from «protokol-2026-11-21.log»
+fn packed_name(date: &str) -> String {
+    format!("protokol-{date}.log.gz")
+}
+
+/// «2026-11-21» from «protokol-2026-11-21.log» or «protokol-2026-11-21.log.gz»
 fn day_of(name: &str) -> Option<&str> {
-    let d = name.strip_prefix("protokol-")?.strip_suffix(".log")?;
+    let rest = name.strip_prefix("protokol-")?;
+    let d = rest.strip_suffix(".log").or_else(|| rest.strip_suffix(".log.gz"))?;
     (d.len() == 10 && d.as_bytes()[4] == b'-' && d.as_bytes()[7] == b'-').then_some(d)
 }
 
@@ -283,7 +328,8 @@ pub fn recent_files(days: i64) -> Vec<PathBuf> {
     for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         if let Some(d) = day_of(&name) {
-            if d >= since.as_str() {
+            let packed_twin = name.ends_with(".gz") && dir.join(day_name(d)).exists();
+            if d >= since.as_str() && !packed_twin {
                 days_found.push((d.to_string(), e.path()));
             }
         } else if LEGACY_FILES.contains(&name.as_str()) {
@@ -297,6 +343,29 @@ pub fn recent_files(days: i64) -> Vec<PathBuf> {
     // protokol.1.log is older than protokol.log
     legacy.sort_by(|a, b| b.cmp(a));
     legacy.into_iter().chain(days_found.into_iter().map(|(_, p)| p)).collect()
+}
+
+/// A day file compressed (gzip); the size written
+fn pack(src: &Path, dst: &Path) -> std::io::Result<u64> {
+    let tmp = dst.with_extension("gz.tmp");
+    {
+        let mut input = File::open(src)?;
+        let mut enc = flate2::write::GzEncoder::new(File::create(&tmp)?, flate2::Compression::default());
+        std::io::copy(&mut input, &mut enc)?;
+        enc.finish()?.sync_all()?;
+    }
+    fs::rename(&tmp, dst)?;
+    Ok(fs::metadata(dst).map(|m| m.len()).unwrap_or(0))
+}
+
+/// A day file to read, compressed or not
+pub fn open_day_file(path: &Path) -> std::io::Result<Box<dyn std::io::Read>> {
+    let f = File::open(path)?;
+    if path.extension().is_some_and(|e| e == "gz") {
+        Ok(Box::new(flate2::read::GzDecoder::new(f)))
+    } else {
+        Ok(Box::new(f))
+    }
 }
 
 // ===== The same line again and again =====
@@ -465,15 +534,26 @@ impl State {
         self.prune();
     }
 
-    /// Old days and the files of 0.4.3 and earlier go after KEEP_DAYS
+    /// Days before yesterday compressed; the oldest go past ARCHIVE_LIMIT;
+    /// the files of 0.4.3 and earlier after 7 days
     fn prune(&mut self) {
         let Some(dir) = self.dir.clone() else { return };
-        let mut files = vec![];
-        let limit = std::time::SystemTime::now() - Duration::from_secs(KEEP_DAYS as u64 * 24 * 3600);
+        let raw_since = chrono::NaiveDate::parse_from_str(&self.date, "%Y-%m-%d")
+            .map(|d| (d - chrono::Duration::days(RAW_DAYS - 1)).format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
+        let mut sizes: std::collections::BTreeMap<String, u64> = Default::default();
+        let limit = std::time::SystemTime::now() - Duration::from_secs(7 * 24 * 3600);
         for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if let Some(d) = day_of(&name) {
-                files.push((d.to_string(), e.metadata().map(|m| m.len()).unwrap_or(0)));
+                let mut size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                if !name.ends_with(".gz") && d < raw_since.as_str() && d != self.date.as_str() {
+                    if let Ok(packed) = pack(&e.path(), &dir.join(packed_name(d))) {
+                        let _ = fs::remove_file(e.path());
+                        size = packed;
+                    }
+                }
+                *sizes.entry(d.to_string()).or_insert(0) += size;
             } else if LEGACY_FILES.contains(&name.as_str()) {
                 let old = e.metadata().and_then(|m| m.modified()).map(|m| m < limit).unwrap_or(false);
                 if old {
@@ -481,8 +561,10 @@ impl State {
                 }
             }
         }
-        for date in to_delete(&files, &self.date, KEEP_DAYS, TOTAL_LIMIT) {
+        let files: Vec<(String, u64)> = sizes.into_iter().collect();
+        for date in to_delete(&files, &self.date, KEEP_DAYS, ARCHIVE_LIMIT) {
             let _ = fs::remove_file(dir.join(day_name(&date)));
+            let _ = fs::remove_file(dir.join(packed_name(&date)));
         }
         prune_marks(&dir);
     }
@@ -602,6 +684,10 @@ impl Log for Logger {
         }
         let stamp = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
         let line = format!("[{stamp} {:<5} {}] {}\n", record.level(), record.target(), record.args());
+        if record.level() <= Level::Info {
+            let message = line.split_once("] ").map(|(_, m)| m).unwrap_or("");
+            crate::chronicle::note(record.level(), record.target(), message);
+        }
         if record.level() <= Level::Info {
             let _ = std::io::stderr().write_all(line.as_bytes());
         }
@@ -745,11 +831,10 @@ fn read_marks(dir: &Path) -> Vec<Mark> {
 
 fn prune_marks(dir: &Path) {
     let all = read_marks(dir);
-    let since = stamp_of(chrono::Utc::now() - chrono::Duration::days(KEEP_DAYS));
-    let kept: Vec<&Mark> = all.iter().filter(|m| m.t >= since).collect();
-    if kept.len() == all.len() {
+    if all.len() <= MARKS_KEEP {
         return;
     }
+    let kept: Vec<&Mark> = all.iter().skip(all.len() - MARKS_KEEP).collect();
     let text: String = kept.iter().filter_map(|m| serde_json::to_string(m).ok()).map(|l| l + "\n").collect();
     let _ = fs::write(dir.join(MARKS_FILE), text);
 }
@@ -841,7 +926,9 @@ pub fn init() {
         }
         let _ = fs::remove_file(&panicked);
         let _ = fs::write(&running, chrono::Utc::now().to_rfc3339());
+        crate::chronicle::open(dir);
     }
+    crate::chronicle::start_clock();
     {
         let mut st = lock(&STATE);
         st.dir = dir;
@@ -861,6 +948,7 @@ pub fn init() {
 /// The app closes normally (not a crash next time)
 pub fn clean_exit() {
     log::info!("EXIT");
+    crate::chronicle::save();
     if let Some(dir) = log_dir() {
         let _ = fs::remove_file(dir.join(RUNNING_FILE));
         let _ = fs::remove_file(dir.join(PANICKED_FILE));
@@ -871,6 +959,7 @@ pub fn clean_exit() {
 /// is kept open and empty), older ones, marks and the black box gone. The
 /// recordings' own journals are deleted by the caller.
 pub fn clear() {
+    crate::chronicle::clear();
     let mut st = lock(&STATE);
     st.black_box.clear();
     let Some(dir) = st.dir.clone() else { return };
@@ -944,6 +1033,24 @@ mod tests {
         assert_eq!(scrub("Speakers recognised: 7 voice(s), 25 piece(s), 118.1s"), "Speakers recognised: 7 voice(s), 25 piece(s), 118.1s");
         assert_eq!(scrub("api_get_summary called for meeting: meeting-92df, x"), "api_get_summary called for meeting: meeting-92df, x");
         assert_eq!(scrub("Не вдалося відкрити папку у Finder"), "Не вдалося відкрити папку у Finder");
+    }
+
+    #[test]
+    fn imported_file_names_stay_out_of_the_file() {
+        use super::scrub;
+        // Lines older versions wrote on import: the file's name and the record's title
+        assert_eq!(
+            scrub("[t INFO  app_lib::audio::import] Starting import for 'Планування 10.12' from /Users/olena/Downloads/Планування 10.12.m4a with language Some(\"uk\")"),
+            "[t INFO  app_lib::audio::import] Starting import for '…' from ~/Downloads/….m4a with language Some(\"uk\")"
+        );
+        assert_eq!(scrub("User selected: /Volumes/Флешка/Звіт відділу (2).MP3"), "User selected: /Volumes/Флешка/….MP3");
+        assert_eq!(scrub("Decoding audio file: /private/tmp/x/Зустріч з клієнтом.wav"), "Decoding audio file: /private/tmp/x/….wav");
+        // The app's own files keep their names
+        assert_eq!(scrub("Decoding audio file: /Users/olena/Movies/Protokol/Планування (14)/system.m4a"), "Decoding audio file: ~/Movies/Protokol/…/system.m4a");
+        assert_eq!(scrub("merging /tmp/protokol-x/audio_chunk_003.mp4 and slot-2.pcm"), "merging /tmp/protokol-x/audio_chunk_003.mp4 and slot-2.pcm");
+        assert_eq!(scrub("Using FFmpeg at: \"/opt/homebrew/bin/ffmpeg\""), "Using FFmpeg at: \"/opt/homebrew/bin/ffmpeg\"");
+        // A line without a path is left as it is
+        assert_eq!(scrub("Unsupported format: .ogg"), "Unsupported format: .ogg");
     }
 
     #[test]
@@ -1035,6 +1142,29 @@ mod tests {
         assert_eq!(day_of("protokol-2026-11-21.log"), Some("2026-11-21"));
         assert_eq!(day_of("protokol.log"), None);
         assert_eq!(day_of("protokol-x.log"), None);
+        assert_eq!(day_of("protokol-2026-11-21.log.gz"), Some("2026-11-21"));
+    }
+
+    #[test]
+    fn old_days_are_compressed_and_kept_not_deleted() {
+        let dir = std::env::temp_dir().join(format!("protokol-pack-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let line = "[2026-10-01T08:00:00Z INFO  app_lib::x] REC-START mic\n".repeat(2000);
+        for d in ["2026-10-01", "2026-12-10", "2026-12-11"] {
+            fs::write(dir.join(day_name(d)), &line).unwrap();
+        }
+        let mut st = State { dir: Some(dir.clone()), date: "2026-12-11".into(), ..Default::default() };
+        st.prune();
+        // Today and yesterday stay as text; the old day is packed, not gone
+        assert!(dir.join(day_name("2026-12-11")).exists() && dir.join(day_name("2026-12-10")).exists());
+        assert!(!dir.join(day_name("2026-10-01")).exists());
+        let packed = dir.join(packed_name("2026-10-01"));
+        assert!(fs::metadata(&packed).unwrap().len() * 10 < line.len() as u64);
+        let mut back = String::new();
+        std::io::Read::read_to_string(&mut open_day_file(&packed).unwrap(), &mut back).unwrap();
+        assert_eq!(back, line);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

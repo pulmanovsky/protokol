@@ -6,8 +6,9 @@ import { getVersion } from '@tauri-apps/api/app';
 import { AlertTriangle } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/lib/notice';
-import { FEEDBACK_EVENT, FEEDBACK_REPO, FeedbackKind, readModels } from '@/lib/feedback';
+import { FEEDBACK_EVENT, FEEDBACK_REPO, FeedbackKind, type FeedbackOpen, readModels } from '@/lib/feedback';
 import { ProblemReport } from '@/components/ProblemReport';
+import { sendUsageNow, windowSnapshot } from '@/lib/usage';
 
 interface Info {
   macos: string;
@@ -54,6 +55,10 @@ export function FeedbackDialog() {
   const [withMac, setWithMac] = useState(true);
   const [withModels, setWithModels] = useState(true);
   const [preview, setPreview] = useState(false);
+  const [doing, setDoing] = useState('');
+  /** «Звіт про роботу програми»: no problem in mind, the same report */
+  const [general, setGeneral] = useState(false);
+  const [snapshot, setSnapshot] = useState<ReturnType<typeof windowSnapshot> | null>(null);
 
   const setDefaults = (k: FeedbackKind) => {
     // A suggestion rarely needs the Mac's details: off unless ticked
@@ -65,12 +70,18 @@ export function FeedbackDialog() {
 
   useEffect(() => {
     const onOpen = (e: Event) => {
-      const k = ((e as CustomEvent<FeedbackKind>).detail ?? 'problem') as FeedbackKind;
+      // The window as it was before this dialog covered it
+      setSnapshot(windowSnapshot());
+      sendUsageNow();
+      const asked = ((e as CustomEvent<FeedbackOpen>).detail ?? 'problem') as FeedbackOpen;
+      setGeneral(asked === 'report');
+      const k: FeedbackKind = asked === 'report' ? 'problem' : asked;
       setKind(k);
       setView(k === 'problem' ? 'report' : 'github');
       setDefaults(k);
       setWhat('');
       setExpected('');
+      setDoing('');
       setPreview(false);
       setOpen(true);
     };
@@ -154,7 +165,7 @@ export function FeedbackDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-[640px] max-h-[88vh] flex flex-col">
         <div className="flex items-center justify-between gap-3 pr-6">
-          <DialogTitle>{preview ? 'Текст звернення' : kind === 'problem' && view === 'report' ? 'Повідомити про проблему' : copy.title}</DialogTitle>
+          <DialogTitle>{preview ? 'Текст звернення' : kind === 'problem' && view === 'report' ? (general ? 'Звіт про роботу програми' : 'Повідомити про проблему') : copy.title}</DialogTitle>
           {!preview && (
             <div className="step-switch" role="tablist" aria-label="Тип звернення">
               {(['problem', 'idea'] as const).map((k) => (
@@ -184,6 +195,10 @@ export function FeedbackDialog() {
 
         {view === 'report' ? (
           <ProblemReport
+            general={general}
+            snapshot={snapshot}
+            doing={doing}
+            setDoing={setDoing}
             what={what}
             setWhat={setWhat}
             expected={expected}

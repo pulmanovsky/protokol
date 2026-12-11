@@ -2,12 +2,15 @@
 mod ffmpeg;
 #[path = "build/onnxruntime.rs"]
 mod onnxruntime;
+#[path = "build/ui_labels.rs"]
+mod ui_labels;
 
 fn main() {
     // GPU Acceleration Detection and Build Guidance
     detect_and_report_gpu_capabilities();
 
     build_commit();
+    ui_labels::write();
 
     #[cfg(target_os = "macos")]
     {

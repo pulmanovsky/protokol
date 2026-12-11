@@ -116,12 +116,21 @@ pub fn cancel_import() {
     IMPORT_CANCELLED.store(true, Ordering::SeqCst);
 }
 
+/// «m4a»: what the journal says about a chosen file instead of its name
+fn file_kind(path: &Path) -> String {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .filter(|e| e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "?".into())
+}
+
 /// Validate an audio file and return its info using metadata-only approach
 /// Falls back to full decode if metadata is unavailable
 pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
     // Check file exists
     if !path.exists() {
-        return Err(anyhow!("File does not exist: {}", path.display()));
+        return Err(anyhow!("File does not exist"));
     }
 
     // Check extension
@@ -328,12 +337,14 @@ async fn run_import<R: Runtime>(
 
     // Validate source file
     if !source.exists() {
-        return Err(anyhow!("Source file not found: {}", source.display()));
+        return Err(anyhow!("Source file not found"));
     }
 
+    // The file's name and the record's title are often the meeting's name:
+    // the journal gets only the kind of file
     info!(
-        "Starting import for '{}' from {} with language {:?}, model {:?}, provider {:?}",
-        title, source_path, language, model, provider
+        "Starting import of a .{} file with language {:?}, model {:?}, provider {:?}",
+        file_kind(&source), language, model, provider
     );
 
     // Determine which provider to use (default to whisper)
@@ -981,7 +992,7 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
     match file_path {
         Some(path) => {
             let path_str = path.to_string();
-            info!("User selected: {}", path_str);
+            info!("User selected a .{} file", file_kind(Path::new(&path_str)));
 
             match validate_audio_file(Path::new(&path_str)) {
                 Ok(info) => Ok(Some(info)),
@@ -1001,7 +1012,7 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
 /// Validate an audio file from a given path (for drag-drop)
 #[tauri::command]
 pub async fn validate_audio_file_command(path: String) -> Result<AudioFileInfo, String> {
-    info!("Validating audio file: {}", path);
+    info!("Validating a .{} file", file_kind(Path::new(&path)));
     validate_audio_file(Path::new(&path)).map_err(|e| e.to_string())
 }
 

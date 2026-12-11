@@ -45,6 +45,7 @@ export function About({ checkNow = false }: { checkNow?: boolean }) {
                 help="Перед надсиланням показується весь текст звернення. Тексти стенограм, назви записів та імена не додаються."
             >
                 <SettingsLinkRow label="Повідомити про проблему…" onClick={() => openFeedback('problem')} />
+                <SettingsLinkRow label="Звіт про роботу програми…" onClick={() => openFeedback('report')} />
                 <SettingsLinkRow label="Запропонувати покращення…" onClick={() => openFeedback('idea')} />
             </SettingsGroup>
 

@@ -7,12 +7,18 @@
 //! - `опис.txt`: the person's words, when, the marks they made;
 //! - `система.txt`: version, macOS, Mac, memory, free space, models, the
 //!   kinds of the sound devices;
-//! - `журнал/`: the journal of the last 7 days (see `logfile`);
+//! - `зведення.txt`: the main numbers over all time and the last 30 days,
+//!   and what stands out (`work::hints`);
+//! - `робота/`: every meeting since the first one (`work`), every version
+//!   and day (`chronicle`), screens and presses, settings, learning;
+//! - `журнали нарад/`: every recording's own journal;
+//! - `стан-вікна.json`: the window when the problem was marked, no text;
+//! - `журнал/`: the journal of the last 30 days, or all of it (see `logfile`);
 //! - `нарада/` (when a recording is chosen): its own journal, numbers from
 //!   the database, the Meet reports of its time and the Meet frames it used,
 //!   with participant names replaced by «Учасник 1…N» and Meet's captions
 //!   reduced to their times and word counts;
-//! - `падіння/`: macOS's reports of Protokol's crashes of the last 7 days;
+//! - `падіння/`: macOS's reports of Protokol's crashes that macOS still keeps;
 //! - `зміст.txt`: the list of files and what is never in a report.
 //!
 //! Never in a report: sound, transcript, document and caption text, meeting titles,
@@ -35,6 +41,8 @@ use crate::logfile;
 
 const CODE_CHARS: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const STAGING_PREFIX: &str = "protokol-report-";
+/// All the recordings' own journals together, at most (cleaned, before the zip)
+const MEETING_JOURNALS_LIMIT: u64 = 150 * 1024 * 1024;
 /// Meet reports of one recording, at most
 const MEET_LIMIT: u64 = 30 * 1024 * 1024;
 
@@ -161,7 +169,7 @@ impl Collapse {
 /// («2026-11-15»), lines of earlier days stay out; lines of one kind past
 /// [`SAME_PER_MINUTE`] a minute stay out too and are counted at the end.
 fn copy_clean(src: &Path, dst: &Path, home: &str, since: Option<&str>) -> std::io::Result<u64> {
-    let file = fs::File::open(src)?;
+    let file = logfile::open_day_file(src)?;
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -553,6 +561,175 @@ async fn meeting_files<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, dir: &P
     }
 }
 
+/// The first page: the main numbers over all time and the last 30 days
+fn overview(meetings: &[crate::work::Meeting], learning: &str, versions: &str, days: &[crate::chronicle::Day]) -> String {
+    let mut s = format!("Протокол {} (збірка {}), складено {}\n\n", env!("CARGO_PKG_VERSION"), logfile::BUILD, local_now());
+    let all: Vec<&crate::work::Meeting> = meetings.iter().collect();
+    let since = chrono::Utc::now() - chrono::Duration::days(30);
+    let month: Vec<&crate::work::Meeting> = meetings.iter().filter(|m| m.recorded.is_some_and(|t| t >= since)).collect();
+    s.push_str(&crate::work::totals("За весь час", &all));
+    s.push('\n');
+    s.push_str(&crate::work::totals("За останні 30 днів", &month));
+    s.push_str(&format!("\nЧас роботи знайдено з моментів перевірки й правок; паузу понад {} хв вважаємо перервою.\n", crate::work::GAP_MIN));
+    if versions.lines().count() > 1 {
+        s.push_str("\nВерсії (облік ведеться з 0.4.16)\n");
+        for l in versions.lines() {
+            s.push_str(&format!("  {}\n", l.replace(';', " | ")));
+        }
+    }
+    let screens = crate::chronicle::summed(days, |d| &d.screens);
+    if !screens.is_empty() {
+        s.push_str("\nНайдовше відкриті екрани\n");
+        for (k, v) in screens.iter().take(8) {
+            s.push_str(&format!("  {k}: {:.1} год\n", *v as f64 / 3600.0));
+        }
+    }
+    let hints = crate::work::hints(meetings, days);
+    if !hints.is_empty() {
+        s.push_str("\nЩо впадає в око\n");
+        for h in hints {
+            s.push_str(&format!("  • {h}\n"));
+        }
+    }
+    if !learning.is_empty() {
+        s.push_str("\nНавчання і якість\n");
+        for l in learning.lines() {
+            s.push_str(&format!("  {l}\n"));
+        }
+    }
+    s
+}
+
+/// The window's state as the report keeps it: only known keys, labels that
+/// pass [`crate::chronicle::label_ok`], numbers; anything else is dropped
+fn window_state(w: &Value) -> Value {
+    let label = |v: &Value| v.as_str().filter(|s| crate::chronicle::label_ok(s)).map(|s| Value::String(s.to_string()));
+    let labels = |v: &Value| Value::Array(v.as_array().into_iter().flatten().filter_map(label).take(20).collect());
+    let mut out = serde_json::Map::new();
+    for k in ["screen", "tab"] {
+        if let Some(v) = w.get(k).and_then(label) {
+            out.insert(k.into(), v);
+        }
+    }
+    if let Some(d) = w.get("dialogs") {
+        out.insert("dialogs".into(), labels(d));
+    }
+    for k in ["width", "height", "seconds_on_screen"] {
+        if let Some(n) = w.get(k).and_then(|v| v.as_f64()) {
+            out.insert(k.into(), serde_json::json!(n.round()));
+        }
+    }
+    let recent: Vec<Value> = w
+        .get("recent")
+        .and_then(|r| r.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let what = e.get("what").and_then(label)?;
+            let ago = e.get("ago").and_then(|a| a.as_f64()).unwrap_or(0.0).round();
+            Some(serde_json::json!({ "what": what, "seconds_ago": ago }))
+        })
+        .take(30)
+        .collect();
+    out.insert("recent".into(), Value::Array(recent));
+    Value::Object(out)
+}
+
+/// A setting's value as the report keeps it: yes/no, a number, a short code
+/// word («nightly», «large-v3»); any other text only as «задано»
+fn setting_value(v: &Value) -> Option<String> {
+    match v {
+        Value::Bool(b) => Some(if *b { "так" } else { "ні" }.into()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(t) if t.is_empty() => Some("порожньо".into()),
+        Value::String(t) => {
+            let code = t.len() <= 32 && t.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.:-".contains(&b));
+            Some(if code { t.clone() } else { "задано".into() })
+        }
+        Value::Array(a) => Some(format!("{} елемент(и)", a.len())),
+        Value::Null => None,
+        Value::Object(_) => None,
+    }
+}
+
+/// Store files of the app that hold settings (others hold words, names, templates)
+const SETTINGS_FILES: [&str; 3] = ["preferences.json", "recording_preferences.json", "onboarding-status.json"];
+/// Parts of a key that mean the value is data a person typed or the app learned, not a setting
+const DATA_KEYS: [&str; 12] = ["glossary", "dictionary", "word", "name", "speaker", "voice", "correction", "calendar", "template", "phrase", "title", "meeting"];
+
+/// A setting's own name: «nightlyLearning», «word_highlight», never a word of the dictionary
+fn setting_key(k: &str) -> bool {
+    k.len() <= 48 && k.bytes().next().is_some_and(|b| b.is_ascii_lowercase()) && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn data_key(k: &str) -> bool {
+    let k = k.to_ascii_lowercase();
+    DATA_KEYS.iter().any(|d| k.contains(d))
+}
+
+fn settings_lines(prefix: &str, v: &Value, out: &mut String) {
+    if let Some(map) = v.as_object() {
+        for (k, val) in map {
+            if !setting_key(k) {
+                continue;
+            }
+            match val {
+                // A group of settings, one level deep; a map keyed by words, names or ids is data, left out
+                Value::Object(inner) if prefix.is_empty() => {
+                    if !data_key(k) && inner.len() <= 30 && inner.keys().all(|x| setting_key(x)) {
+                        settings_lines(k, val, out)
+                    }
+                }
+                Value::Array(_) | Value::String(_) if data_key(k) => {
+                    if let Some(x) = setting_value(val).map(|x| if x.contains("елемент") { x } else { "задано".into() }) {
+                        out.push_str(&format!("  {}{k}: {x}\n", if prefix.is_empty() { String::new() } else { format!("{prefix}.") }));
+                    }
+                }
+                _ => {
+                    if let Some(x) = setting_value(val) {
+                        out.push_str(&format!("  {}{k}: {x}\n", if prefix.is_empty() { String::new() } else { format!("{prefix}.") }));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// When the app came to this Mac, what is switched on, how much it has learned
+async fn settings_text(app: &AppHandle, pool: &sqlx::SqlitePool, meetings: &[crate::work::Meeting]) -> String {
+    let mut s = String::new();
+    let data = app.path().app_data_dir().ok();
+    let born = data.as_ref().and_then(|d| fs::metadata(d).ok()).and_then(|m| m.created().ok()).map(chrono::DateTime::<chrono::Utc>::from);
+    let first = [born, meetings.first().and_then(|m| m.recorded)].into_iter().flatten().min();
+    s.push_str(&format!(
+        "Перше встановлення (приблизно, за папкою даних і першою нарадою): {}\n",
+        first.map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string()).unwrap_or_else(|| "невідомо".into())
+    ));
+    let count = |sql: &'static str| async move { sqlx::query_scalar::<_, i64>(sql).fetch_one(pool).await.unwrap_or(-1) };
+    s.push_str(&format!("Збережених голосів: {}\n", count("SELECT COUNT(*) FROM voice_profiles").await));
+    s.push_str(&format!("Облікових записів Meet: {}\n", count("SELECT COUNT(*) FROM meet_accounts").await));
+    s.push_str(&format!("Прикладів для навчання слів: {}\n", count("SELECT COUNT(*) FROM learned_examples").await));
+    let rules = crate::ukrainian::corrections::all_corrections();
+    s.push_str(&format!("Правил заміни: {} (з них лише підказки: {})\n", rules.len(), rules.iter().filter(|c| c.hint_only).count()));
+    s.push_str("\nНалаштування програми\n");
+    if let Ok(rows) = sqlx::query_as::<_, (String, String)>("SELECT key, value FROM app_flags ORDER BY key").fetch_all(pool).await {
+        let map: serde_json::Map<String, Value> = rows.into_iter().map(|(k, v)| (k, serde_json::from_str(&v).unwrap_or(Value::String(v)))).collect();
+        settings_lines("", &Value::Object(map), &mut s);
+    }
+    if let Some(d) = data.as_ref() {
+        for p in SETTINGS_FILES.iter().map(|f| d.join(f)).filter(|p| fs::metadata(p).map(|m| m.len() < 256 * 1024).unwrap_or(false)) {
+            if let Some(v) = fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|v| v.is_object()) {
+                let name = p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                if name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)) {
+                    s.push_str(&format!("{name}\n"));
+                    settings_lines("", &v, &mut s);
+                }
+            }
+        }
+    }
+    s
+}
+
 // ===== Commands =====
 
 fn clear_old_staging(keep: Option<&str>) {
@@ -586,7 +763,7 @@ const NEVER: &str = "Ніколи не додається: звук, текст�
 /// Puts the report's files together (without the person's words yet), for
 /// the form to show before anything is saved
 #[tauri::command]
-pub async fn api_report_prepare<R: Runtime>(app: AppHandle<R>, meeting_id: Option<String>, models: Option<String>) -> Result<PreparedReport, String> {
+pub async fn api_report_prepare(app: AppHandle, state: tauri::State<'_, crate::state::AppState>, meeting_id: Option<String>, models: Option<String>, whole_journal: Option<bool>, window: Option<Value>) -> Result<PreparedReport, String> {
     let code = new_code();
     clear_old_staging(None);
     let dir = staging(&code);
@@ -605,12 +782,13 @@ pub async fn api_report_prepare<R: Runtime>(app: AppHandle<R>, meeting_id: Optio
     files.push(ReportFile { name: "система.txt".into(), bytes: sys.len() as u64, about: "Версія, macOS, Mac, пам'ять, вільне місце, моделі, вид пристроїв звуку".into() });
 
     let (dir2, home2) = (dir.clone(), home.clone());
+    let days = if whole_journal.unwrap_or(false) { logfile::KEEP_DAYS } else { logfile::REPORT_DAYS };
     let journal = tokio::task::spawn_blocking(move || {
         let mut out = vec![];
-        let since = (chrono::Utc::now() - chrono::Duration::days(logfile::KEEP_DAYS)).format("%Y-%m-%d").to_string();
-        for src in logfile::recent_files(logfile::KEEP_DAYS) {
-            let name = src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let about = if name.starts_with("protokol-") { "Журнал програми за день" } else { "Журнал попередньої версії програми, останні 7 днів" };
+        let since = (chrono::Utc::now() - chrono::Duration::days(days)).format("%Y-%m-%d").to_string();
+        for src in logfile::recent_files(days) {
+            let name = src.file_name().map(|n| n.to_string_lossy().trim_end_matches(".gz").to_string()).unwrap_or_default();
+            let about = if name.starts_with("protokol-") { "Журнал програми за день" } else { "Журнал попередньої версії програми" };
             if let Ok(bytes) = copy_clean(&src, &dir2.join("журнал").join(&name), &home2, Some(&since)) {
                 out.push(ReportFile { name: format!("журнал/{name}"), bytes, about: about.into() });
             }
@@ -634,6 +812,71 @@ pub async fn api_report_prepare<R: Runtime>(app: AppHandle<R>, meeting_id: Optio
     if let Some(id) = meeting_id.as_deref().filter(|id| !id.is_empty()) {
         meeting_files(&app, id, &dir, &mut files, &home).await;
     }
+
+    // The window as it was when the problem was marked: screen, dialogs, last presses; no text
+    if let Some(w) = window.filter(|w| w.is_object()) {
+        let text = serde_json::to_string_pretty(&window_state(&w)).unwrap_or_default();
+        if fs::write(dir.join("стан-вікна.json"), &text).is_ok() {
+            files.push(ReportFile { name: "стан-вікна.json".into(), bytes: text.len() as u64, about: "Що було у вікні: екран, відкриті вікна, останні натискання; без тексту нарад".into() });
+        }
+    }
+
+    // The work with every meeting since the first one, and how learning goes
+    let meetings = crate::work::meetings(state.db_manager.pool()).await;
+    let table = crate::work::table(&meetings);
+    let _ = fs::create_dir_all(dir.join("робота"));
+    if fs::write(dir.join("робота").join("наради.csv"), &table).is_ok() {
+        files.push(ReportFile { name: "робота/наради.csv".into(), bytes: table.len() as u64, about: "Кожна нарада від першої: тривалість, перевірка, правки, документ; без назв і тексту".into() });
+    }
+    // Every recording's own journal, from the first one (written since 0.4.4)
+    let (journals, home2) = (meetings.iter().filter_map(|m| Some((m.n, PathBuf::from(m.folder.as_ref()?).join(logfile::MEETING_FILE)))).collect::<Vec<_>>(), home.clone());
+    let dir2 = dir.clone();
+    let journal_files = tokio::task::spawn_blocking(move || {
+        let mut out = vec![];
+        let mut total = 0u64;
+        for (n, src) in journals {
+            if !src.is_file() || total > MEETING_JOURNALS_LIMIT {
+                continue;
+            }
+            let name = format!("журнали нарад/Нарада {n}.log");
+            if let Ok(bytes) = copy_clean(&src, &dir2.join(&name), &home2, None) {
+                total += bytes;
+                out.push(ReportFile { name, bytes, about: "Що програма робила з цим записом: запис, розпізнавання, спікери, документ".into() });
+            }
+        }
+        out
+    })
+    .await
+    .unwrap_or_default();
+    files.extend(journal_files);
+
+    let settings = settings_text(&app, state.db_manager.pool(), &meetings).await;
+    if fs::write(dir.join("робота").join("налаштування.txt"), &settings).is_ok() {
+        files.push(ReportFile { name: "робота/налаштування.txt".into(), bytes: settings.len() as u64, about: "Перше встановлення, увімкнені налаштування, кількість слів словника і збережених голосів; без значень-текстів".into() });
+    }
+
+    let learning = crate::learning::commands::api_learning_report(app.clone(), state.clone()).await.unwrap_or_default();
+    let learning_text: String = learning.iter().map(|l| format!("{}: {}\n", l.label, l.value)).collect();
+    if !learning_text.is_empty() && fs::write(dir.join("робота").join("навчання.txt"), &learning_text).is_ok() {
+        files.push(ReportFile { name: "робота/навчання.txt".into(), bytes: learning_text.len() as u64, about: "Якість розпізнавання, правки за видами, історія навчання".into() });
+    }
+    let days = crate::chronicle::days();
+    let versions = crate::chronicle::versions_text(&days);
+    if fs::write(dir.join("робота").join("версії.csv"), &versions).is_ok() {
+        files.push(ReportFile { name: "робота/версії.csv".into(), bytes: versions.len() as u64, about: "Кожна версія: дні роботи, години, запуски, падіння, записи, помилки".into() });
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&days) {
+        if fs::write(dir.join("робота").join("літопис.json"), &text).is_ok() {
+            files.push(ReportFile { name: "робота/літопис.json".into(), bytes: text.len() as u64, about: "По днях: скільки програма була відкрита, події й помилки за видами (лише числа)".into() });
+        }
+    }
+    let usage = crate::chronicle::usage_text(&days);
+    if fs::write(dir.join("робота").join("екрани.csv"), &usage).is_ok() {
+        files.push(ReportFile { name: "робота/екрани.csv".into(), bytes: usage.len() as u64, about: "Скільки часу на кожному екрані, які кнопки натискали, що закривали одразу".into() });
+    }
+    let summary = overview(&meetings, &learning_text, &versions, &days);
+    let _ = fs::write(dir.join("зведення.txt"), &summary);
+    files.insert(0, ReportFile { name: "зведення.txt".into(), bytes: summary.len() as u64, about: "Головні числа за весь час і за 30 днів".into() });
 
     files.insert(0, ReportFile { name: "опис.txt".into(), bytes: 0, about: "Ваш опис, час звіту і позначки".into() });
     files.push(ReportFile { name: "зміст.txt".into(), bytes: 0, about: "Перелік файлів звіту".into() });
@@ -677,8 +920,18 @@ pub async fn api_report_discard(code: String) {
     }
 }
 
-fn description(code: &str, what: &str, expected: &str, meeting: Option<&str>, marks: &[logfile::Mark]) -> String {
-    let mut s = format!("{}\nСкладено: {}\nПротокол {} (збірка {})\n\nЩо сталося:\n{}\n\nЩо мало статися:\n{}\n", report_name(code), local_now(), env!("CARGO_PKG_VERSION"), logfile::BUILD, what.trim(), if expected.trim().is_empty() { "—" } else { expected.trim() });
+fn description(code: &str, doing: &str, what: &str, expected: &str, meeting: Option<&str>, marks: &[logfile::Mark]) -> String {
+    let or_dash = |t: &str| if t.trim().is_empty() { "—".to_string() } else { t.trim().to_string() };
+    let mut s = format!(
+        "{}\nСкладено: {}\nПротокол {} (збірка {})\n\nЩо робили:\n{}\n\nЩо мало статися:\n{}\n\nЩо сталося натомість:\n{}\n",
+        report_name(code),
+        local_now(),
+        env!("CARGO_PKG_VERSION"),
+        logfile::BUILD,
+        or_dash(doing),
+        or_dash(expected),
+        or_dash(what)
+    );
     if let Some(m) = meeting {
         s.push_str(&format!("\nНарада: {m}\n"));
     }
@@ -714,7 +967,7 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
 
 /// «Зберегти звіт»: the person's words go in, the zip goes to the Desktop
 #[tauri::command]
-pub async fn api_report_save(code: String, what: String, expected: String, meeting_id: Option<String>) -> Result<SavedReport, String> {
+pub async fn api_report_save(code: String, doing: Option<String>, what: String, expected: String, meeting_id: Option<String>) -> Result<SavedReport, String> {
     if !valid_code(&code) {
         return Err("Звіт уже закрито. Почніть знову".into());
     }
@@ -723,7 +976,7 @@ pub async fn api_report_save(code: String, what: String, expected: String, meeti
         return Err("Звіт уже закрито. Почніть знову".into());
     }
     let marks = logfile::marks_since(logfile::KEEP_DAYS);
-    let text = description(&code, &what, &expected, meeting_id.as_deref(), &marks);
+    let text = description(&code, doing.as_deref().unwrap_or(""), &what, &expected, meeting_id.as_deref(), &marks);
     fs::write(dir.join("опис.txt"), &text).map_err(|e| e.to_string())?;
     let mut list = format!("{}\n\n", report_name(&code));
     for (rel, bytes) in file_list(&dir) {
@@ -856,7 +1109,7 @@ pub fn mark_now<R: Runtime>(app: &AppHandle<R>, note: Option<&str>, source: &str
     mark
 }
 
-/// The marks of the last 7 days
+/// The marks kept
 #[tauri::command]
 pub async fn api_journal_marks() -> Vec<logfile::Mark> {
     logfile::marks_since(logfile::KEEP_DAYS)
@@ -903,6 +1156,40 @@ pub async fn api_journal_last_crash() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn settings_keep_switches_and_code_words_only() {
+        let v = serde_json::json!({
+            "nightly": true, "mode": "manual", "model": "large-v3", "threshold": 0.5,
+            "folder": "/Users/olena/Movies/Протокол", "mic": "MacBook Pro Microphone", "apiKey": "sk-abc123XYZ",
+            "nested": { "on": false, "title": "Ранкова нарада" }, "Ім'я": "x",
+            "glossary_meta": { "kubernetes": { "n": 3 }, "квітка": { "n": 1 } },
+            "groups": { "Kubernetes": true }, "hidden": { "ok": true }
+        });
+        let mut out = String::new();
+        settings_lines("", &v, &mut out);
+        assert!(out.contains("nightly: так") && out.contains("mode: manual") && out.contains("model: large-v3") && out.contains("threshold: 0.5"), "{out}");
+        assert!(out.contains("nested.on: ні") && out.contains("folder: задано") && out.contains("apiKey: задано") && out.contains("hidden.ok: так"), "{out}");
+        for no in ["olena", "MacBook", "sk-abc", "Ранкова", "Ім'я", "kubernetes", "Kubernetes", "квітка", "glossary"] {
+            assert!(!out.contains(no), "{no} in {out}");
+        }
+    }
+
+    #[test]
+    fn the_window_state_keeps_labels_and_numbers_only() {
+        let w = serde_json::json!({
+            "screen": "Документ · Стенограма", "tab": "Стенограма", "dialogs": ["Спікери", "Нарада 11.12 о 9:00"],
+            "width": 1180.4, "height": 760, "title": "Ранкова нарада",
+            "recent": [{"what": "Почати перевірку", "ago": 3.2}, {"what": "Іван Петренко 5", "ago": 1}]
+        });
+        let out = window_state(&w);
+        let text = out.to_string();
+        assert!(!text.contains("Ранкова") && !text.contains("9:00") && !text.contains("Петренко"), "{text}");
+        assert_eq!(out["dialogs"], serde_json::json!(["Спікери"]));
+        assert_eq!(out["width"], serde_json::json!(1180.0));
+        assert_eq!(out["recent"][0]["what"], "Почати перевірку");
+    }
+
     use super::*;
 
     #[test]
@@ -965,8 +1252,9 @@ mod tests {
         assert!(!valid_code("0OI1"));
         assert!(!valid_code("../x"));
         assert_eq!(report_name("7K3F"), "Звіт Протоколу ЗВ-7K3F");
-        let d = description("7K3F", "Не з'явились спікери", "", Some("meeting-1"), &[logfile::Mark { n: 2, t: "2026-11-21T10:42:00Z".into(), note: None, source: "menu".into() }]);
+        let d = description("7K3F", "Відкрили «Спікери»", "Не з'явились спікери", "", Some("meeting-1"), &[logfile::Mark { n: 2, t: "2026-11-21T10:42:00Z".into(), note: None, source: "menu".into() }]);
         assert!(d.contains("Що мало статися:\n—"), "{d}");
+        assert!(d.contains("Що робили:\nВідкрили «Спікери»") && d.contains("Що сталося натомість:\nНе з'явились"), "{d}");
         assert!(d.contains("#2 2026-11-21T10:42:00Z (menu)"), "{d}");
     }
 

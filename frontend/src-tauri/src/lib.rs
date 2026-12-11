@@ -52,6 +52,8 @@ pub mod updates;
 pub mod logfile;
 pub mod feedback;
 pub mod report;
+pub mod work;
+pub mod chronicle;
 pub mod identity;
 pub mod learned_events;
 pub mod waveform;
@@ -903,6 +905,7 @@ pub fn run() {
             report::api_journal_ui,
             report::api_journal_page,
             report::api_journal_last_crash,
+            chronicle::api_usage,
             // Summary commands
             summary::commands::api_process_transcript,
             summary::commands::api_get_summary,

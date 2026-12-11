@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { toast } from '@/lib/notice';
 import { openFeedback } from '@/lib/feedback';
 import { watchWindowErrors, type JournalMark } from '@/lib/journal';
+import { startUsage } from '@/lib/usage';
 
 /**
  * The main window's part of the journal: its errors go in, the page shown is
@@ -17,6 +18,9 @@ export function JournalBridge() {
   const pathname = usePathname();
 
   useEffect(() => watchWindowErrors('main window'), []);
+
+  // Screens, presses and quick closes for the report about the app (lib/usage.ts)
+  useEffect(() => startUsage(), []);
 
   useEffect(() => {
     if (pathname) void invoke('api_journal_page', { path: pathname }).catch(() => {});

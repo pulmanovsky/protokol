@@ -86,6 +86,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&item("menu_mark", "Позначити проблему", Some("CmdOrCtrl+Shift+P"))?)
         .item(&item("menu_report", "Повідомити про проблему…", None)?)
+        .item(&item("menu_work_report", "Звіт про роботу програми…", None)?)
         .item(&item("menu_suggest", "Запропонувати покращення…", None)?)
         .separator()
         .item(&item("menu_github", "Сторінка проєкту на GitHub", None)?)
@@ -204,6 +205,7 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "menu_check_updates" => "window.location.assign('/settings?section=about&check=1')",
         "menu_import" => "window.dispatchEvent(new CustomEvent('protokol:menu-import'))",
         "menu_report" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'problem' }))",
+        "menu_work_report" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'report' }))",
         "menu_suggest" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'idea' }))",
         "menu_export" => "window.dispatchEvent(new CustomEvent('protokol:menu', { detail: 'export' }))",
         "menu_find" => "window.dispatchEvent(new CustomEvent('protokol:menu', { detail: 'find' }))",
