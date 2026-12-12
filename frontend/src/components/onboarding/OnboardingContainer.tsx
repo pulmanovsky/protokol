@@ -65,7 +65,7 @@ export function OnboardingContainer({
                     'pointer-events-auto secondary-button ctl-28 ctl-icon flex items-center justify-center transition-all duration-200',
                     canGoPrevious && step !== 1
                       ? 'hover:bg-gray-50 hover:shadow-md hover:scale-110 text-gray-700'
-                      : 'opacity-0 cursor-not-allowed'
+                      : 'opacity-0'
                   )}
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -78,7 +78,7 @@ export function OnboardingContainer({
                     'pointer-events-auto secondary-button ctl-28 ctl-icon flex items-center justify-center transition-all duration-200',
                     canGoNext && step !== totalSteps
                       ? 'hover:bg-gray-50 hover:shadow-md hover:scale-110 text-gray-700'
-                      : 'opacity-0 cursor-not-allowed'
+                      : 'opacity-0'
                   )}
                 >
                   <ChevronRight className="w-4 h-4" />

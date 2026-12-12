@@ -939,6 +939,7 @@ pub fn run() {
             report::api_report_add_image,
             settings_window::open_settings_window,
             settings_window::show_main_window,
+            window_shape::window_shape,
             report::api_report_dropped_image,
             report::api_report_save,
             report::api_report_reveal,

@@ -150,7 +150,7 @@ export function FeedbackDialog() {
   };
 
   const check = (on: boolean, set: (v: boolean) => void, label: string, value: string) => (
-    <label className="flex items-start gap-2.5 px-3 py-2 text-[13px] border-t border-[var(--hairline)] first:border-t-0 cursor-pointer">
+    <label className="flex items-start gap-2.5 px-3 py-2 text-[13px] border-t border-[var(--hairline)] first:border-t-0">
       <input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => set(e.target.checked)} />
       <span className="min-w-0">
         <span className="block">{label}</span>

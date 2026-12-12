@@ -374,7 +374,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
                     type="button"
                     aria-label={`Слухати з ${formatRecordingTime(timestamp)}`}
                     onClick={() => window.dispatchEvent(new CustomEvent(TIME_CLICKED_EVENT, { detail: { seconds: timestamp, id } }))}
-                    className={`time-mark ${compact ? 'text-xs pt-[2px]' : 'text-[13px] pt-[3px]'} flex items-center gap-1 text-left text-[color:var(--muted-text)] tabular-nums cursor-pointer`}
+                    className={`time-mark ${compact ? 'text-xs pt-[2px]' : 'text-[13px] pt-[3px]'} flex items-center gap-1 text-left text-[color:var(--muted-text)] tabular-nums`}
                 >
                     <Play className="time-play h-2.5 w-2.5 flex-none text-[var(--blue)]" fill="currentColor" aria-hidden="true" />
                     <span className="time-text">{formatRecordingTime(timestamp)}</span>

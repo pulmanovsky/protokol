@@ -176,7 +176,7 @@ export function TodayHome() {
     // Narrower than 640 px: the buttons go under the title in one row,
     // «Google Meet» as an icon and the sources button shorter
     <div className="@container flex-1 min-w-0 h-full overflow-y-auto custom-scrollbar">
-      <div className="flex flex-col gap-6 p-6 @[640px]:p-8">
+      <div className="page-pad flex flex-col gap-6">
         <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4">
           <div className="flex flex-none flex-col gap-0.5">
             <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Сьогодні</h1>

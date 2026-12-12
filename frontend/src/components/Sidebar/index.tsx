@@ -22,10 +22,9 @@ import {
 import { VisuallyHidden } from "@/components/ui/visually-hidden"
 
 import { MessageToast } from '../MessageToast';
-import Logo from '../Logo';
 import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents';
 import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type RecordStatus } from '@/lib/recordState';
-import { RecordStatusLine } from '@/components/RecordStatus';
+import { StatusIconOf } from '@/components/RecordStatus';
 import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
 import { popupNativeMenu } from '@/lib/nativeMenu';
@@ -33,6 +32,11 @@ import { openFeedback } from '@/lib/feedback';
 import { openSettings } from '@/lib/settingsWindow';
 import { useRecordingClock } from '@/lib/recordingClock';
 import { plural } from '@/lib/plural';
+import { SidebarResizeHandle } from './ResizeHandle';
+
+// One grid for every row of the open sidebar (globals.css .sidebar-row):
+// icons 18 pt with a 1.5 line, as in Finder and Mail
+const SIDEBAR_STROKE = 1.5;
 
 /** Most meetings «Потребують уваги» lists here; the rest are on «Сьогодні» */
 const WAITING_LIMIT = 5;
@@ -480,7 +484,7 @@ const Sidebar: React.FC = () => {
 
   // The window backdrop leaves a hole of this width for the glass (globals.css .window-backdrop)
   useEffect(() => {
-    document.documentElement.style.setProperty('--sidebar-w', isCollapsed ? '80px' : '212px');
+    document.documentElement.style.setProperty('--sidebar-w', isCollapsed ? 'var(--sidebar-collapsed-w)' : 'var(--sidebar-open-w)');
   }, [isCollapsed]);
 
   // Exactly one item is highlighted, chosen by the current route
@@ -531,12 +535,15 @@ const Sidebar: React.FC = () => {
               { text: 'Видалити…', action: () => askDelete(item.id) },
             ]);
           }}
-          className={`nav-row ${!withActions && statusOf(item.id) ? 'h-11' : 'h-8'} px-2 text-[13px] cursor-pointer`}
+          title={!withActions && statusOf(item.id) ? `${item.title}: ${statusOf(item.id)!.chip}` : undefined}
+          className="nav-row sidebar-row"
         >
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate">{item.title}</span>
-            {!withActions && statusOf(item.id) && <RecordStatusLine status={statusOf(item.id)!} />}
-          </span>
+          {!withActions && (statusOf(item.id) ? (
+            <span className={`rs-line rs-${statusOf(item.id)!.tone} flex`}>
+              <StatusIconOf status={statusOf(item.id)!} className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
+            </span>
+          ) : <span className="sidebar-icon" aria-hidden="true" />)}
+          <span className="sidebar-title min-w-0 flex-1 truncate">{item.title}</span>
           {withActions && (
             <span className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
               <button
@@ -559,7 +566,7 @@ const Sidebar: React.FC = () => {
           )}
         </div>
         {matchingResult && (
-          <p className="mx-2.5 mb-1 text-xs text-gray-500 line-clamp-2">{matchingResult.matchContext}</p>
+          <p className="ml-[34px] mr-2 mb-1 text-xs text-[color:var(--muted-text)] line-clamp-2">{matchingResult.matchContext}</p>
         )}
       </div>
     );
@@ -571,12 +578,12 @@ const Sidebar: React.FC = () => {
       <button
         type="button"
         onClick={() => router.push('/')}
-        className="flex min-w-0 flex-1 items-center gap-2 h-full pl-3 overflow-hidden"
+        className="flex min-w-0 flex-1 items-center gap-3 h-full pl-3 overflow-hidden"
         aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}
         title={isPaused ? 'Запис на паузі' : 'Іде запис'}
       >
         {isPaused
-          ? <Pause className="w-3 h-3 flex-none fill-current" aria-hidden="true" />
+          ? <Pause className="w-2.5 h-2.5 flex-none fill-current" aria-hidden="true" />
           : <span className="sidebar-rec-dot" aria-hidden="true" />}
         <span className={`tabular-nums truncate ${isPaused ? 'text-[color:var(--muted-text)]' : ''}`}>{clockText(recordSeconds)}</span>
       </button>
@@ -595,9 +602,8 @@ const Sidebar: React.FC = () => {
     <TooltipProvider>
       <div className="flex flex-col items-center gap-1 px-3 pb-3 flex-1 min-h-0">
         <button type="button" onClick={toggleCollapse} className="icon-btn" aria-label="Розгорнути бічну панель">
-          <PanelLeft className="w-[18px] h-[18px]" />
+          <PanelLeft className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
         </button>
-        <div className="py-2"><Logo isCollapsed /></div>
         {isRecording && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -623,7 +629,7 @@ const Sidebar: React.FC = () => {
                 className="icon-btn"
                 aria-label={label}
               >
-                <Icon className="w-[18px] h-[18px]" />
+                <Icon className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right"><p>{label}</p></TooltipContent>
@@ -633,7 +639,7 @@ const Sidebar: React.FC = () => {
           <Tooltip>
             <TooltipTrigger asChild>
               <button type="button" onClick={reportProblem} className="icon-btn" aria-label="Надіслати звіт…">
-                <Flag className="w-[17px] h-[17px]" />
+                <Flag className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right"><p>Надіслати звіт…</p></TooltipContent>
@@ -641,7 +647,7 @@ const Sidebar: React.FC = () => {
           <Tooltip>
             <TooltipTrigger asChild>
               <button type="button" onClick={() => openSettings()} className="icon-btn" aria-label="Налаштування">
-                <Settings className="w-[18px] h-[18px]" />
+                <Settings className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right"><p>Налаштування… ⌘,</p></TooltipContent>
@@ -652,15 +658,11 @@ const Sidebar: React.FC = () => {
   );
 
   const renderExpanded = () => (
-    <div className="flex flex-col flex-1 min-h-0 px-3 pb-3">
-      <div className="flex items-center h-8 px-1 mb-3">
-        <Logo isCollapsed={false} />
-      </div>
+    <div className="flex flex-col flex-1 min-h-0 px-3 pb-3 pt-2">
+      {isRecording && <div className="mb-3">{renderNewRecord()}</div>}
 
-      <div className="mb-3">{renderNewRecord()}</div>
-
-      <label className="sidebar-search no-drag flex items-center gap-2 h-7 px-2 mb-3">
-        <SearchIcon className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
+      <label className="sidebar-search no-drag flex items-center mb-3">
+        <SearchIcon className="sidebar-search-icon text-gray-500 flex-shrink-0" strokeWidth={SIDEBAR_STROKE} />
         <input
           type="search"
           value={searchQuery}
@@ -679,8 +681,8 @@ const Sidebar: React.FC = () => {
       {!isSearchActive && (
         <nav aria-label="Навігація" className="flex flex-col gap-0.5">
           {navItems.map(({ id, label, icon: Icon, active, onSelect }) => (
-            <button key={id} type="button" data-active={active} onClick={onSelect} className="nav-row h-8 px-2 gap-2 text-[13px]">
-              <Icon className="w-4 h-4 flex-shrink-0" />
+            <button key={id} type="button" data-active={active} onClick={onSelect} className="nav-row sidebar-row">
+              <Icon className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
               <span className="truncate">{label}</span>
             </button>
           ))}
@@ -693,7 +695,7 @@ const Sidebar: React.FC = () => {
             <span className="sidebar-section">{isSearching ? 'Пошук…' : 'Результати пошуку'}</span>
             <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-0.5">
               {meetingItems.length === 0 && !isSearching && (
-                <p className="px-2.5 py-1 text-[13px] text-gray-500">Нічого не знайдено</p>
+                <p className="pl-[34px] pr-2 py-1 text-[13px] text-[color:var(--muted-text)]">Нічого не знайдено</p>
               )}
               {meetingItems.map(item => renderMeetingRow(item, false))}
             </div>
@@ -705,7 +707,7 @@ const Sidebar: React.FC = () => {
               <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-0.5">
                 {waitingItems.map(item => renderMeetingRow(item, false, true))}
                 {waitingMore > 0 && (
-                  <button type="button" onClick={() => router.push('/')} className="nav-row h-7 px-2 text-[12px] text-[color:var(--muted-text)]">
+                  <button type="button" onClick={() => router.push('/')} className="nav-row sidebar-row sidebar-more">
                     {`Ще ${waitingMore} ${plural(waitingMore, 'запис', 'записи', 'записів')}`}
                   </button>
                 )}
@@ -715,31 +717,34 @@ const Sidebar: React.FC = () => {
         )}
       </div>
 
-      <div className="flex flex-col gap-0.5 pt-3">
-        <button type="button" onClick={reportProblem} className="nav-row sidebar-foot-row">
-          <Flag className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+      <div className="flex flex-col gap-0.5 pt-2">
+        <button type="button" onClick={reportProblem} className="nav-row sidebar-row">
+          <Flag className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} aria-hidden="true" />
           <span className="truncate">Надіслати звіт…</span>
         </button>
-        <button type="button" onClick={() => openSettings()} className="nav-row sidebar-foot-row">
-          <Settings className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+        <button type="button" onClick={() => openSettings()} className="nav-row sidebar-row">
+          <Settings className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} aria-hidden="true" />
           <span className="truncate">Налаштування…</span>
-          <span className="ml-auto pl-2 text-[11px] text-[color:var(--muted-text)]">⌘,</span>
+          <span className="sidebar-key">⌘,</span>
         </button>
       </div>
     </div>
   );
 
   return (
+    <>
     <aside
-      className={`sidebar fixed top-2 left-2 bottom-2 z-40 flex flex-col transition-[width] duration-200 ${isCollapsed ? 'w-[80px]' : 'w-[212px]'}`}
+      className="sidebar fixed z-40 flex flex-col transition-[width] duration-200"
+      style={{ width: isCollapsed ? 'var(--sidebar-collapsed-w)' : 'var(--sidebar-open-w)' }}
     >
       {/* Clean strip for the window buttons; only the panel toggle sits at its right.
           With the unified toolbar (window_shape.rs) macOS puts the buttons'
-          centre 26 pt from the window top: 8 pt inset + 18 = the strip's centre */}
+          centre 26 pt from the window top: 8 pt inset + 18 = the strip's centre
+          (edge to edge on macOS 27 the strip is 52 high, globals.css) */}
       <div className="titlebar h-[36px] flex-shrink-0 flex items-center justify-end px-2" data-tauri-drag-region>
         {!isCollapsed && (
           <button type="button" onClick={toggleCollapse} className="no-drag icon-btn-sm" aria-label="Згорнути бічну панель">
-            <PanelLeft className="w-4 h-4" />
+            <PanelLeft className="w-4 h-4" strokeWidth={SIDEBAR_STROKE} />
           </button>
         )}
       </div>
@@ -797,6 +802,8 @@ const Sidebar: React.FC = () => {
         </DialogContent>
       </Dialog>
     </aside>
+    {!isCollapsed && <SidebarResizeHandle />}
+    </>
   );
 };
 

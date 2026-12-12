@@ -1,6 +1,6 @@
 {
     "name": "protokol",
-    "version": "0.4.20",
+    "version": "0.4.22",
     "private": true,
     "main": "electron/main.js",
     "scripts": {

@@ -576,7 +576,7 @@ export function DownloadProgressStep() {
           <Button
             onClick={handleContinue}
             disabled={!parakeetDownloaded || isCompleting}
-            className="accent-button w-full disabled:opacity-50 disabled:cursor-not-allowed ctl-36"
+            className="accent-button w-full disabled:opacity-50 ctl-36"
           >
             {(isCompleting || !parakeetDownloaded) ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />

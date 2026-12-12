@@ -13,9 +13,9 @@ const ICONS: Record<StatusIcon, typeof Clock> = {
   alert: AlertTriangle,
 };
 
-export function StatusIconOf({ status, className }: { status: RecordStatus; className?: string }) {
+export function StatusIconOf({ status, className, strokeWidth = 2.4 }: { status: RecordStatus; className?: string; strokeWidth?: number }) {
   const Icon = ICONS[status.icon];
-  return <Icon className={className ?? 'w-3 h-3'} strokeWidth={2.4} aria-hidden="true" />;
+  return <Icon className={className ?? 'w-3 h-3'} strokeWidth={strokeWidth} aria-hidden="true" />;
 }
 
 /** The record's state as a chip: «Прочитано 40%», «Затверджено» (short enough for the 212 pt sidebar) */

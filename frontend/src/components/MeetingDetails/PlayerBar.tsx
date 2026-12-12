@@ -72,7 +72,7 @@ export function PlayerBar({ playing, current, duration, rate, speaker, looping, 
           {looping ? ' · повтор увімкнено' : ''}
         </span>
         <div
-          className="relative h-2 cursor-pointer overflow-hidden rounded-full bg-[var(--selected)]"
+          className="relative h-2 overflow-hidden rounded-full bg-[var(--selected)]"
           role="slider"
           aria-label="Місце в записі"
           aria-valuemin={0}

@@ -11,7 +11,7 @@ import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents'
 import { SourcePicker } from '@/components/audio/SourcePicker';
 import { popupNativeMenu } from '@/lib/nativeMenu';
 import { recordStatus, refreshRecordStates, useRecordStates, withApproval } from '@/lib/recordState';
-import { RecordStatusChip, RecordStatusLine } from '@/components/RecordStatus';
+import { RecordStatusChip } from '@/components/RecordStatus';
 
 type Filter = 'all' | 'attention' | 'approved';
 
@@ -117,7 +117,7 @@ export default function ProtocolsPage() {
     // Narrower than 640 px: «Імпортувати аудіо» as an icon and the sources
     // button shorter, so the buttons stay in one row
     <div className="@container h-full overflow-y-auto custom-scrollbar">
-      <div className="flex flex-col gap-6 p-6 @[640px]:p-8">
+      <div className="page-pad flex flex-col gap-6">
         <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4">
           {/* The buttons keep their size; in a narrow window the count line breaks
               after its comma into two whole lines rather than losing a number */}
@@ -165,8 +165,11 @@ export default function ProtocolsPage() {
           </section>
         ) : (
           <>
-            <div className="flex items-center gap-3 flex-wrap">
-              <label className="sidebar-search flex items-center gap-2 h-7 px-2.5 w-full max-w-[360px]">
+            {/* One row at every width: the search field on the left gives way, the
+                filter keeps its size on the right edge, under «Почати запис», and
+                moves with it when the window changes width */}
+            <div className="flex items-center justify-between gap-3">
+              <label className="sidebar-search flex flex-1 min-w-[120px] max-w-[360px] items-center gap-2 h-7 px-2.5">
                 <SearchIcon className="w-3.5 h-3.5 text-[color:var(--muted-text)] flex-shrink-0" />
                 <input
                   type="search"
@@ -182,7 +185,7 @@ export default function ProtocolsPage() {
                   </button>
                 )}
               </label>
-              <div role="radiogroup" aria-label="Фільтр за статусом" className="segmented flex gap-0.5">
+              <div role="radiogroup" aria-label="Фільтр за статусом" className="segmented flex flex-none gap-0.5">
                 {FILTERS.map((f) => (
                   <button
                     key={f.value}
@@ -199,9 +202,11 @@ export default function ProtocolsPage() {
               </div>
             </div>
 
-            {/* The rows fit the list's width: below 760 px the date and length go
-                under the title, below 560 px the status too (as a short line) */}
-            <section aria-label="Список записів" className="card py-2 @container">
+            {/* One row layout at every width, so nothing jumps when the window or
+                the sidebar changes size: the title and, under it, the date and
+                length (and the note of a document being made) take what is left;
+                the status keeps its size on the right */}
+            <section aria-label="Список записів" className="card py-2">
               {grouped.length === 0 && (
                 <p className="px-6 py-6 text-sm text-[color:var(--muted-text)]">
                   {filter === 'attention' && !query.trim() ? 'Записів, що потребують уваги, немає' : 'Нічого не знайдено'}
@@ -229,7 +234,7 @@ export default function ProtocolsPage() {
                               if (!shown) openMenu(m, x, y);
                             });
                           }}
-                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_32px] @[560px]:grid-cols-[minmax(0,1fr)_184px_32px] @[760px]:grid-cols-[minmax(0,1fr)_128px_56px_184px_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
+                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_auto_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
                         >
                           {(() => {
                             const status = statusOf(m);
@@ -240,19 +245,9 @@ export default function ProtocolsPage() {
                               <>
                                 <span className="flex flex-col min-w-0">
                                   <span className="text-[13px] font-semibold text-gray-900 truncate">{m.title}</span>
-                                  {/* Wide: the note of a document being made */}
-                                  {status?.note && <span className="hidden @[760px]:block text-[12px] text-[color:var(--muted-text)] truncate">{status.note}</span>}
-                                  {/* Middle: the note, else the date and length */}
-                                  <span className="hidden @[560px]:block @[760px]:hidden text-[12px] text-[color:var(--muted-text)] truncate">{status?.note ?? whenAndLength}</span>
-                                  {/* Narrow: the status as a short line, then the date */}
-                                  <span className="flex @[560px]:hidden items-center gap-1.5 min-w-0 text-[12px] text-[color:var(--muted-text)]">
-                                    {status && <RecordStatusLine status={status} className="text-[12px]" />}
-                                    <span className="truncate flex-none">{status ? `· ${when}` : whenAndLength}</span>
-                                  </span>
+                                  <span className="text-[12px] text-[color:var(--muted-text)] truncate">{[whenAndLength, status?.note].filter(Boolean).join(' · ')}</span>
                                 </span>
-                                <span className="hidden @[760px]:inline text-[13px] text-[color:var(--muted-text)] whitespace-nowrap truncate">{when}</span>
-                                <span className="hidden @[760px]:inline text-[13px] text-[color:var(--muted-text)] whitespace-nowrap tabular-nums text-right">{length}</span>
-                                <span className="hidden @[560px]:inline-flex justify-self-end">{status ? <RecordStatusChip status={status} /> : null}</span>
+                                <span className="inline-flex justify-self-end">{status ? <RecordStatusChip status={status} /> : null}</span>
                                 <span aria-hidden="true" />
                               </>
                             );

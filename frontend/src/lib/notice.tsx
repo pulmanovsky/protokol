@@ -386,7 +386,7 @@ interface Shown {
   leaving: boolean;
 }
 
-export function NoticeHost({ left = 0 }: { left?: number }) {
+export function NoticeHost({ left = 0 }: { left?: number | string }) {
   const latest = useSyncExternalStore(subscribe, getSnapshot, () => null);
   const [shown, setShown] = useState<Shown[]>([]);
 

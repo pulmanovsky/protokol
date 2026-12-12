@@ -122,7 +122,7 @@ export function CalendarSettings() {
         title="Джерело календаря"
         help={
           <details>
-            <summary className="cursor-pointer">Де взяти посилання</summary>
+            <summary className="">Де взяти посилання</summary>
             <ul className="mt-1.5 list-disc pl-5 space-y-1">
               <li>
                 Google Calendar: calendar.google.com → Налаштування → ваш календар → «Інтеграція календаря» → «Секретна
@@ -167,7 +167,7 @@ export function CalendarSettings() {
             </button>
           )}
           {/* Native file input hidden behind a styled button */}
-          <label className={`settings-button cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+          <label className={`settings-button ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
             Вибрати файл .ics
             <input
               type="file"

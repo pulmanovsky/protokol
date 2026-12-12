@@ -33,7 +33,12 @@ function categorizeError(error: string): string {
     return 'Помилка сервера: завантаження тимчасово недоступне';
   }
 
-  if (lowerError.includes('disk') ||
+  // Access refused is not a full disk: say which one it is
+  if (lowerError.includes('permission denied') || lowerError.includes('os error 13') || lowerError.includes('operation not permitted') || lowerError.includes('os error 1)')) {
+    return 'Помилка запису: немає доступу до папки моделей';
+  }
+
+  if (lowerError.includes('no space') || lowerError.includes('os error 28') || lowerError.includes('disk') ||
     lowerError.includes('write') ||
     lowerError.includes('file')) {
     return 'Помилка запису: перевірте вільне місце на диску';

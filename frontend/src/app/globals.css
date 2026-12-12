@@ -148,7 +148,19 @@
     --window-bg: #ffffff;
     --content-bg: var(--window-bg);
     --side-bg: rgba(235, 236, 240, 0.94);
-    --sidebar-radius: 18px; /* the window's 26 pt corner with a toolbar (window_shape.rs), minus the 8 px inset */
+    /* The window's corner with a toolbar: 26 pt on macOS 26, 16 pt on 27; the
+       app sets it from window_shape.rs at start. The sidebar panel, inset 8 px,
+       keeps its corner concentric with it */
+    --window-radius: 26px;
+    --sidebar-inset: 8px;
+    --sidebar-collapsed-w: 80px;
+    /* The open sidebar's width: the user drags its edge (lib/sidebarWidth.ts
+       sets --sidebar-saved-w). Never narrower than 180 or wider than 320, and
+       never so wide that the content column is narrower than in a 760 pt
+       window with the standard 212 pt sidebar */
+    --sidebar-saved-w: 212px;
+    --sidebar-open-w: max(180px, min(var(--sidebar-saved-w), 320px, calc(100vw - 532px - 2 * var(--sidebar-inset))));
+    --sidebar-radius: max(6px, calc(var(--window-radius) - var(--sidebar-inset)));
     --surface-bg: #f4f4f6;
     --card-bg: #ffffff;
     --card-border: rgba(60, 60, 67, 0.12);
@@ -156,6 +168,7 @@
     --control-fill: rgba(0, 0, 0, 0.06);
     --control-fill-hover: rgba(0, 0, 0, 0.1);
     --hairline: rgba(0, 0, 0, 0.08);
+    --sidebar-divider: rgba(0, 0, 0, 0.08); /* macOS 27 line: 244 / 225 / 254 */
     --muted-text: #5e5e64;
     --selected: rgba(60, 60, 67, 0.1);
     --hover: rgba(60, 60, 67, 0.06);
@@ -244,6 +257,7 @@
     --control-fill: rgba(255, 255, 255, 0.1);
     --control-fill-hover: rgba(255, 255, 255, 0.16);
     --hairline: rgba(255, 255, 255, 0.08);
+    --sidebar-divider: rgba(255, 255, 255, 0.15); /* lighter than both sides, as on macOS 27 */
     --muted-text: #a1a1a8;
     --selected: rgba(235, 235, 245, 0.1);
     --hover: rgba(235, 235, 245, 0.06);
@@ -352,9 +366,9 @@
      sidebar. It used to cover the whole window, which made the glass flat. */
   .window-backdrop {
     position: fixed;
-    top: 8px;
-    left: 8px;
-    bottom: 8px;
+    top: var(--sidebar-inset);
+    left: var(--sidebar-inset);
+    bottom: var(--sidebar-inset);
     width: var(--sidebar-w, 212px);
     border-radius: var(--sidebar-radius);
     z-index: -1;
@@ -364,13 +378,57 @@
   }
 
   /* Sidebar: a glass panel inset 8 px from the window edges, its corners
-     concentric with the window's (window radius = 8 + --sidebar-radius) */
+     concentric with the window's (--sidebar-radius = --window-radius - 8) */
   .sidebar {
+    top: var(--sidebar-inset);
+    left: var(--sidebar-inset);
+    bottom: var(--sidebar-inset);
     background: var(--sidebar-tint);
     border-radius: var(--sidebar-radius);
     box-shadow: inset 0 0 0 0.5px var(--glass-stroke), inset 0 1px 0 var(--glass-highlight);
     color: rgb(var(--gray-900));
     overflow: hidden;
+  }
+
+  /* macOS 27 (window_shape.rs): the sidebar runs edge to edge as in Finder,
+     no corner of its own (the window's corner clips it), a thin line to the
+     content; the strip for the window buttons is the toolbar's 52 pt, so the
+     panel toggle sits level with the buttons' centre 26 pt down */
+  html[data-sidebar="flush"] {
+    --sidebar-inset: 0px;
+    /* the window buttons end 79 pt in: room after the green one */
+    --sidebar-collapsed-w: 92px;
+  }
+  html[data-sidebar="flush"] .window-backdrop {
+    border-radius: 0;
+  }
+  html[data-sidebar="flush"] .sidebar {
+    border-radius: 0;
+    box-shadow: inset -0.5px 0 0 var(--sidebar-divider);
+  }
+  html[data-sidebar="flush"] .sidebar > .titlebar {
+    height: 52px;
+  }
+
+  /* The open sidebar's edge can be dragged (components/Sidebar/ResizeHandle.tsx):
+     8 pt wide, centred on the panel's edge, above the content */
+  .sidebar-resize-handle {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--sidebar-inset) + var(--sidebar-open-w) - 4px);
+    width: 8px;
+    z-index: 45;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  /* While dragging: the edge follows the pointer with no easing, the resize
+     cursor stays wherever the pointer goes, no text gets selected */
+  html.sidebar-resizing,
+  html.sidebar-resizing * {
+    cursor: col-resize !important;
+    user-select: none !important;
+    transition: none !important;
   }
 
   /* «Зменшити прозорість» in macOS: the panel is solid (the system material is too) */
@@ -537,6 +595,68 @@
     padding: 0 6px 0 8px;
     font-size: 13px;
     color: rgb(var(--gray-800));
+  }
+
+  /* The open sidebar's grid, as in Finder and Mail: every row 32
+     high and 2 apart, 12 in from the panel's edges; icons 18 pt with a 1.5
+     line at x 20, text at x 46; the right column (⌘,) ends 8 before the
+     row's edge. The search field is a 28 pt capsule on the same columns: its
+     16 pt glass has the same centre (x 29) as the rows' icons */
+  .sidebar-row {
+    height: 32px;
+    gap: 8px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .sidebar-icon {
+    display: block;
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+  .sidebar-key {
+    margin-left: auto;
+    padding-left: 8px;
+    font-size: 11px;
+    color: var(--muted-text);
+  }
+  .sidebar-more {
+    padding-left: 34px;
+    font-size: 12px;
+    color: var(--muted-text);
+  }
+  .sidebar-search {
+    height: 28px;
+    padding: 0 9px;
+    gap: 9px;
+  }
+  .sidebar-search-icon {
+    width: 16px;
+    height: 16px;
+  }
+  .sidebar-section {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 8px;
+  }
+
+  /* Search fields have their own clear button (the same ✕ everywhere): no
+     second one from WebKit */
+  input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+  }
+
+  /* «Сьогодні» and «Записи»: the page's margin grows smoothly from 24 to 32
+     as its column widens from 560 to 640 (container units of the page's
+     @container), so nothing steps by 8 while the window or the sidebar is
+     dragged */
+  .page-pad {
+    padding: clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px);
+    /* whole points, so text never sits between pixels */
+    padding: round(nearest, clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px), 1px);
   }
 
   /* Collapsed sidebar icons: one size, one radius */
@@ -1288,7 +1408,7 @@ select.popup-28 {
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
 }
 .isl-lost-compact { width: 30px; padding: 0; justify-content: center; }
 .isl-src-off { color: var(--isl-fg2); opacity: 0.7; }
@@ -2178,7 +2298,7 @@ select.popup-28 {
 /* The speaker of a transcript line: click to change it */
 .speaker-name {
   border-radius: 4px;
-  cursor: pointer;
+  cursor: default;
 }
 .speaker-name:hover {
   color: var(--blue);
@@ -2193,7 +2313,7 @@ select.popup-28 {
 }
 .line-word {
   border-radius: 3px;
-  cursor: pointer;
+  cursor: default;
 }
 .line-word:hover {
   background: var(--selected);
@@ -2244,7 +2364,7 @@ select.popup-28 {
   padding-top: 3px;
   font-size: 12px;
   color: var(--muted-text);
-  cursor: pointer;
+  cursor: default;
 }
 .work-time:hover {
   color: var(--blue);
@@ -2722,7 +2842,7 @@ kbd {
   padding: 0;
   border: 0;
   background: none;
-  cursor: pointer;
+  cursor: default;
   text-align: right;
 }
 .tv-note-excluded:hover {
@@ -3204,7 +3324,7 @@ kbd {
   position: relative;
   overflow-x: auto;
   overflow-y: hidden;
-  cursor: pointer;
+  cursor: default;
   touch-action: none;
 }
 .tl-inner {
@@ -3277,7 +3397,7 @@ kbd {
   border-radius: 5px;
   padding: 0 4px;
   margin-right: -4px;
-  cursor: pointer;
+  cursor: default;
 }
 .tv-time:hover {
   color: var(--blue);
@@ -3442,7 +3562,7 @@ kbd {
   height: 28px;
   display: flex;
   align-items: center;
-  cursor: pointer;
+  cursor: default;
   touch-action: none;
   border-radius: 6px;
 }
@@ -4258,7 +4378,7 @@ kbd {
   font-variant-numeric: tabular-nums;
   color: var(--muted-text);
   background: var(--control-fill);
-  cursor: pointer;
+  cursor: default;
 }
 .doc-sheet .doc-time:hover {
   color: var(--blue);
@@ -5129,4 +5249,28 @@ body.settings-window {
   border-radius: 14px;
   font-size: 13px;
   font-weight: 400;
+}
+
+/* A Mac app keeps the arrow over its controls (no hand over buttons, rows or
+   switches, and no «no entry» sign over a disabled one). Text fields keep the
+   text cursor, resize edges their own; only a link to a web page shows the hand. */
+button,
+[role="button"],
+[role="tab"],
+[role="switch"],
+[role="menuitem"],
+[role="option"],
+summary,
+label,
+select,
+a,
+.cursor-pointer,
+.cursor-not-allowed,
+button:disabled,
+[aria-disabled="true"] {
+  cursor: default;
+}
+a.web-link,
+a[target="_blank"] {
+  cursor: pointer;
 }

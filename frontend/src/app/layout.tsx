@@ -38,6 +38,8 @@ import { ThemeProvider, themeBootScript } from '@/contexts/ThemeContext'
 import { reportDrop } from '@/lib/reportImages'
 import { openSettings } from '@/lib/settingsWindow'
 import { SettingsWindowShell } from '@/components/SettingsWindowShell'
+import { applyWindowShape, contentLeft, windowShapeBootScript } from '@/lib/windowShape'
+import { sidebarWidthBootScript } from '@/lib/sidebarWidth'
 
 
 // Module-level component — stable reference across RootLayout re-renders.
@@ -71,7 +73,7 @@ function ConditionalImportDialog({
 /** Notices sit over the content column, so they follow the sidebar width */
 function NoticeLayer({ onboarding }: { onboarding: boolean }) {
   const { isCollapsed } = useSidebar();
-  return <NoticeHost left={onboarding ? 0 : isCollapsed ? 90 : 228} />;
+  return <NoticeHost left={onboarding ? 0 : contentLeft(isCollapsed)} />;
 }
 
 // export { metadata } from './metadata'
@@ -82,6 +84,11 @@ function MainLayout({
   children: React.ReactNode
 }) {
   const [showOnboarding, setShowOnboarding] = useState(false)
+
+  // The window's corner and sidebar follow this macOS version
+  useEffect(() => {
+    void applyWindowShape()
+  }, [])
 
   // The dictionary reads all past meetings once per launch (local, in the background)
   useEffect(() => {
@@ -294,6 +301,8 @@ function MainLayout({
     <html lang="uk" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        <script dangerouslySetInnerHTML={{ __html: windowShapeBootScript }} />
+        <script dangerouslySetInnerHTML={{ __html: sidebarWidthBootScript }} />
       </head>
       <body className="font-sans antialiased">
         <ThemeProvider>

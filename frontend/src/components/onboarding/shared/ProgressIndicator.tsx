@@ -38,7 +38,7 @@ export function ProgressIndicator({ current, total, onStepClick }: ProgressIndic
                     : isActive
                       ? 'w-8 h-8 bg-gray-900 rounded-full'
                       : 'w-6 h-6 bg-gray-300 rounded-full'
-                } ${isClickable ? 'cursor-pointer hover:scale-110 hover:shadow-md' : 'cursor-default'}`}
+                } ${isClickable ? ' hover:scale-110 hover:shadow-md' : 'cursor-default'}`}
               >
                 {isCompleted ? (
                   <Check className="w-4 h-4 text-white" />

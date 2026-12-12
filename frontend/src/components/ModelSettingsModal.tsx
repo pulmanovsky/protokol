@@ -562,10 +562,10 @@ export function ModelSettingsModal({
         {modelConfig.provider === 'ollama' && (
           <div className="settings-block">
             <div
-              className="flex items-center justify-between cursor-pointer py-2"
+              className="flex items-center justify-between py-2"
               onClick={() => setIsEndpointSectionCollapsed(!isEndpointSectionCollapsed)}
             >
-              <Label className="cursor-pointer">Власна адреса (необов’язково)</Label>
+              <Label className="">Власна адреса (необов’язково)</Label>
               {isEndpointSectionCollapsed ? (
                 <ChevronDown className="h-4 w-4 text-muted-foreground" />
               ) : (
@@ -764,7 +764,7 @@ export function ModelSettingsModal({
                             modelConfig.model === model.name
                               ? 'ring-1 ring-blue-500 border-blue-500 background-blue-100'
                               : 'hover:bg-muted/50',
-                            !modelIsDownloading && 'cursor-pointer'
+                            !modelIsDownloading && ''
                           )}
                           onClick={() => {
                             if (!modelIsDownloading) {
