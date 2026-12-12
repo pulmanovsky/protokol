@@ -17,7 +17,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
 import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type NextStep } from '@/lib/recordState';
-import { RecordStatusChip, StatusIconOf } from '@/components/RecordStatus';
+import { RecordStatusLine, StatusIconOf } from '@/components/RecordStatus';
 import { openSettings } from '@/lib/settingsWindow';
 
 interface CalendarStatusLite {
@@ -177,13 +177,15 @@ export function TodayHome() {
     // «Google Meet» as an icon and the sources button shorter
     <div className="@container flex-1 min-w-0 h-full overflow-y-auto custom-scrollbar">
       <div className="flex flex-col gap-6 p-6 @[640px]:p-8">
-        <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex flex-col gap-0.5">
+        <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4">
+          <div className="flex flex-none flex-col gap-0.5">
             <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Сьогодні</h1>
             <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">{today}</span>
           </div>
-          {/* One row beside the title; in a narrow window it wraps and stays on the right */}
-          <div className="ml-auto flex items-center justify-end gap-2 flex-wrap">
+          {/* Always one row beside the title, as a toolbar: where the content is
+              narrower than 760 pt the sources button and «Google Meet» show only
+              their icons; nothing moves to a second line */}
+          <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
             {betaFeatures.importAndRetranscribe && (
               // A round icon (also Файл → Імпортувати аудіо… ⌘O): the row keeps room for «Google Meet»
               <button
@@ -201,13 +203,13 @@ export function TodayHome() {
               onClick={() => joinInApp(null)}
               title="Відкрити Google Meet (⇧⌘G)"
               aria-label="Google Meet"
-              className="secondary-button ctl-36 w-9 px-0 @[640px]:w-auto @[640px]:px-[19px] flex-none"
+              className="secondary-button ctl-36 w-9 px-0 @[760px]:w-auto @[760px]:px-[19px] flex-none"
             >
               <Video className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden @[640px]:inline">Google Meet</span>
+              <span className="hidden @[760px]:inline">Google Meet</span>
             </button>
-            <SourcePicker className="max-w-[170px] @[640px]:max-w-[260px]" />
-            <button type="button" onClick={handleRecordingToggle} className="record-button ctl-36">
+            <SourcePicker className="flex-none px-3 @[760px]:flex-initial @[760px]:px-[19px] min-w-0 max-w-[260px]" labelClassName="hidden @[760px]:block" />
+            <button type="button" onClick={handleRecordingToggle} className="record-button ctl-36 flex-none">
               <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
               Почати запис
             </button>
@@ -352,7 +354,8 @@ export function TodayHome() {
           </section>
         )}
 
-        <div className="grid gap-4 grid-cols-1 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
+        {/* Side by side only where both cards have room (the content's width, not the window's) */}
+        <div className="grid gap-4 grid-cols-1 @[760px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]">
           <section aria-label="З календаря" className="card px-5 py-4 flex flex-col">
             <h2 className="text-[15px] font-bold text-gray-900 mb-2">З календаря</h2>
             {todayEvents.length === 0 ? (
@@ -397,16 +400,16 @@ export function TodayHome() {
                     setCurrentMeeting({ id: meeting.id, title: meeting.title });
                     router.push(`/meeting-details?id=${meeting.id}`);
                   }}
-                  className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 items-center py-2.5 text-left border-b border-[color:var(--hairline)] last:border-b-0 hover:opacity-80"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 items-baseline py-2.5 text-left border-b border-[color:var(--hairline)] last:border-b-0 hover:opacity-80"
                 >
-                  <span className="text-sm font-semibold text-gray-900 truncate">{meeting.title}</span>
-                  <span className="text-[13px] text-[color:var(--muted-text)]">{meetingDate(meeting.createdAt, now)}</span>
-                  <span className="justify-self-end">
-                    {(() => {
-                      const status = statusOf(meeting);
-                      return status ? <RecordStatusChip status={status} /> : null;
-                    })()}
-                  </span>
+                  {/* Title and date on the first line, the state on the second: a row
+                      never runs past the card, whatever the width */}
+                  <span className="text-[13px] font-semibold text-gray-900 truncate">{meeting.title}</span>
+                  <span className="text-[12px] text-[color:var(--muted-text)] whitespace-nowrap">{meetingDate(meeting.createdAt, now)}</span>
+                  {(() => {
+                    const status = statusOf(meeting);
+                    return status ? <RecordStatusLine status={status} className="col-span-2 text-[12px]" /> : null;
+                  })()}
                 </button>
               ))
             )}

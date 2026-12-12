@@ -59,10 +59,13 @@ interface SourcePickerProps {
   /** Locked while a recording is running */
   disabled?: boolean;
   align?: 'start' | 'center' | 'end';
+  /** Classes of the microphone's name: a page hides it when there is no room
+      for the whole name, so the button shows only its icons, never a scrap */
+  labelClassName?: string;
 }
 
 /** Compact sound source picker next to the record button */
-export function SourcePicker({ disabled = false, align = 'end', className = '' }: SourcePickerProps) {
+export function SourcePicker({ disabled = false, align = 'end', className = '', labelClassName = '' }: SourcePickerProps) {
   const { selectedDevices, setSelectedDevices } = useConfig();
   const [sources, setSources] = useAudioSources();
   const [open, setOpen] = useState(false);
@@ -128,7 +131,7 @@ export function SourcePicker({ disabled = false, align = 'end', className = '' }
           title="Джерела звуку"
         >
           {sources.micEnabled ? <Mic className="w-4 h-4 flex-none" /> : <MicOff className="w-4 h-4 flex-none" />}
-          <span className="truncate">{micLabel}</span>
+          <span className={cn('truncate', labelClassName)}>{micLabel}</span>
           {sources.systemEnabled && <Volume2 className="w-4 h-4 flex-none text-[color:var(--muted-text)]" aria-label="і звук комп’ютера" />}
           <ChevronDown className="w-4 h-4 flex-none text-[color:var(--muted-text)]" />
         </button>
@@ -141,7 +144,7 @@ export function SourcePicker({ disabled = false, align = 'end', className = '' }
           <select
             value={micValue}
             onChange={(e) => onMicChange(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--hairline,rgba(0,0,0,0.12))] bg-transparent px-2.5 text-[13px] text-gray-900"
+            className="popup-28 w-full"
           >
             <option value={DEFAULT}>За замовчуванням (системний)</option>
             {inputs.map((d) => (

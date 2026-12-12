@@ -150,9 +150,11 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
   ];
 
   return (
-    <div className="flex-1 min-w-0 h-full flex flex-col gap-4 p-6">
-      <header data-tauri-drag-region data-notice-anchor className="glass-bar flex items-center justify-between gap-4 flex-wrap px-5 py-3 min-h-[64px]">
-        <div className="flex items-center gap-4 min-w-0">
+    <div className="@container flex-1 min-w-0 h-full flex flex-col gap-4 p-6">
+      <header data-tauri-drag-region data-notice-anchor className="glass-bar flex items-center justify-between gap-4 px-5 py-3 min-h-[64px]">
+        {/* One row: the microphone button is a round icon (its text only in a very wide
+            window), so the title has room; in a narrow window the title gives way */}
+        <div className="flex flex-1 items-center gap-4 min-w-0">
           <span
             className={`inline-flex items-center gap-2 h-8 px-3.5 rounded-full text-sm font-bold ${
               live ? 'bg-[rgba(229,53,43,0.14)] text-[#B3261E] dark:text-[#FF8A80]' : 'bg-[var(--selected)] text-[color:var(--muted-text)]'
@@ -162,17 +164,24 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
             {isPaused ? 'Пауза' : 'Запис'}
           </span>
           <span data-tauri-drag-region className="text-2xl font-semibold tabular-nums tracking-[-0.3px] text-gray-900">{formatClock(seconds)}</span>
-          <span data-tauri-drag-region className="text-lg font-bold text-gray-900 truncate">{meetingTitle || 'Новий запис'}</span>
+          <span data-tauri-drag-region className="hidden @[680px]:inline min-w-0 text-lg font-bold text-gray-900 truncate">{meetingTitle || 'Новий запис'}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-none items-center gap-2">
           {audioSources.micEnabled && (
-            <MuteButton muted={micMuted} onToggle={toggleMute} disabled={!isRecording} withShortcut />
+            <MuteButton
+              muted={micMuted}
+              onToggle={toggleMute}
+              disabled={!isRecording}
+              withShortcut
+              className="flex-none w-9 px-0 @[1000px]:w-auto @[1000px]:px-[19px]"
+              labelClassName="hidden @[1000px]:inline"
+            />
           )}
           {controls}
         </div>
       </header>
 
-      <div className="flex-1 min-h-0 grid gap-4 grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(240px,300px)]">
+      <div className="flex-1 min-h-0 grid gap-4 grid-cols-1 @[760px]:grid-cols-[minmax(0,1fr)_minmax(240px,300px)]">
         <section aria-label="Стенограма" className="card flex flex-col min-h-0 overflow-hidden">
           <div className="flex items-baseline justify-between gap-3 px-7 pt-6 pb-2">
             <h2 className="text-[17px] font-bold text-gray-900">Стенограма наживо</h2>

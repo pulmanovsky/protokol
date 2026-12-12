@@ -333,16 +333,21 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
 
   if (variant === 'toolbar') {
     const busy = isStopping || isPausing || isResuming || isStartingRecording;
+    const pauseLabel = isPausing ? 'Пауза…' : isResuming ? 'Продовження…' : isPaused ? 'Продовжити' : 'Пауза';
     return (
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2">
+        {/* A narrow window keeps the pause button as an icon and shortens the
+            stop label, so the header row never wraps or runs past its card. */}
         <button
           type="button"
           onClick={() => (isPaused ? handleResumeRecording() : handlePauseRecording())}
           disabled={!isRecording || busy}
-          className="secondary-button disabled:opacity-50 ctl-36"
+          aria-label={pauseLabel}
+          title={pauseLabel}
+          className="secondary-button disabled:opacity-50 ctl-36 w-9 px-0 @[820px]:w-auto @[820px]:px-[19px] flex-none"
         >
           {isPaused ? <Play size={14} /> : <Pause size={14} />}
-          {isPausing ? 'Пауза…' : isResuming ? 'Продовження…' : isPaused ? 'Продовжити' : 'Пауза'}
+          <span className="hidden @[820px]:inline">{pauseLabel}</span>
         </button>
         <button
           type="button"
@@ -350,10 +355,11 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
             handleStopRecording();
           }}
           disabled={!isRecording || busy}
-          className="accent-button disabled:opacity-50 ctl-36"
+          className="accent-button disabled:opacity-50 ctl-36 flex-none"
         >
           <span className="w-[11px] h-[11px] rounded-[3px] bg-current" aria-hidden="true" />
-          {isStopping ? 'Завершення…' : 'Завершити запис'}
+          <span className="hidden @[820px]:inline">{isStopping ? 'Завершення…' : 'Завершити запис'}</span>
+          <span className="@[820px]:hidden">{isStopping ? 'Завершення…' : 'Завершити'}</span>
         </button>
       </div>
     );

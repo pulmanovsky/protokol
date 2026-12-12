@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { Settings, Home, Trash2, Pencil, SearchIcon, X, FileText, CalendarDays, BookText, PanelLeft, Flag, ChevronDown, Pause } from 'lucide-react';
+import { Settings, Home, Trash2, Pencil, SearchIcon, X, FileText, CalendarDays, BookText, PanelLeft, Flag, Pause } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
@@ -12,8 +12,6 @@ import { invoke } from '@tauri-apps/api/core';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { toast } from '@/lib/notice';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
-import { useImportDialog } from '@/contexts/ImportDialogContext';
-import { useConfig } from '@/contexts/ConfigContext';
 
 import {
   Dialog,
@@ -30,10 +28,9 @@ import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withA
 import { RecordStatusLine } from '@/components/RecordStatus';
 import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
-import { popupNativeMenu, type NativeMenuItem } from '@/lib/nativeMenu';
+import { popupNativeMenu } from '@/lib/nativeMenu';
 import { openFeedback } from '@/lib/feedback';
 import { openSettings } from '@/lib/settingsWindow';
-import { openMeet } from '@/lib/meet';
 import { useRecordingClock } from '@/lib/recordingClock';
 import { plural } from '@/lib/plural';
 
@@ -65,7 +62,6 @@ const Sidebar: React.FC = () => {
     sidebarItems,
     isCollapsed,
     toggleCollapse,
-    handleRecordingToggle,
     searchTranscripts,
     searchResults,
     isSearching,
@@ -75,15 +71,13 @@ const Sidebar: React.FC = () => {
   } = useSidebar();
 
   // Get recording state from RecordingStateContext (single source of truth)
-  const { isRecording, isPaused, activeDuration, isStopping, isProcessing, isSaving, isStartingRecording } = useRecordingState();
+  const { isRecording, isPaused, activeDuration, isStopping, isProcessing, isSaving } = useRecordingState();
   const finishing = isStopping || isProcessing || isSaving;
   // The time on the recording capsule: the core's count, running on in between
   const [recordSeconds, setRecordSeconds] = useRecordingClock(isRecording && !isPaused);
   useEffect(() => {
     setRecordSeconds(isRecording ? activeDuration ?? 0 : 0);
   }, [activeDuration, isRecording]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { openImportDialog } = useImportDialog();
-  const { betaFeatures } = useConfig();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['meetings']));
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showModelSettings, setShowModelSettings] = useState(false);
@@ -505,18 +499,6 @@ const Sidebar: React.FC = () => {
     else router.push(`/meeting-details?id=${item.id}`);
   };
 
-  // «Новий запис»: a pull-down as «Новий» in Mail and Notes, under the button
-  const openNewMenu = (button: HTMLElement) => {
-    const r = button.getBoundingClientRect();
-    const items: NativeMenuItem[] = [
-      { text: 'Почати запис', action: () => handleRecordingToggle() },
-      { text: 'Google Meet…', action: () => { openMeet(null).catch((error) => toast.error(`${error}`)); } },
-    ];
-    if (betaFeatures.importAndRetranscribe) {
-      items.push('separator', { text: 'Імпортувати аудіо…', accelerator: 'CmdOrCtrl+O', action: () => openImportDialog() });
-    }
-    void popupNativeMenu(items, { x: r.left, y: r.bottom + 4 });
-  };
   // The same path as the floating island's and the menu bar's «Завершити запис»
   const finishRecording = () => {
     void invoke('island_action', { action: 'stop' }).catch((error) => toast.error(`${error}`));
@@ -604,24 +586,10 @@ const Sidebar: React.FC = () => {
     </div>
   );
 
-  const renderNewRecord = () =>
-    isRecording ? (
-      renderRecordingCapsule()
-    ) : (
-      <button
-        type="button"
-        onClick={(e) => openNewMenu(e.currentTarget)}
-        disabled={isStartingRecording || finishing}
-        className="sidebar-new no-drag"
-        aria-haspopup="menu"
-      >
-        <span className="sidebar-new-dot" aria-hidden="true" />
-        <span className="flex-1 text-left truncate">
-          {isStartingRecording ? 'Запис починається…' : finishing ? 'Запис завершується…' : 'Новий запис'}
-        </span>
-        <ChevronDown className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
-      </button>
-    );
+  // Recording starts on «Сьогодні» and «Записи» (one place for the main
+  // action); the sidebar only shows a running recording, so it can be stopped
+  // from any page
+  const renderNewRecord = () => (isRecording ? renderRecordingCapsule() : null);
 
   const renderCollapsed = () => (
     <TooltipProvider>
@@ -630,31 +598,20 @@ const Sidebar: React.FC = () => {
           <PanelLeft className="w-[18px] h-[18px]" />
         </button>
         <div className="py-2"><Logo isCollapsed /></div>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            {isRecording ? (
+        {isRecording && (
+          <Tooltip>
+            <TooltipTrigger asChild>
               <button type="button" onClick={() => router.push('/')} className="icon-btn" aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}>
                 {isPaused
                   ? <Pause className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                   : <span className="sidebar-rec-dot" aria-hidden="true" />}
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={(e) => openNewMenu(e.currentTarget)}
-                disabled={isStartingRecording || finishing}
-                className="icon-btn"
-                aria-label="Новий запис"
-                aria-haspopup="menu"
-              >
-                <span className="sidebar-new-dot" aria-hidden="true" />
-              </button>
-            )}
-          </TooltipTrigger>
-          <TooltipContent side="right">
-            <p>{isRecording ? `${isPaused ? 'Запис на паузі' : 'Іде запис'} · ${clockText(recordSeconds)}` : 'Новий запис'}</p>
-          </TooltipContent>
-        </Tooltip>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              <p>{`${isPaused ? 'Запис на паузі' : 'Іде запис'} · ${clockText(recordSeconds)}`}</p>
+            </TooltipContent>
+          </Tooltip>
+        )}
         <div className="h-2" aria-hidden="true" />
         {navItems.map(({ id, label, icon: Icon, active, onSelect }) => (
           <Tooltip key={id}>

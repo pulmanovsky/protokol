@@ -118,26 +118,36 @@ export default function ProtocolsPage() {
     // button shorter, so the buttons stay in one row
     <div className="@container h-full overflow-y-auto custom-scrollbar">
       <div className="flex flex-col gap-6 p-6 @[640px]:p-8">
-        <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex flex-col gap-0.5">
-            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Записи</h1>
-            <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">{countLabel(meetings.length)}{waitingCount > 0 ? `, уваги потребують ${waitingCount}` : ''}</span>
+        <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4">
+          {/* The buttons keep their size; in a narrow window the count line breaks
+              after its comma into two whole lines rather than losing a number */}
+          <div className="flex min-w-0 flex-[0_1_auto] flex-col gap-0.5">
+            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900 whitespace-nowrap">Записи</h1>
+            <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">
+              <span className="whitespace-nowrap">{countLabel(meetings.length)}</span>
+              {waitingCount > 0 && (
+                <>
+                  {', '}
+                  <span className="whitespace-nowrap">уваги потребують {waitingCount}</span>
+                </>
+              )}
+            </span>
           </div>
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="ml-auto flex flex-none items-center justify-end gap-2">
             {betaFeatures.importAndRetranscribe && (
               <button
                 type="button"
                 onClick={() => openImportDialog()}
                 title="Імпортувати аудіо (⌘O)"
                 aria-label="Імпортувати аудіо"
-                className="secondary-button ctl-36 w-9 px-0 @[640px]:w-auto @[640px]:px-[19px] flex-none"
+                className="secondary-button ctl-36 ctl-icon flex-none"
               >
+                {/* An icon as on «Сьогодні» (also Файл → Імпортувати аудіо… ⌘O) */}
                 <Upload className="w-4 h-4" />
-                <span className="hidden @[640px]:inline">Імпортувати аудіо</span>
               </button>
             )}
-            <SourcePicker className="max-w-[170px] @[640px]:max-w-[260px]" />
-            <button type="button" onClick={handleRecordingToggle} className="record-button ctl-36">
+            <SourcePicker className="flex-none px-3 @[760px]:flex-initial @[760px]:px-[19px] min-w-0 max-w-[260px]" labelClassName="hidden @[760px]:block" />
+            <button type="button" onClick={handleRecordingToggle} className="record-button ctl-36 flex-none">
               <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
               Почати запис
             </button>

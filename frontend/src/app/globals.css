@@ -3693,12 +3693,13 @@ kbd {
     justify-content: flex-start;
     gap: 8px;
     text-align: left;
-    padding-left: 4px;
+    padding-left: 0;
   }
   .tv-name {
     text-align: left;
   }
-  /* The name starts the line here: the button goes before it, in its own place */
+  /* The name starts at the same edge as the text under it; the copy button
+     follows the name (hidden until hover, so it must not push the name in) */
   .tv-name-line {
     align-items: center;
     gap: 4px;
@@ -3709,6 +3710,7 @@ kbd {
     transform: none;
     margin-right: 0;
     flex: none;
+    order: 1;
   }
   .tv-name-line .tv-name-pill {
     text-align: left;
@@ -4891,7 +4893,7 @@ html[data-text-size="large"] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: 24px;
   padding: 0 10px;
   border-radius: 999px;
   font-size: 12px;
@@ -5061,6 +5063,11 @@ body.settings-window {
   height: 32px;
   padding: 0 16px;
   border-radius: 16px;
+}
+/* In the meeting's top bar the halves have a fixed width (112, narrow 92):
+   the label is centred in it, no side padding to push it against the edge */
+.protocol-bar .step-switch.step-switch-lg button {
+  padding: 0;
 }
 /* «Потребують уваги» on Сьогодні: the rows share one grid (subgrid), so every
    button takes the width of the widest one; in a narrow window the button

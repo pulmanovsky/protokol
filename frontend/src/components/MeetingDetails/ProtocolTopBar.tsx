@@ -153,7 +153,9 @@ export function ProtocolTopBar({
           title="Перейти до документа"
           onClick={() => onStep('document')}
         >
-          Далі: документ <ArrowRight className="h-4 w-4" />
+          <span className="protocol-main-long">Далі: документ</span>
+          <span className="protocol-main-short">Документ</span>
+          <ArrowRight className="h-4 w-4 flex-none" />
         </button>
       ) : (
         <button
