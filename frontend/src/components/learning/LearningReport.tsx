@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { getVersion } from '@tauri-apps/api/app';
 import { X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';

@@ -8,7 +8,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { X } from 'lucide-react';
 import { toast } from '@/lib/notice';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';

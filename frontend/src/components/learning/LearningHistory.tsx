@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
 import { toast } from '@/lib/notice';
 import { Run, Status, num, outcomeText, pct, runDate, statusChanged } from '@/lib/learning';

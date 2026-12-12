@@ -27,6 +27,8 @@ import { JournalBridge, WindowErrors } from '@/components/JournalBridge'
 import { CalendarReminder } from '@/components/CalendarReminder'
 import { LearningPrompts } from '@/components/learning/LearningPrompts'
 import { AccessGuide } from '@/components/AccessGuide'
+import { WhatsNew } from '@/components/WhatsNew'
+import { markSeen as markWhatsNewSeen } from '@/lib/whatsNew'
 import { InstallGuide } from '@/components/InstallGuide'
 import { MeetPrompt } from '@/components/MeetPrompt'
 import { BrowserCallSheets } from '@/components/BrowserCallSheets'
@@ -110,6 +112,8 @@ function MainLayout({
         if (!isComplete) {
           console.log('[Layout] Onboarding not completed, showing onboarding flow')
           setShowOnboarding(true)
+          // A new installation has nothing to compare with: «Що нового» starts from the next update
+          import('@tauri-apps/api/app').then(({ getVersion }) => getVersion()).then(markWhatsNewSeen).catch(() => {})
         } else {
           console.log('[Layout] Onboarding completed, showing main app')
         }
@@ -330,6 +334,7 @@ function MainLayout({
                                   <LearningPrompts />
                                   <InstallGuide />
                                   <AccessGuide />
+                                  <WhatsNew />
                                   <MeetPrompt />
                                   <BrowserCallSheets />
                                 </div>

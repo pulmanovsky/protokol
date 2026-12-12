@@ -30,7 +30,16 @@ pub struct ContinuousVadProcessor {
     speech_start_sample: usize,
     // State tracking for smart logging
     last_logged_state: bool,
+    /// Size of the speech buffer at which «buffer is large» is said next: once
+    /// past ~62 s of speech and then once a minute, not for every chunk (a
+    /// long stretch used to write it thousands of times a minute)
+    next_large_warning: usize,
 }
+
+/// Samples of accumulated speech (16 kHz) past which the buffer counts as large: ~62 s
+const LARGE_SPEECH: usize = 1_000_000;
+/// After that, the warning again every further minute of speech
+const LARGE_SPEECH_STEP: usize = 60 * VAD_SAMPLE_RATE as usize;
 
 impl ContinuousVadProcessor {
     pub fn new(input_sample_rate: u32, redemption_time_ms: u32) -> Result<Self> {
@@ -84,6 +93,7 @@ impl ContinuousVadProcessor {
             speech_start_sample: 0,
             // Initialize state tracking
             last_logged_state: false,
+            next_large_warning: LARGE_SPEECH,
         })
     }
 
@@ -240,10 +250,13 @@ impl ContinuousVadProcessor {
     fn process_chunk(&mut self, chunk: &[f32]) -> Result<()> {
         // Track accumulated speech buffer size to detect memory issues
         let current_speech_size = self.current_speech.len();
-        if current_speech_size > 1_000_000 {
+        if current_speech_size <= LARGE_SPEECH {
+            self.next_large_warning = LARGE_SPEECH;
+        } else if current_speech_size > self.next_large_warning {
             // More than ~62 seconds of accumulated speech at 16kHz
             warn!("VAD: Accumulated speech buffer is large: {} samples ({:.1}s) - possible memory issue",
                   current_speech_size, current_speech_size as f64 / 16000.0);
+            self.next_large_warning = current_speech_size + LARGE_SPEECH_STEP;
         }
 
         let transitions = self.session.process(chunk)

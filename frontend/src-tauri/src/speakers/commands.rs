@@ -346,6 +346,34 @@ fn beside(call: &[Turn], me: &[Turn]) -> Vec<Turn> {
     turns
 }
 
+/// How long a just-stopped recording may take to tie its sound folder to the meeting
+const FOLDER_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// The meeting's sound folder. Right after a recording stops, the meeting can be
+/// saved a few seconds before its folder is tied to it (stopped from the Meet
+/// window and the main window at once); the run waits for it instead of failing.
+/// Only a meeting saved in the last two minutes is waited for: an older one
+/// without a folder has no sound.
+async fn recording_folder(pool: &SqlitePool, meeting_id: &str, stop: &(impl Fn() -> bool + Send + Sync)) -> Result<String> {
+    let waited = std::time::Instant::now();
+    loop {
+        let row: Option<(Option<String>, String)> =
+            sqlx::query_as("SELECT folder_path, CAST(created_at AS TEXT) FROM meetings WHERE id = ?").bind(meeting_id).fetch_optional(pool).await?;
+        let (folder, created) = row.unwrap_or((None, String::new()));
+        if let Some(folder) = folder.filter(|f| !f.trim().is_empty()) {
+            if waited.elapsed().as_secs() >= 1 {
+                info!("SPEAKERS the sound folder came after {} s", waited.elapsed().as_secs());
+            }
+            return Ok(folder);
+        }
+        let just_saved = chrono::DateTime::parse_from_rfc3339(&created).is_ok_and(|at| (chrono::Utc::now() - at.with_timezone(&chrono::Utc)).num_seconds().abs() <= 120);
+        if stop() || !just_saved || waited.elapsed() >= FOLDER_WAIT {
+            return Err(anyhow!("Для цього запису немає папки зі звуком"));
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+}
+
 /// [`identify_with`] that the user can stop: checked between stages, in the
 /// voice stage and before every piece of text; nothing is saved when stopped
 /// (the transcript and the voices are written together at the very end)
@@ -361,8 +389,7 @@ pub async fn identify_with_stop(
     let started = std::time::Instant::now();
     let pool = pool.clone();
     let models = models.to_path_buf();
-    let folder: Option<String> = sqlx::query_scalar("SELECT folder_path FROM meetings WHERE id = ?").bind(meeting_id).fetch_optional(&pool).await?.flatten();
-    let folder = PathBuf::from(folder.ok_or_else(|| anyhow!("Для цього запису немає папки зі звуком"))?);
+    let folder = PathBuf::from(recording_folder(&pool, meeting_id, &stop).await?);
     // This recording's journal takes the lines while the speakers are found
     let _journal = crate::logfile::meeting_scope(&folder);
     let audio_path = crate::audio::retranscription::find_audio_file(&folder)?;
@@ -1717,5 +1744,36 @@ mod stopping {
             assert_eq!(err.as_deref(), Some(super::super::diarize::STOPPED));
             assert!(unchanged);
         }
+    }
+}
+
+#[cfg(test)]
+mod folder_wait_tests {
+    #[tokio::test]
+    async fn a_just_saved_meeting_waits_for_its_sound_folder_and_an_old_one_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("t.sqlite");
+        let manager = crate::database::manager::DatabaseManager::new(db.to_str().unwrap(), "/nonexistent-backend.db").await.unwrap();
+        let pool = manager.pool().clone();
+        // Saved by the first of two stops: no folder yet, it comes with the second save
+        let now = chrono::Utc::now();
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('new', 'Нарада', ?, ?)").bind(now).bind(now).execute(&pool).await.unwrap();
+        let later = pool.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            sqlx::query("UPDATE meetings SET folder_path = '/tmp/Нарада' WHERE id = 'new'").execute(&later).await.unwrap();
+        });
+        let started = std::time::Instant::now();
+        assert_eq!(super::recording_folder(&pool, "new", &|| false).await.unwrap(), "/tmp/Нарада");
+        assert!(started.elapsed().as_secs() >= 2);
+        // An old meeting without a folder has no sound: no waiting
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('old', 'Нарада', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").execute(&pool).await.unwrap();
+        let started = std::time::Instant::now();
+        assert!(super::recording_folder(&pool, "old", &|| false).await.is_err());
+        assert!(started.elapsed().as_secs() < 1);
+        // «Зупинити» ends the wait
+        let now = chrono::Utc::now();
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('stopped', 'Нарада', ?, ?)").bind(now).bind(now).execute(&pool).await.unwrap();
+        assert!(super::recording_folder(&pool, "stopped", &|| true).await.is_err());
     }
 }

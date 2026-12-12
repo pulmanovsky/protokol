@@ -17,7 +17,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 const FILE: &str = "report-delivery.json";
 const CODE_PREFIX: &str = "prk1-";
@@ -136,8 +136,13 @@ fn save_to(p: &Path, d: &Delivery) -> Result<(), String> {
     fs::rename(&tmp, p).map_err(|e| e.to_string())
 }
 
+/// What Settings listens to, so an open window shows a report sent meanwhile
+pub const CHANGED_EVENT: &str = "report-delivery-changed";
+
 fn save<R: Runtime>(app: &AppHandle<R>, d: &Delivery) -> Result<(), String> {
-    save_to(&path(app)?, d)
+    save_to(&path(app)?, d)?;
+    let _ = app.emit(CHANGED_EVENT, view(Some(d)));
+    Ok(())
 }
 
 fn now() -> String {
@@ -145,7 +150,7 @@ fn now() -> String {
 }
 
 /// What Settings shows: the server's name only, never the key
-#[derive(Debug, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default)]
 pub struct DeliveryView {
     pub connected: bool,
     pub server: Option<String>,
@@ -324,6 +329,7 @@ pub async fn api_report_delivery_disconnect<R: Runtime>(app: AppHandle<R>) -> Re
         fs::remove_file(&p).map_err(|e| e.to_string())?;
     }
     log::info!("REPORT-SERVER disconnected");
+    let _ = app.emit(CHANGED_EVENT, DeliveryView::default());
     Ok(DeliveryView::default())
 }
 

@@ -3,7 +3,7 @@
  * types Settings gets from `api_learning_status` and the wording shared by
  * the offer, Settings → Пам'ять, the history and the result notice.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 
 export type Mode = 'nightly' | 'manual' | 'off';
 export type Outcome = 'accepted' | 'rejected' | 'stopped' | 'failed';

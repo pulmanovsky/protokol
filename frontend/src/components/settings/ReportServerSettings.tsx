@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
+import { listen } from '@tauri-apps/api/event';
 import { Switch } from '@/components/ui/switch';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
 import { confirmNative } from '@/lib/confirm';
@@ -35,6 +36,11 @@ export function ReportServerSettings() {
 
   useEffect(() => {
     invoke<Delivery>('api_report_delivery').then(setD).catch(() => setD(null));
+    // A report sent while Settings is open (the form, the weekly one) shows here at once
+    const off = listen<Delivery>('report-delivery-changed', (e) => setD(e.payload));
+    return () => {
+      void off.then((stop) => stop());
+    };
   }, []);
 
   const connect = async () => {

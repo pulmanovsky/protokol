@@ -25,7 +25,7 @@ export default function GlossaryPage() {
   return (
     <div className="h-full overflow-y-auto custom-scrollbar">
       <div className="flex flex-col gap-6 p-8 max-w-[860px]">
-        <header data-tauri-drag-region data-notice-anchor className="flex flex-wrap items-end justify-between gap-4">
+        <header data-tauri-drag-region data-notice-anchor className="flex flex-wrap items-center justify-between gap-4">
           {/* The line under the title wraps in itself, so the switch keeps its
               place whichever tab (and line) is shown */}
           <div className="flex flex-col gap-0.5 min-w-0 flex-[1_1_16rem]">

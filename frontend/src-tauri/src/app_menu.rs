@@ -82,6 +82,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&PredefinedMenuItem::maximize(app, Some("Масштабувати"))?)
         .build()?;
     let help = SubmenuBuilder::new(app, "Довідка")
+        .item(&item("menu_whats_new", "Що нового", None)?)
         .item(&item("menu_privacy", "Приватність і дані", None)?)
         .separator()
         .item(&item("menu_mark", "Позначити проблему", Some("CmdOrCtrl+Shift+P"))?)
@@ -204,6 +205,7 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         "menu_about" => "window.location.assign('/settings?section=about')",
         "menu_check_updates" => "window.location.assign('/settings?section=about&check=1')",
         "menu_import" => "window.dispatchEvent(new CustomEvent('protokol:menu-import'))",
+        "menu_whats_new" => "window.dispatchEvent(new CustomEvent('protokol:whats-new'))",
         "menu_report" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'problem' }))",
         "menu_work_report" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'report' }))",
         "menu_suggest" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'idea' }))",
@@ -331,5 +333,17 @@ mod model_import_tests {
         let again = super::import_models(from.path(), to.path()).unwrap();
         assert_eq!((again.copied.len(), again.skipped.len()), (0, 3));
         assert!(super::import_models(to.path().join("speakers").as_path(), tempfile::tempdir().unwrap().path()).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod whats_new_tests {
+    /// Every release tells what it brought: the window «Що нового» has an
+    /// entry for this version, at the top of the list (frontend/src/lib/whatsNew.ts)
+    #[test]
+    fn this_version_has_its_whats_new_entry_first() {
+        let text = include_str!("../../src/lib/whatsNew.ts");
+        let first = text.find("version: '").map(|i| &text[i + "version: '".len()..]).and_then(|t| t.split('\'').next()).unwrap_or("");
+        assert_eq!(first, env!("CARGO_PKG_VERSION"), "add this version's entry at the top of RELEASES in src/lib/whatsNew.ts");
     }
 }

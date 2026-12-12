@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MeetAccountsDialog, accountsSummary, useMeetAccounts } from '@/components/MeetAccounts';
 import { ChevronRight } from 'lucide-react';

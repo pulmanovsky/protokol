@@ -44,6 +44,8 @@ pub struct DocumentProgress {
     pub meeting_id: String,
     pub stage: String,
     pub plan: Option<crate::summary::processor::DocumentPlan>,
+    /// Meetings whose document waits for this one (one document at a time)
+    pub waiting: Vec<String>,
 }
 
 /// One line as the window reads it for a document
@@ -191,11 +193,15 @@ pub async fn api_record_states<R: Runtime>(app: AppHandle<R>, state: tauri::Stat
 /// The document being made now, if any
 #[tauri::command]
 pub async fn api_document_progress() -> Option<DocumentProgress> {
-    let meeting_id = crate::summary::service::SummaryService::running_meetings().into_iter().next()?;
+    use crate::summary::service::SummaryService;
+    let running = SummaryService::running_meetings();
+    let meeting_id = SummaryService::making_meeting().filter(|id| running.contains(id)).or_else(|| running.first().cloned())?;
+    let waiting = running.into_iter().filter(|id| *id != meeting_id).collect();
     Some(DocumentProgress {
         meeting_id,
         stage: crate::summary::processor::current_stage(),
         plan: crate::summary::processor::document_plan(),
+        waiting,
     })
 }
 

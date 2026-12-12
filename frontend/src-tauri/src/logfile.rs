@@ -165,12 +165,16 @@ pub fn set_recordings_folder(folder: &Path) {
 static DEVICES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 /// A quoted name shortly after a word about a device («Using default
-/// microphone: 'AirPods …'», «Bluetooth detected for '…'»), and «for device:
-/// <name>». Looked for in the message only, not in the module's name
-/// (app_lib::audio::…), so other quoted values of audio lines are left alone.
+/// microphone: 'AirPods …'», «Bluetooth detected for '…'», «Requested mic
+/// '…'»), a device chosen in the settings («mic=Some("…")», «Mic: Some("…")»,
+/// «system=Some("…")»), and «for device: <name>». Looked for in the message
+/// only, not in the module's name (app_lib::audio::…), so other quoted values
+/// of audio lines are left alone. A chosen device that is not connected is
+/// never listed by macOS, so its name is known only from these lines.
 static DEVICE_NAME: once_cell::sync::Lazy<Vec<regex::Regex>> = once_cell::sync::Lazy::new(|| {
     [
-        r"(?i)(?:device|microphone|system audio|bluetooth|built-in|usb|detected for|type for)[^'\n]{0,40}'([^'\n]{3,80})'",
+        r"(?i)(?:device|microphone|\bmic\b|system audio|bluetooth|built-in|usb|detected for|type for)[^'\n]{0,40}'([^'\n]{3,80})'",
+        r#"(?i)\b(?:mic|microphone|system|speaker|input|output)\s*[=:]\s*Some\("([^"\n]{3,80})"\)"#,
         r"(?i)for device: ([^\n,']{3,80})",
     ]
         .into_iter()
@@ -200,11 +204,25 @@ pub(crate) fn device_label(name: &str) -> String {
     format!("[пристрій {kind} {:03x}]", h.finish() & 0xfff)
 }
 
+/// A device's name without the «(input)»/«(output)» the app adds to it
+fn base_device_name(name: &str) -> String {
+    let name = name.trim();
+    let lower = name.to_lowercase();
+    for end in ["(input)", "(output)"] {
+        if lower.ends_with(end) {
+            return name[..name.len() - end.len()].trim().to_string();
+        }
+    }
+    name.to_string()
+}
+
 /// Device names to take out of the lines (the devices on this Mac, listed when the app starts)
 pub fn hide_device_names<I: IntoIterator<Item = String>>(names: I) {
     let mut known = lock(&DEVICES);
     for name in names {
-        let name = name.trim().to_string();
+        // «AirPods Олени (input)» and «AirPods Олени» are one device: the
+        // shorter name hides both and gives them the same tag
+        let name = base_device_name(&name);
         let generic = ["default", "none", "system", "unknown", "microphone", "speaker"].contains(&name.to_lowercase().as_str());
         if name.chars().count() < 3 || generic || name.contains('…') || name.starts_with("[пристрій") || known.iter().any(|(n, _)| *n == name) {
             continue;
@@ -217,7 +235,7 @@ pub fn hide_device_names<I: IntoIterator<Item = String>>(names: I) {
 }
 
 fn hide_devices(line: &str) -> Option<String> {
-    if line.contains('\'') || line.contains("device: ") {
+    if line.contains('\'') || line.contains("device: ") || line.contains("Some(\"") {
         // «[time LEVEL module] message»: the message only
         let message = line.find("] ").map(|i| &line[i + 2..]).unwrap_or(line);
         let found: Vec<String> = DEVICE_NAME.iter().flat_map(|re| re.captures_iter(message).filter_map(|c| c.get(1).map(|m| m.as_str().trim().to_string())).collect::<Vec<_>>()).collect();
@@ -1074,6 +1092,34 @@ mod tests {
         let d = scrub("[t INFO  app_lib::audio::recording_saver] Saving format 'mp4-final' to disk");
         assert!(d.contains("'mp4-final'"), "{d}");
         assert_eq!(scrub("[t INFO  x] mp4-final again"), "[t INFO  x] mp4-final again");
+    }
+
+    #[test]
+    fn a_chosen_device_that_macos_does_not_list_is_hidden_too() {
+        // A headset chosen in the settings but not connected: macOS does not
+        // list it, so its name first shows up in the settings line
+        let a = scrub("[t DEBUG app_lib::audio::recording_preferences] Loaded recording preferences: save_folder=\"~/Movies/Protokol\", auto_save=true, format=mp4, mic=Some(\"Galaxy Buds Тестові (input)\"), system=None");
+        assert!(!a.contains("Тестові"), "{a}");
+        assert!(a.contains("mic=Some(\"[пристрій Bluetooth ") && a.ends_with("] (input)\"), system=None"), "{a}");
+        // The same device without «(input)» gets the same tag
+        let b = scrub("[t WARN  app_lib::audio::recording_commands] ⚠️ Requested mic 'Galaxy Buds Тестові' not enumerated — falling back to system default");
+        assert!(!b.contains("Тестові"), "{b}");
+        let tag = |s: &str| s.find("[пристрій").map(|i| s[i..].split(']').next().unwrap_or("").to_string());
+        assert_eq!(tag(&a), tag(&b));
+        // Each line kind on its own, with a name not seen before
+        for (line, name) in [
+            ("🚀 CALLED start_recording_with_devices_and_meeting - Mic: Some(\"Навушники Перші (input)\"), System: None, Meeting: Some(\"Планування\")", "Перші"),
+            ("Starting with specified devices: mic=Some(\"Навушники Другі (input)\"), system=None, meeting=Some(\"Планування\")", "Другі"),
+            ("Saving recording preferences: save_folder=\"~/Movies/Protokol\", auto_save=true, format=mp4, mic=None, system=Some(\"Колонка Треті (output)\")", "Треті"),
+            ("⚠️ Requested mic 'Навушники Четверті' not enumerated — falling back to system default", "Четверті"),
+        ] {
+            let s = scrub(line);
+            assert!(!s.contains(name), "{s}");
+            assert!(!s.contains("Планування"), "{s}");
+        }
+        // Other values in brackets stay
+        let c = scrub("[t INFO  x] Whisper language: Some(\"uk\"), model: Some(\"large-v3\")");
+        assert!(c.contains("Some(\"uk\")") && c.contains("Some(\"large-v3\")"), "{c}");
     }
 
     #[test]

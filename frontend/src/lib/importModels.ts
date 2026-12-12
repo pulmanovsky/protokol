@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { toast } from '@/lib/notice';
 
 /** «Моделі з папки…»: for Macs without the internet. True when something was installed or already there. */

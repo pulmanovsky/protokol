@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { toast } from '@/lib/notice';
 import { ModelConfig, ModelSettingsModal } from '@/components/ModelSettingsModal';
-import { SettingsGroup, SettingsBlock } from '@/components/settings/SettingsGroup';
+import { SettingsGroup } from '@/components/settings/SettingsGroup';
 
 interface SummaryModelSettingsProps {
   refetchTrigger?: number; // Change this to trigger refetch
@@ -19,6 +19,11 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
     ollamaEndpoint: null
   });
 
+  // The saved choice is read before the model block is shown: shown with the
+  // starting values, it would first ask Ollama for its models (a slow call on
+  // a Mac without Ollama) and the section would appear late
+  const [loaded, setLoaded] = useState(false);
+
   // Reusable fetch function
   const fetchModelConfig = useCallback(async () => {
     try {
@@ -29,6 +34,8 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
     } catch (error) {
       console.error('Failed to fetch model config:', error);
       toast.error('Не вдалося завантажити налаштування моделі');
+    } finally {
+      setLoaded(true);
     }
   }, []);
 
@@ -94,14 +101,14 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
         title="Модель для документа"
         help="Модель працює на цьому Mac. Стенограма нікуди не надсилається."
       >
-        <SettingsBlock>
-        <ModelSettingsModal
-          modelConfig={modelConfig}
-          setModelConfig={setModelConfig}
-          onSave={handleSaveModelConfig}
-          skipInitialFetch={true}
-        />
-        </SettingsBlock>
+        {loaded && (
+          <ModelSettingsModal
+            modelConfig={modelConfig}
+            setModelConfig={setModelConfig}
+            onSave={handleSaveModelConfig}
+            skipInitialFetch={true}
+          />
+        )}
       </SettingsGroup>
     </div>
   );

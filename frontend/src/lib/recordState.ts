@@ -34,6 +34,8 @@ export interface DocumentProgress {
   meetingId: string;
   stage: string;
   plan: DocumentPlan | null;
+  /** Meetings whose document waits for this one (one document at a time) */
+  waiting?: string[];
 }
 
 /** action: the next step is the secretary's; progress: it passes by itself */
@@ -58,8 +60,9 @@ export interface RecordStatus {
 
 const percent = (share: number) => `${Math.floor(share * 100)}%`;
 
-/** «Документ створюється: крок 4 з 9, ще ≈ 8 хв» */
-export function documentProgressText(progress: DocumentProgress | null | undefined): { short: string; long: string } {
+/** «Документ створюється: крок 4 з 9, ще ≈ 8 хв»; «Документ у черзі» while another one is made */
+export function documentProgressText(progress: DocumentProgress | null | undefined, queued = false): { short: string; long: string } {
+  if (queued) return { short: 'Документ у черзі', long: 'Спершу створюється документ іншої наради, потім цей.' };
   const plan = progress?.plan;
   const left = plan?.minutesLeft ? `ще ≈ ${plan.minutesLeft} хв` : '';
   if (!plan) return { short: 'Документ створюється', long: 'Документ створюється.' };
@@ -72,11 +75,12 @@ export function documentProgressText(progress: DocumentProgress | null | undefin
 export function recordStatus(meetingId: string, state: RecordState | undefined, anyProgress?: DocumentProgress | null): RecordStatus | null {
   if (!state) return null;
   const progress = anyProgress?.meetingId === meetingId ? anyProgress : null;
+  const queued = !!anyProgress?.waiting?.includes(meetingId);
   if (state.approved) {
     return { tone: 'done', icon: 'check', chip: 'Затверджено', line: 'Затверджено.', needsAttention: false };
   }
   const creating = state.document === 'creating';
-  const doc = documentProgressText(creating ? progress : null);
+  const doc = documentProgressText(creating ? progress : null, creating && queued);
   if (state.soundMissing) {
     return {
       tone: 'problem',
@@ -95,7 +99,7 @@ export function recordStatus(meetingId: string, state: RecordState | undefined, 
       icon: 'read',
       chip: started ? `Перевірте стенограму · ${percent(state.read)}` : 'Перевірте стенограму',
       line: started ? `Прочитано ${percent(state.read)} стенограми.` : 'Стенограму ще не перевірено.',
-      note: creating ? (progress?.plan?.minutesLeft ? `Документ створюється: ще ≈ ${progress.plan.minutesLeft} хв` : 'Документ створюється') : undefined,
+      note: creating ? (queued ? doc.short : progress?.plan?.minutesLeft ? `Документ створюється: ще ≈ ${progress.plan.minutesLeft} хв` : 'Документ створюється') : undefined,
       action: { label: started ? 'Продовжити перевірку' : 'Почати перевірку', step: 'transcript' },
       needsAttention: true,
     };

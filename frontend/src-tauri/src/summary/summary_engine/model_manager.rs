@@ -297,14 +297,10 @@ impl ModelManager {
         Ok(())
     }
 
-    /// Get list of all models with their status
+    /// Get list of all models with their status, in the order they are offered:
+    /// the map keeps no order, and the list changed places between starts
     pub async fn list_models(&self) -> Vec<ModelInfo> {
-        self.available_models
-            .read()
-            .await
-            .values()
-            .cloned()
-            .collect()
+        in_offered_order(self.available_models.read().await.values().cloned().collect())
     }
 
     /// Get info for a specific model
@@ -847,5 +843,44 @@ impl ModelManager {
     /// Get models directory path
     pub fn get_models_directory(&self) -> PathBuf {
         self.models_dir.clone()
+    }
+}
+
+/// The models as `get_available_models` lists them; any other one after them, by name
+fn in_offered_order(mut list: Vec<ModelInfo>) -> Vec<ModelInfo> {
+    let offered: Vec<String> = get_available_models().into_iter().map(|m| m.name).collect();
+    let place = |m: &ModelInfo| offered.iter().position(|n| *n == m.name).unwrap_or(usize::MAX);
+    list.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.name.cmp(&b.name)));
+    list
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    fn info(name: &str) -> ModelInfo {
+        ModelInfo {
+            name: name.to_string(),
+            display_name: name.to_string(),
+            status: ModelStatus::NotDownloaded,
+            path: PathBuf::new(),
+            size_mb: 0,
+            context_size: 0,
+            description: String::new(),
+            gguf_file: String::new(),
+        }
+    }
+
+    #[test]
+    fn models_are_listed_as_offered_whatever_order_the_map_gives() {
+        let offered: Vec<String> = get_available_models().into_iter().map(|m| m.name).collect();
+        assert!(offered.len() >= 2);
+        let mut mixed: Vec<ModelInfo> = offered.iter().rev().map(|n| info(n)).collect();
+        mixed.insert(0, info("zzz:other"));
+        mixed.insert(1, info("aaa:other"));
+        let names: Vec<String> = in_offered_order(mixed).into_iter().map(|m| m.name).collect();
+        let mut expected = offered.clone();
+        expected.extend(["aaa:other".to_string(), "zzz:other".to_string()]);
+        assert_eq!(names, expected);
     }
 }

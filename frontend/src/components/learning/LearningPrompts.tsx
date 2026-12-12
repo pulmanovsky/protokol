@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { listen } from '@tauri-apps/api/event';
 import { useRouter } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';

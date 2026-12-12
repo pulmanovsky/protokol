@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { listen } from '@tauri-apps/api/event';
 import { ChevronDown, Mic, MicOff, Volume2 } from 'lucide-react';
 import { toast } from '@/lib/notice';

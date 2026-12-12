@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { CalendarDays, RefreshCw, Video } from 'lucide-react';
 import { SettingsGroup, SettingsRow, SettingsBlock } from '@/components/settings/SettingsGroup';
 import { toast } from '@/lib/notice';

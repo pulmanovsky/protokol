@@ -22,26 +22,36 @@ export function SettingsGroup({
   );
 }
 
-/** One row: label on the left, control on the right */
+/** One row: label (and a quieter line under it) on the left, control on the right */
 export function SettingsRow({
   label,
+  sub,
   htmlFor,
   children,
 }: {
   label: React.ReactNode;
+  sub?: React.ReactNode;
   htmlFor?: string;
   children?: React.ReactNode;
 }) {
+  const text = sub ? (
+    <span className="flex min-w-0 flex-col">
+      <span>{label}</span>
+      <span className="settings-sub">{sub}</span>
+    </span>
+  ) : (
+    label
+  );
   return (
     // In a narrow window the control moves under its label instead of
     // running over it (the label keeps at least 12rem beside a control)
     <div className="settings-row flex-wrap gap-y-1.5">
       {htmlFor ? (
         <label htmlFor={htmlFor} className="min-w-0 flex-[1_1_12rem]">
-          {label}
+          {text}
         </label>
       ) : (
-        <span className="min-w-0 flex-[1_1_12rem]">{label}</span>
+        <span className="min-w-0 flex-[1_1_12rem]">{text}</span>
       )}
       {children && <div className="ml-auto flex max-w-full items-center gap-2 flex-shrink-0">{children}</div>}
     </div>
@@ -69,7 +79,7 @@ export function SettingsLinkRow({
     <button type="button" className="settings-row w-full text-left hover:bg-[var(--hover)]" onClick={onClick}>
       <span className="flex flex-col min-w-0">
         <span>{label}</span>
-        {sub && <span className="text-xs text-[color:var(--muted-text)]">{sub}</span>}
+        {sub && <span className="settings-sub">{sub}</span>}
       </span>
       <span className="flex-none text-[color:var(--muted-text)]" aria-hidden="true">
         {external ? '↗' : '›'}

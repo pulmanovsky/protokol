@@ -216,7 +216,7 @@ pub fn get_available_models() -> Vec<ModelDef> {
             context_size: 24576,
             layer_count: 48,
             sampling: SamplingParams::gemma3_protocol(vec!["<end_of_turn>".to_string()]),
-            description: "Рекомендовано. Українська модель на основі Gemma 3, найкраще пише протоколи українською.".to_string(),
+            description: "Українська модель на основі Gemma 3, природний стиль документа.".to_string(),
         },
         // Google Gemma 3 12B instruct (ungated unsloth mirror of the official weights)
         ModelDef {
@@ -230,7 +230,7 @@ pub fn get_available_models() -> Vec<ModelDef> {
             context_size: 24576,
             layer_count: 48,
             sampling: SamplingParams::gemma3_protocol(vec!["<end_of_turn>".to_string()]),
-            description: "Запасний варіант: базова Gemma 3 від Google, добре знає українську, але менш природний стиль.".to_string(),
+            description: "Запасний варіант: базова Gemma 3 від Google.".to_string(),
         },
         // Google Gemma 4 26B-A4B instruct, QAT Q4_0 (Apache-2.0). Mixture of experts:
         // 26B parameters, 4B used per token, so it writes ~2.4 times faster than the 12B
@@ -248,7 +248,7 @@ pub fn get_available_models() -> Vec<ModelDef> {
             layer_count: 30,
             // The same sampling as MamayLM, as in the 18.11 blind test
             sampling: SamplingParams::gemma3_protocol(vec!["<turn|>".to_string()]),
-            description: "Рекомендовано для Mac від 24 ГБ: пише документ у 2,4 раза швидше, краще складає загальний підсумок. Потребує ~14 ГБ пам'яті.".to_string(),
+            description: "Пише документ у 2,4 раза швидше, краще складає загальний підсумок. Для Mac від 24 ГБ пам'яті.".to_string(),
         },
     ]
 }

@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { FolderOpen } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { DeviceSelection, SelectedDevices } from '@/components/DeviceSelection';
-import { SettingsGroup, SettingsRow, SettingsBlock } from '@/components/settings/SettingsGroup';
+import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
 import { toast } from '@/lib/notice';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useConfig } from '@/contexts/ConfigContext';
@@ -119,8 +119,8 @@ export function RecordingSettings({ onSave, part = 'recording' }: RecordingSetti
 
       if (quiet) return;
       // Show success toast with device details
-      const micDevice = prefs.preferred_mic_device || 'за замовчуванням';
-      const systemDevice = prefs.preferred_system_device || 'за замовчуванням';
+      const micDevice = prefs.preferred_mic_device || 'як у macOS';
+      const systemDevice = prefs.preferred_system_device || 'як у macOS';
       toast.success("Пристрої збережено", {
         description: `Мікрофон: ${micDevice}, звук комп’ютера: ${systemDevice}`
       });
@@ -184,11 +184,7 @@ export function RecordingSettings({ onSave, part = 'recording' }: RecordingSetti
     <div className="flex flex-col gap-6">
       <SettingsGroup
         title="Джерела звуку"
-        help={
-          isRecording
-            ? 'Під час запису пристрої змінити не можна. Завершіть запис, щоб змінити їх.'
-            : 'Потрібне хоча б одне джерело. Під час запису мікрофон можна тимчасово вимкнути кнопкою на панелі запису або ⇧⌘M.'
-        }
+        help="Потрібне хоча б одне джерело. Під час запису мікрофон можна тимчасово вимкнути кнопкою на панелі запису або ⇧⌘M."
       >
         <SettingsRow label="Записувати мікрофон">
           <Switch
@@ -198,14 +194,7 @@ export function RecordingSettings({ onSave, part = 'recording' }: RecordingSetti
             aria-label="Записувати мікрофон"
           />
         </SettingsRow>
-        <SettingsRow
-          label={
-            <span className="flex flex-col min-w-0">
-              <span>Записувати звук комп’ютера</span>
-              <span className="text-xs text-[color:var(--muted-text)]">Увесь звук Mac: Meet, Zoom, Teams</span>
-            </span>
-          }
-        >
+        <SettingsRow label="Записувати звук комп’ютера" sub="Увесь звук Mac: Meet, Zoom, Teams">
           <Switch
             checked={audioSources.systemEnabled}
             disabled={isRecording || !audioSources.micEnabled}
@@ -213,16 +202,24 @@ export function RecordingSettings({ onSave, part = 'recording' }: RecordingSetti
             aria-label="Записувати звук комп’ютера"
           />
         </SettingsRow>
-        <SettingsBlock>
-          <DeviceSelection
-            selectedDevices={{
-              micDevice: preferences.preferred_mic_device,
-              systemDevice: preferences.preferred_system_device
-            }}
-            onDeviceChange={handleDeviceChange}
-            disabled={saving || isRecording}
-          />
-        </SettingsBlock>
+      </SettingsGroup>
+
+      <SettingsGroup
+        title="Пристрої"
+        help={
+          isRecording
+            ? 'Під час запису пристрої змінити не можна. Завершіть запис, щоб змінити їх.'
+            : '«Як у macOS»: запис іде з мікрофона, який активний у macOS на початку запису. Якщо він відключиться під час запису, Протокол перейде на той, що стане активним.'
+        }
+      >
+        <DeviceSelection
+          selectedDevices={{
+            micDevice: preferences.preferred_mic_device,
+            systemDevice: preferences.preferred_system_device
+          }}
+          onDeviceChange={handleDeviceChange}
+          disabled={saving || isRecording}
+        />
       </SettingsGroup>
 
     </div>

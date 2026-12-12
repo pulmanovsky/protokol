@@ -159,7 +159,8 @@
     --selected: rgba(60, 60, 67, 0.1);
     --hover: rgba(60, 60, 67, 0.06);
     --sidebar-tint: rgba(255, 255, 255, 0.18);
-    --dialog-fill: rgba(250, 250, 252, 0.86);
+    --dialog-fill: rgba(250, 250, 252, 0.9);
+    --scrim: rgba(0, 0, 0, 0.24);
     /* One accent: blue, for the main action and selection */
     --blue: #0a64e0;
     --blue-strong: #0a4fb0;
@@ -247,6 +248,7 @@
     --hover: rgba(235, 235, 245, 0.06);
     --sidebar-tint: rgba(0, 0, 0, 0.12);
     --dialog-fill: rgba(44, 45, 50, 0.86);
+    --scrim: rgba(0, 0, 0, 0.5);
     --blue: #0a84ff;
     --blue-strong: #64a8ff;
     --blue-tint: rgba(10, 132, 255, 0.18);
@@ -539,6 +541,12 @@
     box-shadow: inset 0 1px 0 var(--glass-highlight), 0 8px 24px rgba(20, 30, 60, 0.08);
   }
 
+  /* Under a dialog the window is dimmed a little, as under a macOS sheet: a
+     heavy black veil showed through the glass and turned a light sheet grey */
+  .dialog-scrim {
+    background: var(--scrim);
+  }
+
   /* Dialogs: glass sheet, opaque enough to read over any content */
   .glass-dialog {
     background: var(--dialog-fill);
@@ -753,12 +761,107 @@ button:focus:not(:focus-visible) {
   color: var(--muted-text);
 }
 
+/* A scrolling part of a sheet fades out at its lower edge, so a list cut by
+   the footer reads as «there is more below». The part ends with 20px of empty
+   space (pb-5), so nothing is faded once it is scrolled to the end. */
+.scroll-fade {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+
+/* One text edge in the pane: the section title, group titles, row labels and
+   the help under a card all start 16px in; cards and buttons (filled shapes)
+   start at the pane's own edge */
+.settings-title {
+  padding: 0 16px;
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 700;
+  color: rgb(var(--gray-900));
+}
+
 .settings-group-title {
   margin-top: 8px;
-  padding: 0 4px;
+  padding: 0 16px;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted-text);
+}
+
+/* The quieter line under a row's label */
+.settings-sub {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted-text);
+}
+
+/* A model in a list (ModelRow) */
+.model-row {
+  min-height: 52px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.model-tag {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
+}
+
+.model-used {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted-text);
+}
+
+.model-used svg {
+  color: var(--blue);
+}
+
+.model-problem {
+  color: #b3261e;
+}
+
+.dark .model-problem {
+  color: #ff8a80;
+}
+
+.model-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--system-fill-strong);
+  overflow: hidden;
+}
+
+.model-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--blue);
+  transition: width 300ms ease-out;
+}
+
+.settings-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--muted-text);
+  transition: background-color 120ms ease;
+}
+
+.settings-icon-button:hover {
+  background: var(--selected);
+  color: rgb(var(--gray-900));
 }
 
 /* Older settings cards adopt the grouped-list look */
@@ -791,6 +894,40 @@ button:focus:not(:focus-visible) {
   border: 1px solid var(--card-border);
   background-color: var(--selected);
   color: rgb(var(--gray-900));
+}
+
+/* One look for every pop-up list in Settings, the native one and the app's
+   own: a quiet filled field with the two small arrows of a macOS pop-up button */
+.settings-pane select,
+.settings-pane button[role="combobox"] {
+  height: 30px;
+  padding: 0 28px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--card-border);
+  background-color: var(--selected);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 10px 14px;
+  box-shadow: none;
+  font-size: 13px;
+  color: rgb(var(--gray-900));
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.settings-pane button[role="combobox"] > svg {
+  display: none;
+}
+
+/* A long name ends with an ellipsis instead of being cut mid-word */
+.settings-pane button[role="combobox"] > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 
 .settings-pane select:focus,
@@ -2344,8 +2481,6 @@ kbd {
   overflow-wrap: anywhere;
 }
 .tv-name-line .tv-name-pill {
-  white-space: normal;
-  text-align: right;
   border-radius: 10px;
 }
 .tv-copy-speaker {
@@ -2371,14 +2506,25 @@ kbd {
   background: var(--selected);
   color: var(--text, inherit);
 }
+/* «Спікер 1» and «назвати»: side by side where they fit, else the second
+   under the first; each part stays whole, so nothing is left hanging */
 .tv-name-pill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 5px;
+  max-width: 100%;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.3;
   color: var(--muted-text);
   border: 1px dashed var(--muted-text);
   border-radius: 999px;
   padding: 1px 8px;
   white-space: nowrap;
+}
+.tv-name-pill-act {
+  font-weight: 400;
 }
 .tv-time {
   font-size: 12px;
@@ -3556,25 +3702,20 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 16px 18px;
+  padding: 16px 20px;
   font-size: 13px;
   color: var(--muted-text);
 }
 .memory-tile b {
   font-size: 28px;
   font-weight: 700;
-  color: var(--text-strong, inherit);
+  color: rgb(var(--gray-900));
   letter-spacing: -0.5px;
   font-variant-numeric: tabular-nums;
 }
 .memory-tile-label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-.memory-tile-empty {
-  padding-top: 10px;
 }
 .memory-table {
   width: 100%;

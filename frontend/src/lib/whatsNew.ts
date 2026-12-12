@@ -1,0 +1,147 @@
+/**
+ * «Що нового»: what each version brought, in the words of the person who
+ * uses the app (not of the code). The window shows it once after an update
+ * and any time from Довідка → «Що нового».
+ *
+ * Every release adds its entry at the top: a Rust test (whats_new.rs) fails
+ * when the app's version has none. Three to six points, each a short title
+ * and one or two plain sentences; the most useful change first.
+ */
+
+export type WhatsNewIcon = 'speakers' | 'document' | 'mic' | 'settings' | 'privacy' | 'news' | 'report' | 'flag' | 'server' | 'lock';
+
+export interface WhatsNewItem {
+  icon: WhatsNewIcon;
+  title: string;
+  text: string;
+}
+
+export interface WhatsNewRelease {
+  version: string;
+  /** ISO date of the release */
+  date: string;
+  items: WhatsNewItem[];
+}
+
+/** Newest first */
+export const RELEASES: WhatsNewRelease[] = [
+  {
+    version: '0.4.18',
+    date: '2026-12-12',
+    items: [
+      {
+        icon: 'speakers',
+        title: 'Спікери розпізнаються після кожного запису',
+        text: 'Якщо запис зупинено одночасно з вікна Meet і з головного вікна, стенограма більше не виходить без спікерів.',
+      },
+      {
+        icon: 'document',
+        title: 'Документи створюються по черзі',
+        text: 'Поки готується документ однієї наради, наступний чекає з позначкою «Документ у черзі». Раніше два документи одночасно могли не створитися.',
+      },
+      {
+        icon: 'mic',
+        title: 'Мікрофон як у macOS',
+        text: 'Запис іде з мікрофона, який активний у macOS: підключили навушники перед нарадою, і Протокол записує з них. Назву мікрофона видно на екрані запису.',
+      },
+      {
+        icon: 'settings',
+        title: 'Налаштування: одразу повністю і в одному стилі',
+        text: 'Розділ з’являється цілим, а не частинами. Моделі та пристрої показано такими самими рядками, як решту налаштувань.',
+      },
+      {
+        icon: 'privacy',
+        title: 'У звіті немає назв пристроїв',
+        text: 'Назви навушників та інших пристроїв, де часто є ім’я власника, не потрапляють у журнал і звіт.',
+      },
+      {
+        icon: 'news',
+        title: 'Вікно «Що нового»',
+        text: 'Після кожного оновлення це вікно показує, що змінилося. Відкрити його знову: Довідка → «Що нового».',
+      },
+    ],
+  },
+  {
+    version: '0.4.17',
+    date: '2026-12-12',
+    items: [
+      {
+        icon: 'server',
+        title: 'Звіт на сервер організації однією кнопкою',
+        text: 'Після підключення в Налаштуваннях → Конфіденційність у формі звіту з’являється кнопка «Надіслати».',
+      },
+      {
+        icon: 'lock',
+        title: 'Звіт шифрується на цьому Mac',
+        text: 'Прочитати його може лише сервер організації. Без коду підключення програма нічого не надсилає.',
+      },
+    ],
+  },
+  {
+    version: '0.4.16',
+    date: '2026-12-11',
+    items: [
+      {
+        icon: 'report',
+        title: 'Єдиний звіт про роботу програми',
+        text: 'Довідка → «Звіт про роботу програми…» збирає один файл без звуку, текстів і назв нарад.',
+      },
+      {
+        icon: 'flag',
+        title: 'Прапорець «Позначити проблему»',
+        text: 'Кнопка вгорі бічної панелі або ⇧⌘P: коротко описати, що мало статися і що сталося.',
+      },
+    ],
+  },
+];
+
+const SEEN_KEY = 'protokol-whats-new-seen';
+export const OPEN_EVENT = 'protokol:whats-new';
+
+/** 0.4.18 vs 0.4.9: by numbers, not by letters */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+export function seenVersion(): string | null {
+  try {
+    return localStorage.getItem(SEEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function markSeen(version: string) {
+  try {
+    if (version) localStorage.setItem(SEEN_KEY, version);
+  } catch {
+    /* the window then shows again after the next start */
+  }
+}
+
+/**
+ * What to show after an update to `current`: every release newer than the
+ * one seen last (a person who skipped versions sees them all). With nothing
+ * seen yet (an update from a version older than this window), the current
+ * release alone.
+ */
+export function releasesToShow(current: string, seen: string | null, all: WhatsNewRelease[] = RELEASES): WhatsNewRelease[] {
+  if (!current || seen === current) return [];
+  const upTo = all.filter((r) => compareVersions(r.version, current) <= 0);
+  if (!seen) return upTo.slice(0, 1).filter((r) => r.version === current);
+  // An older copy opened after a newer one: nothing new to tell
+  if (compareVersions(seen, current) > 0) return [];
+  return upTo.filter((r) => compareVersions(r.version, seen) > 0);
+}
+
+/** «12 грудня 2026» */
+export function releaseDate(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*р\.$/, '');
+}

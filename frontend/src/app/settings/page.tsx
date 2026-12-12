@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import { Settings2, Bell, Brain, HardDrive, Shield, Mic, AudioLines, FileText, CalendarDays, Palette, Video, Info as InfoIcon, ChevronLeft } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, whenSettled } from '@/lib/settingsInvoke';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { TranscriptSettings } from '@/components/TranscriptSettings';
 import { RecordingSettings } from '@/components/RecordingSettings';
@@ -64,6 +64,25 @@ const MERGED_SECTIONS: Record<string, SectionValue> = {
   types: 'document',
 };
 
+/** Longest a section stays hidden while its data comes in; slower values then fill their rows */
+const REVEAL_MAX_MS = 500;
+
+/**
+ * A section appears whole: hidden until the data its parts asked for on
+ * opening is in and drawn (usually a few tens of ms), not part now and the
+ * rest a moment later. The effect runs after its children's, so their first
+ * calls are already under way.
+ */
+function WholeSection({ children }: { children: React.ReactNode }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => whenSettled(() => setShown(true), REVEAL_MAX_MS), []);
+  return (
+    <div className={`settings-pane max-w-[680px] flex flex-col gap-5 pb-8 pr-2 ${shown ? '' : 'invisible'}`} aria-busy={!shown}>
+      {children}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   return (
     <Suspense fallback={null}>
@@ -117,7 +136,7 @@ function SettingsContent() {
     // the section, which then gets the whole width
     <div className="@container h-full min-h-0 flex flex-col">
       <header data-tauri-drag-region data-notice-anchor className="flex-none px-6 @[720px]:px-8 pt-8 pb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <h1 data-tauri-drag-region className="text-[28px] font-bold tracking-[-0.5px] text-gray-900">Налаштування</h1>
+        <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Налаштування</h1>
         <label className="@[720px]:hidden flex items-center gap-2 text-[13px] text-[color:var(--muted-text)]">
           Розділ
           <select
@@ -162,23 +181,23 @@ function SettingsContent() {
 
         {/* The only scroll container on this screen */}
         <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden custom-scrollbar" key={`${active}-${view?.title ?? ''}`}>
-          <div className="settings-pane max-w-[680px] flex flex-col gap-5 pb-8 pr-2">
+          <WholeSection>
             {view ? (
               <>
                 <button
                   type="button"
-                  className="self-start -ml-1 -mb-3 inline-flex h-7 items-center gap-1 rounded-lg px-1 text-[13px] text-[color:var(--blue)] hover:bg-[var(--hover)]"
+                  className="self-start ml-3 -mb-3 inline-flex h-7 items-center gap-1 rounded-lg px-1 text-[13px] text-[color:var(--blue)] hover:bg-[var(--hover)]"
                   onClick={() => router.push(`/settings?section=${view.section}`)}
                 >
                   <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                   {current.label}
                 </button>
-                <h2 className="text-xl font-bold text-gray-900">{view.title}</h2>
+                <h2 className="settings-title">{view.title}</h2>
                 {viewName === 'history' && <LearningHistory />}
                 {viewName === 'quality' && <LearningQuality />}
               </>
             ) : (
-              <h2 className="text-xl font-bold text-gray-900">{current.label}</h2>
+              <h2 className="settings-title">{current.label}</h2>
             )}
             {!view && active === 'general' && <GeneralSettings />}
             {!view && active === 'notifications' && <NotificationsSettings />}
@@ -208,7 +227,7 @@ function SettingsContent() {
             {!view && active === 'storage' && <StorageSettings />}
             {!view && active === 'privacy' && <PrivacySettings />}
             {!view && active === 'about' && <About checkNow={checkNow} />}
-          </div>
+          </WholeSection>
         </div>
       </div>
     </div>

@@ -30,6 +30,9 @@ export function JournalBridge() {
     let unlisten: (() => void) | undefined;
     void import('@tauri-apps/api/event').then(({ listen }) =>
       listen<JournalMark>('journal-mark', (e) => {
+        // The flag button in the window opens the report form with the same press:
+        // a notice there would cover the form's buttons and offer what is already open
+        if (e.payload.source === 'window') return;
         toast.success(`Позначку №${e.payload.n} додано до журналу`, {
           description: 'Коли буде зручно, опишіть проблему і збережіть звіт.',
           duration: 8000,

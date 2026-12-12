@@ -70,6 +70,16 @@ export function DocumentProgress({ meetingId }: { meetingId?: string }) {
   const mine = progress && (!meetingId || progress.meetingId === meetingId) ? progress : null;
   const plan = mine?.plan ?? null;
   const stage = mine?.stage ?? '';
+  // One document at a time: this one waits for another meeting's
+  if (meetingId && progress?.waiting?.includes(meetingId)) {
+    return (
+      <div className="w-72 text-center" role="status">
+        <p className="text-sm font-semibold text-gray-900">Документ у черзі</p>
+        <p className="mt-1 text-sm text-[color:var(--muted-text)]">Спершу створюється документ іншої наради, потім цей.</p>
+        <p className="mt-2 text-xs text-[color:var(--muted-text)]">Можна працювати далі.</p>
+      </div>
+    );
+  }
 
   if (!plan) {
     const m = stage.match(/(\d+)\/(\d+)$/);

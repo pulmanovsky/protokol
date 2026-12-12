@@ -340,6 +340,35 @@ async fn get_audio_devices() -> Result<Vec<AudioDevice>, String> {
         .map_err(|e| format!("Failed to list audio devices: {}", e))
 }
 
+/// The devices macOS uses now, which «Як у macOS» records from, and the
+/// microphone of the running recording (it is taken once, at the start)
+#[derive(serde::Serialize)]
+struct CurrentDevices {
+    input: Option<String>,
+    output: Option<String>,
+    recording_input: Option<String>,
+}
+
+/// Settings → Запис shows them under «Як у macOS», the recording screen
+/// shows the microphone in use. Asked on a side thread
+/// with a time limit: a stuck virtual audio driver must not hang the window.
+#[tauri::command]
+async fn get_default_audio_devices() -> CurrentDevices {
+    let found = tokio::task::spawn_blocking(|| {
+        audio::devices::lookup::within(std::time::Duration::from_secs(2), "Default audio devices", || {
+            (
+                audio::devices::microphone::default_input_device().ok().map(|d| d.name),
+                audio::devices::speakers::default_output_device().ok().map(|d| d.name),
+            )
+        })
+    })
+    .await
+    .ok()
+    .flatten();
+    let (input, output) = found.unwrap_or((None, None));
+    CurrentDevices { input, output, recording_input: audio::recording_commands::live_microphone_name() }
+}
+
 #[tauri::command]
 async fn trigger_microphone_permission() -> Result<bool, String> {
     // macOS's question may stay on the screen for a while
@@ -748,6 +777,7 @@ pub fn run() {
             parakeet_engine::commands::open_parakeet_models_folder,
             // Parallel processing commands
             get_audio_devices,
+            get_default_audio_devices,
             trigger_microphone_permission,
             start_recording_with_devices_and_meeting,
             start_audio_level_monitoring,

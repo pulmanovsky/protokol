@@ -230,7 +230,7 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
     const ok = !!sent.sent_at;
     return (
       <>
-        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1">
+        <div className="scroll-fade min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1 pb-5">
           <div className="flex flex-col gap-3 text-[13px] leading-relaxed">
             {ok ? (
               <p className="flex items-center gap-2 font-semibold">
@@ -280,7 +280,7 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
     const fileName = saved.path.split('/').pop() ?? '';
     return (
       <>
-        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1">
+        <div className="scroll-fade min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1 pb-5">
           <div className="flex flex-col gap-3 text-[13px] leading-relaxed">
             <p className="font-semibold">Звіт збережено на робочому столі</p>
             <div className="settings-list">
@@ -338,7 +338,7 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
 
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1">
+      <div className="scroll-fade min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1 pb-5">
         <div className="flex flex-col gap-3.5">
           {general ? (
             <p className="text-[13px] leading-relaxed">

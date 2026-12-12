@@ -108,6 +108,14 @@ fn finalize_recording_start() {
 static RECORDING_MANAGER: Mutex<Option<RecordingManager>> = Mutex::new(None);
 static TRANSCRIPTION_TASK: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
+/// The microphone the running recording takes sound from; `None` when nothing
+/// is recorded. Never waits: start and stop hold the manager for a moment, and
+/// a window that asks then gets `None` and asks again later.
+pub fn live_microphone_name() -> Option<String> {
+    let manager = RECORDING_MANAGER.try_lock().ok()?;
+    manager.as_ref()?.get_state().get_microphone_device().map(|d| d.name.clone())
+}
+
 // Listener ID for proper cleanup - prevents microphone from staying active after recording stops
 static TRANSCRIPT_LISTENER_ID: Mutex<Option<tauri::EventId>> = Mutex::new(None);
 

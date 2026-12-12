@@ -1,14 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { listen } from '@tauri-apps/api/event';
-import { Button } from '@/components/ui/button';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { cn } from '@/lib/utils';
-import { Download, RefreshCw, BadgeAlert, Trash2 } from 'lucide-react';
 import { toast } from '@/lib/notice';
-import { formatSummaryModelSizeLabelFromMb } from '@/lib/onboarding-summary-model';
+import { ModelRow, sizeText, type ModelRowState } from '@/components/settings/ModelRow';
 
 interface ModelInfo {
   name: string;
@@ -32,12 +28,15 @@ interface DownloadProgressInfo {
 interface BuiltInModelManagerProps {
   selectedModel: string;
   onModelSelect: (model: string) => void;
+  /** The person pressed «Вибрати» (not a choice made for them while the list loads) */
+  onModelChosen?: (model: string) => void;
   layout?: 'inline' | 'dialog';
 }
 
 export function BuiltInModelManager({
   selectedModel,
   onModelSelect,
+  onModelChosen,
   layout = 'inline',
 }: BuiltInModelManagerProps) {
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -46,6 +45,13 @@ export function BuiltInModelManager({
   const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
   const [downloadProgressInfo, setDownloadProgressInfo] = useState<Record<string, DownloadProgressInfo>>({});
   const [downloadingModels, setDownloadingModels] = useState<Set<string>>(new Set());
+  // The one model advised for this Mac (by its memory); null until the answer is in
+  const [recommended, setRecommended] = useState<string | null>(null);
+  useEffect(() => {
+    invoke<string>('builtin_ai_get_recommended_model')
+      .then(setRecommended)
+      .catch(() => setRecommended(''));
+  }, []);
 
   const fetchModels = async () => {
     try {
@@ -254,239 +260,54 @@ export function BuiltInModelManager({
     }
   };
 
-  // Don't show loading spinner if we have downloads in progress - show the model list instead
-  if (isLoading && downloadingModels.size === 0) {
+  // While the list is read nothing is drawn: the settings section appears whole
+  if (!hasFetched || recommended === null || (isLoading && downloadingModels.size === 0)) return null;
+
+  if (models.length === 0) {
     return (
-      <div className="text-center py-8 text-muted-foreground">
-        <RefreshCw className="mx-auto h-8 w-8 animate-spin mb-2" />
-        Завантаження моделей…
+      <div className="settings-block">
+        <p className="settings-sub">Вбудованих моделей не знайдено.</p>
       </div>
     );
   }
 
-  // Only show "no models" message after fetch has completed
-  if (hasFetched && models.length === 0) {
-    return (
-      <Alert>
-        <AlertDescription>
-          Моделей не знайдено. Завантажте модель, щоб створювати документи на цьому Mac.
-        </AlertDescription>
-      </Alert>
-    );
-  }
+  // The advised model first, the rest as the app offers them: the same order on every start
+  const ordered = [...models].sort((a, b) => Number(b.name === recommended) - Number(a.name === recommended));
+  const rows = ordered.map((model) => {
+        const downloading = downloadingModels.has(model.name);
+        const info = downloadProgressInfo[model.name];
+        const available = model.status.type === 'available';
+        const damaged = model.status.type === 'corrupted';
+        const failed = model.status.type === 'error';
+        const chosen = selectedModel === model.name;
+        const state: ModelRowState = downloading ? 'downloading' : damaged ? 'damaged' : failed ? 'failed' : !available ? 'missing' : chosen ? 'used' : 'ready';
+        return (
+          <ModelRow
+            key={model.name}
+            name={model.display_name || model.name}
+            note={`${model.description ? `${model.description.replace(/\.$/, '')} · ` : ''}${sizeText(model.size_mb)}`}
+            recommended={model.name === recommended}
+            state={state}
+            progress={downloadProgress[model.name]}
+            progressText={info && info.totalMb > 0 ? `${sizeText(info.downloadedMb)} з ${sizeText(info.totalMb)}` : undefined}
+            problem={
+              damaged
+                ? 'Файл моделі пошкоджено'
+                : failed
+                  ? 'Модель не завантажилася'
+                  : chosen && state === 'missing'
+                    ? 'Вибрану модель не завантажено: документ не створиться'
+                    : undefined
+            }
+            onUse={() => (onModelChosen ? onModelChosen(model.name) : onModelSelect(model.name))}
+            onDownload={() => downloadModel(model.name)}
+            onCancel={() => cancelDownload(model.name)}
+            onDelete={chosen && available ? undefined : () => deleteModel(model.name)}
+          />
+        );
+  });
 
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-4">
-        <h4 className="text-sm font-bold">Вбудовані моделі</h4>
-      </div>
-
-      <div
-        className={cn(
-          'grid gap-4',
-          layout === 'dialog' && 'max-h-[50vh] overflow-y-auto pr-2 pb-2'
-        )}
-      >
-        {models.map((model) => {
-          const progress = downloadProgress[model.name];
-          const progressInfo = downloadProgressInfo[model.name];
-          const modelIsDownloading = downloadingModels.has(model.name);
-          const isAvailable = model.status.type === 'available';
-          const isNotDownloaded = model.status.type === 'not_downloaded';
-          const isCorrupted = model.status.type === 'corrupted';
-          const isError = model.status.type === 'error';
-
-          return (
-            <div
-              key={model.name}
-              className={cn(
-                'p-4 rounded-lg border transition-colors',
-                modelIsDownloading
-                  ? 'bg-white border-gray-200'
-                  : 'bg-card',
-                selectedModel === model.name
-                  ? 'ring-2 ring-gray-800 border-gray-800'
-                  : 'border-gray-200 hover:border-gray-300',
-                isAvailable && !modelIsDownloading && 'cursor-pointer'
-              )}
-              onClick={() => {
-                if (isAvailable && !modelIsDownloading) {
-                  onModelSelect(model.name);
-                }
-              }}
-            >
-            <div className="space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="min-w-0 break-words text-base font-bold leading-snug text-gray-900">{model.display_name || model.name}</span>
-                    {isAvailable && (
-                      <>
-                        <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-green-600">
-                          <span className="h-2 w-2 rounded-full bg-green-600"></span>
-                          Готова
-                        </span>
-                        {selectedModel === model.name && (
-                          <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-                            Вибрано
-                          </span>
-                        )}
-                      </>
-                    )}
-                    {isCorrupted && (
-                      <span className="flex shrink-0 items-center gap-1 rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
-                        <BadgeAlert className="h-3 w-3" />
-                        Пошкоджено
-                      </span>
-                    )}
-                    {isError && (
-                      <span className="shrink-0 rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
-                        Error
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:ml-4 sm:w-auto sm:justify-end">
-                  {/* Not Downloaded - Show Download button */}
-                  {isNotDownloaded && !modelIsDownloading && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-w-[100px]"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        downloadModel(model.name);
-                      }}
-                    >
-                      <Download className="mr-2 h-4 w-4" />
-                      Завантажити
-                    </Button>
-                  )}
-                  {/* Downloading - Show Cancel button */}
-                  {modelIsDownloading && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-w-[100px]"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        cancelDownload(model.name);
-                      }}
-                    >
-                      Скасувати
-                    </Button>
-                  )}
-                  {/* Error - Show Retry button */}
-                  {isError && !modelIsDownloading && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-w-[100px]"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        downloadModel(model.name);
-                      }}
-                    >
-                      <RefreshCw className="mr-2 h-4 w-4" />
-                      Повторити
-                    </Button>
-                  )}
-                  {/* Corrupted - Show both Retry and Delete buttons */}
-                  {isCorrupted && !modelIsDownloading && (
-                    <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          downloadModel(model.name);
-                        }}
-                      >
-                        <RefreshCw className="mr-2 h-4 w-4" />
-                        Повторити
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteModel(model.name);
-                        }}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Видалити
-                      </Button>
-                    </>
-                  )}
-                  {/* Available - Show small trash icon (only if not currently selected) */}
-                  {isAvailable && !modelIsDownloading && selectedModel !== model.name && (
-                    <button
-                      className="p-2 rounded hover:bg-gray-100 transition-colors text-gray-500 hover:text-red-600"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        deleteModel(model.name);
-                      }}
-                      title="Видалити модель"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="text-sm text-gray-600">
-                {model.description && (
-                  <p className="mb-1">{model.description}</p>
-                )}
-                {(isError || isCorrupted) && (
-                  <p className="mb-1 text-xs text-red-600">
-                    {isError && typeof model.status === 'object' && 'Error' in model.status
-                      ? (model.status as any).Error
-                      : isCorrupted
-                      ? 'Файл пошкоджено. Завантажте ще раз або видаліть.'
-                      : 'Сталася помилка'}
-                  </p>
-                )}
-                <div className="text-xs text-gray-500">
-                  <span>{formatSummaryModelSizeLabelFromMb(model.size_mb)} • {model.context_size} токенів</span>
-                </div>
-                </div>
-              </div>
-
-              {/* Download progress bar */}
-              {modelIsDownloading && progress !== undefined && (
-                <div className="mt-3 pt-3 border-t border-gray-200">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm font-medium text-gray-900">Завантаження…</span>
-                    <span className="text-sm font-semibold text-gray-900">
-                      {Math.round(progress)}%
-                    </span>
-                  </div>
-                  <div className="text-sm text-gray-600 mb-2">
-                    {progressInfo?.totalMb > 0 ? (
-                      <>
-                        {progressInfo.downloadedMb.toFixed(1)} MiB / {progressInfo.totalMb.toFixed(1)} MiB
-                        {progressInfo.speedMbps > 0 && (
-                          <span className="ml-2 text-gray-500">
-                            ({progressInfo.speedMbps.toFixed(1)} MiB/s)
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <span>{formatSummaryModelSizeLabelFromMb(model.size_mb)}</span>
-                    )}
-                  </div>
-                  <div className="w-full h-2.5 bg-gray-200 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-gray-800 to-gray-900 rounded-full transition-all duration-300"
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+  // In Settings the rows join the group's own list (a hairline between each);
+  // in the meeting's window a long list scrolls inside the sheet
+  return layout === 'dialog' ? <div className="max-h-[50vh] overflow-y-auto border-t border-[color:var(--hairline)]">{rows}</div> : <>{rows}</>;
 }

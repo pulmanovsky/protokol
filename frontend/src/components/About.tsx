@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { getVersion } from '@tauri-apps/api/app';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import Image from 'next/image';
 import { UpdateSettings } from './settings/UpdateSettings';
+import { OPEN_EVENT as WHATS_NEW_EVENT } from '@/lib/whatsNew';
 import { SettingsGroup, SettingsLinkRow } from './settings/SettingsGroup';
 import { FEEDBACK_REPO, openFeedback } from '@/lib/feedback';
 
@@ -53,6 +54,7 @@ export function About({ checkNow = false }: { checkNow?: boolean }) {
                 title="Інформація"
                 help="Створено на основі відкритого проєкту Meetily (Zackriya Solutions)."
             >
+                <SettingsLinkRow label="Що нового" onClick={() => window.dispatchEvent(new CustomEvent(WHATS_NEW_EVENT))} />
                 <SettingsLinkRow label="Приватність і дані" external onClick={() => openLink(`${FEEDBACK_REPO}/blob/main/PRIVACY_POLICY.md`)} />
                 <SettingsLinkRow label="Ліцензії відкритого коду" external onClick={() => openLink(`${FEEDBACK_REPO}/blob/main/THIRD_PARTY_NOTICES.md`)} />
                 <SettingsLinkRow label="Сторінка проєкту на GitHub" external onClick={() => openLink(FEEDBACK_REPO)} />

@@ -125,14 +125,10 @@ export function MemoryPanel({ version, onChanged }: { version: number; onChanged
         </section>
         <section className="card memory-tile">
           <span className="memory-tile-label">Документ</span>
-          {examples > 0 ? (
-            <>
-              <b>{examples}</b>
-              <span>{plural(examples, 'приклад', 'приклади', 'прикладів')} із затверджених документів</span>
-            </>
-          ) : (
-            <span className="memory-tile-empty">З&apos;являться після «Затвердити»</span>
-          )}
+          {/* The same three lines as the other tiles, so the numbers stand on one line */}
+          <b>{examples}</b>
+          <span>{plural(examples, 'приклад', 'приклади', 'прикладів')} із затверджених документів</span>
+          {examples === 0 && <span>З&apos;являться після «Затвердити»</span>}
         </section>
       </div>
 

@@ -3,7 +3,7 @@ import { confirmNative } from '@/lib/confirm';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { toast } from '@/lib/notice';
 import { ChevronDown, ChevronRight, FileDown, GripVertical, Plus, X } from 'lucide-react';
 import { plural } from '@/lib/plural';

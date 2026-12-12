@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSidebar } from './Sidebar/SidebarProvider';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { Button } from '@/components/ui/button';
 import { useOllamaDownload } from '@/contexts/OllamaDownloadContext';
 import { BuiltInModelManager } from '@/components/BuiltInModelManager';
@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/command';
 import { cn, isOllamaNotInstalledError } from '@/lib/utils';
 import { toast } from '@/lib/notice';
+import { SettingsRow } from '@/components/settings/SettingsGroup';
 
 export interface ModelConfig {
   provider: 'ollama' | 'builtin-ai';
@@ -88,6 +89,17 @@ export function ModelSettingsModal({
 
   // Built-in AI models state
   const [builtinAiModels, setBuiltinAiModels] = useState<any[]>([]);
+
+  // What is saved now, to show «Зберегти» in Settings only while the choice
+  // on the screen differs from it (the parent reads the saved choice before
+  // this block is shown, and tells of a choice saved elsewhere)
+  const choiceKey = (c: ModelConfig) => `${c.provider}|${c.model}|${c.ollamaEndpoint ?? ''}`;
+  const savedChoice = useRef(choiceKey(modelConfig));
+  const unsaved =
+    choiceKey({
+      ...modelConfig,
+      ollamaEndpoint: modelConfig.provider === 'ollama' ? ollamaEndpoint.trim() || null : modelConfig.ollamaEndpoint ?? null,
+    }) !== savedChoice.current;
 
   // Cache models by endpoint to avoid refetching when reverting endpoint changes
   const modelsCache = useRef<Map<string, OllamaModel[]>>(new Map());
@@ -348,18 +360,20 @@ export function ModelSettingsModal({
                 }
   };
 
-  const handleSave = async () => {
-    if (modelConfig.provider === 'ollama' && !isLocalEndpoint(ollamaEndpoint)) {
+  const handleSave = async (next?: ModelConfig) => {
+    const base = next ?? modelConfig;
+    if (base.provider === 'ollama' && !isLocalEndpoint(ollamaEndpoint)) {
       toast.error('Ollama можна використовувати лише на цьому комп’ютері (localhost)');
       return;
     }
     const updatedConfig = {
-      ...modelConfig,
+      ...base,
       apiKey: null,
-      ollamaEndpoint: modelConfig.provider === 'ollama'
+      ollamaEndpoint: base.provider === 'ollama'
         ? (ollamaEndpoint.trim() || null)
-        : (modelConfig.ollamaEndpoint || null),
+        : (base.ollamaEndpoint || null),
     };
+    savedChoice.current = choiceKey(updatedConfig);
     setModelConfig(updatedConfig);
     console.log('ModelSettingsModal - handleSave - Updated ModelConfig:', updatedConfig);
 
@@ -477,20 +491,17 @@ export function ModelSettingsModal({
   });
 
   return (
-    <div>
-      <div className="flex justify-between items-center mb-4">
-        <h3 className="text-lg font-semibold">Модель</h3>
-      </div>
-
-      <div className="space-y-4">
-        <div>
-          <Label>Модель для документа</Label>
-          <div className="flex space-x-2 mt-1">
+    // In Settings these are rows of the «Модель для документа» group; in the
+    // meeting's window the same rows stand as a list of their own
+    <div className={layout === 'dialog' ? 'settings-pane flex flex-col gap-3' : undefined}>
+      {layout === 'dialog' && <h3 className="settings-title pr-8">Модель для документа</h3>}
+      <div className={layout === 'dialog' ? 'settings-list' : undefined}>
+        <SettingsRow label="Джерело моделі">
             <Select
               value={modelConfig.provider}
               onValueChange={handleProviderChange}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-[220px]">
                 <SelectValue placeholder="Оберіть джерело" />
               </SelectTrigger>
               <SelectContent className="max-h-64 overflow-y-auto">
@@ -546,11 +557,10 @@ export function ModelSettingsModal({
                 </PopoverContent>
               </Popover>
             )}
-          </div>
-        </div>
+        </SettingsRow>
 
         {modelConfig.provider === 'ollama' && (
-          <div>
+          <div className="settings-block">
             <div
               className="flex items-center justify-between cursor-pointer py-2"
               onClick={() => setIsEndpointSectionCollapsed(!isEndpointSectionCollapsed)}
@@ -565,8 +575,8 @@ export function ModelSettingsModal({
 
             {!isEndpointSectionCollapsed && (
               <>
-                <p className="text-sm text-muted-foreground mt-1 mb-2">
-                  Leave empty or enter a custom endpoint (e.g., http://x.yy.zz:11434)
+                <p className="settings-sub mt-1 mb-2">
+                  Порожнє поле означає звичайну адресу Ollama на цьому Mac: http://localhost:11434
                 </p>
                 <div className="flex gap-2 mt-1">
                   <div className="relative flex-1">
@@ -628,9 +638,9 @@ export function ModelSettingsModal({
         )}
 
         {modelConfig.provider === 'ollama' && (
-          <div>
+          <div className="settings-block">
             <div className="flex items-center justify-between mb-4">
-              <h4 className="text-sm font-bold">Моделі Ollama</h4>
+              <h4 className="text-sm font-semibold">Моделі Ollama</h4>
               {lastFetchedEndpoint && models.length > 0 && (
                 <div className="flex items-center gap-2 text-sm">
                   <span className="text-muted-foreground">Зараз:</span>
@@ -795,31 +805,26 @@ export function ModelSettingsModal({
 
         {/* Built-in AI Models Section */}
         {modelConfig.provider === 'builtin-ai' && (
-          <div className="mt-6">
             <BuiltInModelManager
               selectedModel={modelConfig.model}
               layout={layout}
               onModelSelect={(model) =>
                 setModelConfig((prev: ModelConfig) => ({ ...prev, model }))
               }
+              // In Settings «Вибрати» takes effect at once, like every other
+              // setting; the meeting's window closes on «Зберегти»
+              onModelChosen={layout === 'inline' ? (model) => handleSave({ ...modelConfig, provider: 'builtin-ai', model }) : undefined}
             />
+        )}
+
+        {(layout === 'dialog' || unsaved) && (
+          <div className="settings-block flex justify-end">
+            <button type="button" className="sheet-btn sheet-btn-blue h-8 px-4 text-[13px]" onClick={() => handleSave()} disabled={isDoneDisabled}>
+              Зберегти
+            </button>
           </div>
         )}
       </div>
-
-      <div className="mt-6 flex justify-end">
-        <Button
-          className={cn(
-            'px-4 text-sm font-medium text-white rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500',
-            isDoneDisabled ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:opacity-90'
-          )}
-          onClick={() => handleSave()}
-          disabled={isDoneDisabled}
-        >
-          Зберегти
-        </Button>
-      </div>
-
     </div>
   );
 }

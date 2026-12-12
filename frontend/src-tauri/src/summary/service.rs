@@ -33,6 +33,30 @@ struct RegisteredCancellation {
 static CANCELLATION_REGISTRY: LazyLock<Arc<Mutex<HashMap<String, RegisteredCancellation>>>> =
     LazyLock::new(|| Arc::new(Mutex::new(HashMap::new())));
 
+/// One document at a time: the built-in model answers one request at a time,
+/// and two documents side by side made each step wait past its time limit, the
+/// model was restarted and both documents failed
+static ONE_DOCUMENT: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+/// The meeting whose document is being made now (the others wait their turn)
+static MAKING: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Marks a meeting's document as the one being made, until dropped
+struct Making;
+
+impl Making {
+    fn start(meeting_id: &str) -> Self {
+        *MAKING.lock().unwrap_or_else(|e| e.into_inner()) = Some(meeting_id.to_string());
+        Making
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        *MAKING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
 /// Strips the first `#` heading line; returns "" if no `#` is found.
 fn strip_leading_title(markdown: &str) -> String {
     if let Some(hash_pos) = markdown.find('#') {
@@ -236,6 +260,11 @@ impl SummaryService {
         running.into_iter().map(|(id, _)| id.clone()).collect()
     }
 
+    /// The meeting whose document is being made now; the other running ones wait for it
+    pub fn making_meeting() -> Option<String> {
+        MAKING.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// Cancels only the active generation identified by `started_at`.
     pub fn cancel_summary(meeting_id: &str, started_at: DateTime<Utc>) -> bool {
         let registry = CANCELLATION_REGISTRY
@@ -349,6 +378,25 @@ impl SummaryService {
         template_id: String,
         summary_language: Option<String>,
     ) {
+        // Another meeting's document first; «Зупинити» still works while waiting
+        let _turn = match ONE_DOCUMENT.try_lock() {
+            Ok(turn) => turn,
+            Err(_) => {
+                info!("DOC-WAIT another document is being made; this one starts after it");
+                tokio::select! {
+                    turn = ONE_DOCUMENT.lock() => turn,
+                    _ = cancellation_token.cancelled() => {
+                        match SummaryProcessesRepository::update_process_cancelled(&pool, &meeting_id, started_at).await {
+                            Ok(_) => info!("Summary generation was cancelled while waiting for meeting_id: {}", meeting_id),
+                            Err(e) => error!("Failed to update DB status to cancelled for {}: {}", meeting_id, e),
+                        }
+                        Self::cleanup_cancellation_token(&meeting_id, started_at);
+                        return;
+                    }
+                }
+            }
+        };
+        let _making = Making::start(&meeting_id);
         let start_time = Instant::now();
         // The steps of an earlier document are not this one's
         crate::summary::processor::clear_plan();

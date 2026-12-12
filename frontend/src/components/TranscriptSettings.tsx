@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Input } from './ui/input';
 import { Button } from './ui/button';
@@ -98,10 +98,13 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
 
     return (
         <SettingsGroup
-            title="Розпізнавання мовлення"
+            title="Модель розпізнавання"
             help="Розпізнавання працює на цьому Mac. Мова — українська, а слова зі «Словника» підказують правильне написання імен і термінів."
         >
-            <SettingsRow label="Модель розпізнавання">
+            {/* Whisper on this Mac is the only source offered; the row is shown
+                only when an older setup still points elsewhere, to switch back */}
+            {uiProvider !== 'localWhisper' && (
+            <SettingsRow label="Джерело розпізнавання">
                         <div className="flex gap-2 w-[300px]">
                             <Select
                                 value={uiProvider}
@@ -121,7 +124,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 </SelectContent>
                             </Select>
 
-                            {uiProvider !== 'localWhisper' && uiProvider !== 'parakeet' && (
+                            {uiProvider !== 'parakeet' && (
                                 <Select
                                     value={transcriptModelConfig.model}
                                     onValueChange={(value) => {
@@ -142,15 +145,14 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
 
                         </div>
             </SettingsRow>
+            )}
 
                     {uiProvider === 'localWhisper' && (
-                        <SettingsBlock>
                             <ModelManager
                                 selectedModel={transcriptModelConfig.provider === 'localWhisper' ? transcriptModelConfig.model : undefined}
                                 onModelSelect={handleWhisperModelSelect}
                                 autoSave={true}
                             />
-                        </SettingsBlock>
                     )}
 
                     {uiProvider === 'parakeet' && (

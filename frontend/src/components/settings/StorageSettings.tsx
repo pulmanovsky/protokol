@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '@/lib/settingsInvoke';
 import { FolderOpen } from 'lucide-react';
 import { RecordingSettings } from '@/components/RecordingSettings';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
@@ -35,6 +35,9 @@ function UsageBar() {
     invoke<Usage>('api_storage_usage').then(setUsage).catch(() => setUsage(null));
   }, []);
   const total = usage ? usage.audio + usage.models + usage.data : 0;
+  // The bar is the space Protokol uses plus what is still free, so a small
+  // app on a roomy disk shows as a short strip, not as a full disk
+  const whole = usage?.free != null ? total + usage.free : total;
   return (
     <div className="settings-list">
       <div className="settings-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
@@ -42,10 +45,12 @@ function UsageBar() {
           <span>Протокол займає {usage ? formatBytes(total) : '…'}</span>
           {usage?.free != null && <span className="text-[color:var(--muted-text)]">Вільно на диску {formatBytes(usage.free)}</span>}
         </div>
-        <div className="flex h-2.5 rounded-full overflow-hidden bg-[var(--hairline)]" role="img" aria-label="Скільки місця займає кожна частина">
+        <div className="flex h-2.5 rounded-full overflow-hidden bg-[var(--hairline)]" role="img" aria-label="Скільки місця займає Протокол і скільки вільно на диску">
           {usage &&
             total > 0 &&
-            PARTS.map((p) => <span key={p.key} style={{ width: `${(usage[p.key] / total) * 100}%`, background: p.color }} />)}
+            PARTS.filter((p) => usage[p.key] > 0).map((p) => (
+              <span key={p.key} style={{ width: `${(usage[p.key] / whole) * 100}%`, minWidth: 3, background: p.color }} />
+            ))}
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[color:var(--muted-text)]">
           {PARTS.map((p) => (

@@ -283,7 +283,8 @@ const Row = memo(function Row({
             )}
             {unnamed ? (
               <button type="button" className="tv-name-pill" onClick={(e) => onNameClick(id, speaker, e.currentTarget.getBoundingClientRect())}>
-                {speaker ?? 'Хтось'} · назвати
+                <span>{speaker ?? 'Хтось'}</span>{' '}
+                <span className="tv-name-pill-act">назвати</span>
               </button>
             ) : (
               <button type="button" className="tv-name" style={{ color }} onClick={(e) => onNameClick(id, speaker, e.currentTarget.getBoundingClientRect())} title={`${speaker} · змінити, хто говорить у рядку`}>
