@@ -22,7 +22,7 @@ import {
 import { VisuallyHidden } from "@/components/ui/visually-hidden"
 
 import { MessageToast } from '../MessageToast';
-import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents';
+import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT, openAttentionRecords } from '@/lib/meetingEvents';
 import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type RecordStatus } from '@/lib/recordState';
 import { StatusIconOf } from '@/components/RecordStatus';
 import { Input } from '../ui/input';
@@ -669,6 +669,10 @@ const Sidebar: React.FC = () => {
           onChange={(e) => handleSearchChange(e.target.value)}
           placeholder="Пошук у записах"
           aria-label="Пошук у записах"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-gray-500"
         />
         {searchQuery && (
@@ -707,7 +711,7 @@ const Sidebar: React.FC = () => {
               <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-0.5">
                 {waitingItems.map(item => renderMeetingRow(item, false, true))}
                 {waitingMore > 0 && (
-                  <button type="button" onClick={() => router.push('/')} className="nav-row sidebar-row sidebar-more">
+                  <button type="button" onClick={() => openAttentionRecords(router)} className="nav-row sidebar-row sidebar-more">
                     {`Ще ${waitingMore} ${plural(waitingMore, 'запис', 'записи', 'записів')}`}
                   </button>
                 )}

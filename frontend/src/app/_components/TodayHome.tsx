@@ -19,6 +19,7 @@ import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
 import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type NextStep } from '@/lib/recordState';
 import { RecordStatusLine, StatusIconOf } from '@/components/RecordStatus';
 import { openSettings } from '@/lib/settingsWindow';
+import { openAttentionRecords } from '@/lib/meetingEvents';
 
 interface CalendarStatusLite {
   settings?: { ics_url: string | null };
@@ -227,6 +228,8 @@ export function TodayHome() {
             onChange={(e) => setMeetLink(e.target.value)}
             placeholder="Посилання на нараду Google Meet"
             autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
             spellCheck={false}
             className="flex-1 min-w-0 h-9 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
           />
@@ -292,7 +295,7 @@ export function TodayHome() {
             <div className="flex items-baseline justify-between gap-3 mb-1">
               <h2 id="attention-title" className="text-[15px] font-bold text-gray-900">Потребують уваги</h2>
               {waiting.length > ATTENTION_LIMIT && (
-                <button type="button" onClick={() => router.push('/protocols?filter=attention')} className="text-[13px] font-semibold text-[color:var(--blue)] hover:underline">
+                <button type="button" onClick={() => openAttentionRecords(router)} className="text-[13px] font-semibold text-[color:var(--blue)] hover:underline">
                   Усі записи, що потребують уваги
                 </button>
               )}

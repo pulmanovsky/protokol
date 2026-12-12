@@ -5089,7 +5089,10 @@ body.settings-window {
   color: var(--blue);
 }
 
-/* A switch that is on takes the accent colour, as in macOS */
+/* A switch that is on takes the accent colour, as in macOS: everywhere, not only
+   in Settings (the shared bg-primary is near white in the dark theme, so an «on»
+   switch in the sound sources popover looked like an «off» one) */
+button[role="switch"][data-state="checked"],
 .settings-pane button[role="switch"][data-state="checked"] {
   background-color: var(--blue);
 }

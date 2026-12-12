@@ -7,7 +7,7 @@ import { useSidebar, type CurrentMeeting } from '@/components/Sidebar/SidebarPro
 import { useConfig } from '@/contexts/ConfigContext';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { formatTime } from '@/components/CalendarReminder';
-import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents';
+import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT, RECORDS_FILTER_EVENT } from '@/lib/meetingEvents';
 import { SourcePicker } from '@/components/audio/SourcePicker';
 import { popupNativeMenu } from '@/lib/nativeMenu';
 import { recordStatus, refreshRecordStates, useRecordStates, withApproval } from '@/lib/recordState';
@@ -69,9 +69,17 @@ export default function ProtocolsPage() {
   const [filter, setFilter] = useState<Filter>('all');
   const [menu, setMenu] = useState<MenuState | null>(null);
   const now = useMemo(() => new Date(), []);
-  // «Усі записи, що потребують уваги» on «Сьогодні» opens the list filtered
+  // «Усі записи, що потребують уваги» on «Сьогодні» and «Ще N записи» in the sidebar open the list filtered;
+  // the event covers the case when this page is already open
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('filter') === 'attention') setFilter('attention');
+    const onFilter = (e: Event) => {
+      if ((e as CustomEvent).detail !== 'attention') return;
+      setQuery('');
+      setFilter('attention');
+    };
+    window.addEventListener(RECORDS_FILTER_EVENT, onFilter);
+    return () => window.removeEventListener(RECORDS_FILTER_EVENT, onFilter);
   }, []);
   const { states: recordStates, progress: docProgress } = useRecordStates();
   useEffect(() => refreshRecordStates(), []);
@@ -177,6 +185,10 @@ export default function ProtocolsPage() {
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Пошук за назвою"
                   aria-label="Пошук за назвою"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
                   className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
                 />
                 {query && (
