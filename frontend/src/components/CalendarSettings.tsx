@@ -204,7 +204,7 @@ export function CalendarSettings() {
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title="Перед нарадою" help="Перед кожною зустріччю з календаря з'являється нагадування з пропозицією почати запис. Чи нагадувати взагалі, задається в «Сповіщеннях».">
+      <SettingsGroup title="Перед нарадою" help="Перед кожною зустріччю з календаря з'являється нагадування з пропозицією почати запис. Чи нагадувати взагалі, задається нижче на цій вкладці.">
         <SettingsRow label="Нагадувати за" htmlFor="remind-before">
           <select
             id="remind-before"

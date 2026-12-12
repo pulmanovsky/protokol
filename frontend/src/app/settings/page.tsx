@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { Settings2, Bell, Brain, HardDrive, Shield, Mic, AudioLines, FileText, CalendarDays, Palette, Video, Info as InfoIcon, ChevronLeft } from 'lucide-react';
+import { SlidersHorizontal, Mic, CalendarDays, AudioLines, FileText, HardDrive, Info as InfoIcon, ChevronLeft } from 'lucide-react';
 import { invoke, whenSettled } from '@/lib/settingsInvoke';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { TranscriptSettings } from '@/components/TranscriptSettings';
 import { RecordingSettings } from '@/components/RecordingSettings';
 import { GeneralSettings } from '@/components/settings/GeneralSettings';
@@ -22,62 +23,70 @@ import { AppearanceSettings } from '@/components/AppearanceSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 import { LearningHistory } from '@/components/learning/LearningHistory';
 import { LearningQuality } from '@/components/learning/LearningQuality';
+import { SETTINGS_OPEN_EVENT, openInMain } from '@/lib/settingsWindow';
 
-// Sections in the order of the left list (macOS System Settings layout)
+/**
+ * «Налаштування»: a window of their own with seven tabs on top, as in Mail
+ * and Safari (0.4.19; it was twelve sections in a second sidebar). Every
+ * setting has one place; links from other screens use the names below or
+ * the older ones in OLD_SECTIONS.
+ */
 const SECTIONS = [
-  { value: 'general', label: 'Загальні', icon: Settings2 },
-  { value: 'notifications', label: 'Сповіщення', icon: Bell },
+  { value: 'general', label: 'Загальні', icon: SlidersHorizontal },
   { value: 'recording', label: 'Запис', icon: Mic },
-  { value: 'meet', label: 'Google Meet', icon: Video },
+  { value: 'meetings', label: 'Наради', icon: CalendarDays },
   { value: 'transcription', label: 'Стенограма', icon: AudioLines },
-  { value: 'memory', label: "Пам'ять", icon: Brain },
   { value: 'document', label: 'Документ', icon: FileText },
-  { value: 'calendar', label: 'Календар', icon: CalendarDays },
-  { value: 'appearance', label: 'Вигляд', icon: Palette },
-  { value: 'storage', label: 'Сховище', icon: HardDrive },
-  { value: 'privacy', label: 'Конфіденційність', icon: Shield },
+  { value: 'data', label: 'Дані', icon: HardDrive },
   { value: 'about', label: 'Про програму', icon: InfoIcon },
 ] as const;
 
 type SectionValue = (typeof SECTIONS)[number]['value'];
 
-// Older links used ?tab=<name>
-const LEGACY_TABS: Record<string, SectionValue> = {
-  general: 'general',
-  recording: 'recording',
+/** Where the sections of 0.4.18 and older went (links from other screens, ?tab= too) */
+const OLD_SECTIONS: Record<string, SectionValue> = {
+  notifications: 'general',
+  appearance: 'general',
+  beta: 'general',
+  meet: 'meetings',
+  calendar: 'meetings',
+  memory: 'transcription',
   Transcriptionmodels: 'transcription',
   summaryModels: 'document',
-  calendar: 'calendar',
-  beta: 'general',
-  about: 'about',
-};
-
-// Pages inside a section (?view=…), with «‹ section» above their title
-const VIEWS: Record<string, { section: SectionValue; title: string }> = {
-  history: { section: 'memory', title: 'Історія донавчання' },
-  quality: { section: 'memory', title: 'Якість розпізнавання' },
-};
-
-// Sections merged in 0.3.11 (links from older screens still work)
-const MERGED_SECTIONS: Record<string, SectionValue> = {
   protocol: 'document',
   types: 'document',
+  storage: 'data',
+  privacy: 'data',
 };
 
-/** Longest a section stays hidden while its data comes in; slower values then fill their rows */
+function sectionOf(name: string | null): SectionValue | null {
+  if (!name) return null;
+  if (SECTIONS.some((s) => s.value === name)) return name as SectionValue;
+  return OLD_SECTIONS[name] ?? null;
+}
+
+// Pages inside a tab (?view=…), with «‹ tab» above their title
+const VIEWS: Record<string, { section: SectionValue; title: string }> = {
+  history: { section: 'transcription', title: 'Історія донавчання' },
+  quality: { section: 'transcription', title: 'Якість розпізнавання' },
+};
+
+const LAST_TAB_KEY = 'protokol-settings-tab';
+
+/** Longest a tab stays hidden while its data comes in; slower values then fill their rows */
 const REVEAL_MAX_MS = 500;
 
 /**
- * A section appears whole: hidden until the data its parts asked for on
- * opening is in and drawn (usually a few tens of ms), not part now and the
- * rest a moment later. The effect runs after its children's, so their first
- * calls are already under way.
+ * A tab appears whole: hidden until the data its parts asked for on opening
+ * is in and drawn (usually a few tens of ms), not part now and the rest a
+ * moment later. The effect runs after its children's, so their first calls
+ * are already under way.
  */
 function WholeSection({ children }: { children: React.ReactNode }) {
   const [shown, setShown] = useState(false);
   useEffect(() => whenSettled(() => setShown(true), REVEAL_MAX_MS), []);
   return (
-    <div className={`settings-pane max-w-[680px] flex flex-col gap-5 pb-8 pr-2 ${shown ? '' : 'invisible'}`} aria-busy={!shown}>
+    <div className={`settings-pane w-full flex flex-col gap-5 pb-5 ${shown ? '' : 'invisible'}`} aria-busy={!shown}>
       {children}
     </div>
   );
@@ -94,20 +103,44 @@ export default function SettingsPage() {
 function SettingsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const tab = searchParams.get('tab');
   const viewName = searchParams.get('view');
-  const section = searchParams.get('section');
-  const requested = (section && MERGED_SECTIONS[section]) || section || (tab ? LEGACY_TABS[tab] : null);
+  const requested = sectionOf(searchParams.get('section') ?? searchParams.get('tab'));
   // «Протокол → Перевірити оновлення…» opens «Про програму» with ?check=1
   const checkNow = searchParams.get('check') === '1';
   const { transcriptModelConfig, setTranscriptModelConfig } = useConfig();
   const [active, setActive] = useState<SectionValue>('general');
 
+  // The tab asked for, or the one open last time (as macOS settings windows do)
   useEffect(() => {
-    if (requested && SECTIONS.some((s) => s.value === requested)) {
-      setActive(requested as SectionValue);
+    if (requested) {
+      setActive(requested);
+      return;
+    }
+    try {
+      const last = sectionOf(localStorage.getItem(LAST_TAB_KEY));
+      if (last) setActive(last);
+    } catch {
+      // the first tab
     }
   }, [requested]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LAST_TAB_KEY, active);
+    } catch {
+      // not kept
+    }
+  }, [active]);
+
+  // ⌘, or a link elsewhere while this window is open: the tab it asked for
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const q = String((e as CustomEvent<string>).detail ?? '');
+      if (q) router.replace(`/settings?${q}`);
+    };
+    window.addEventListener(SETTINGS_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(SETTINGS_OPEN_EVENT, onOpen);
+  }, [router]);
 
   // Load saved transcript configuration on mount
   useEffect(() => {
@@ -131,104 +164,119 @@ function SettingsContent() {
   const current = SECTIONS.find((s) => s.value === active)!;
   const view = viewName && VIEWS[viewName]?.section === active ? VIEWS[viewName] : null;
 
-  return (
-    // Below 720 px of width the list of sections becomes a pop-up menu above
-    // the section, which then gets the whole width
-    <div className="@container h-full min-h-0 flex flex-col">
-      <header data-tauri-drag-region data-notice-anchor className="flex-none px-6 @[720px]:px-8 pt-8 pb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Налаштування</h1>
-        <label className="@[720px]:hidden flex items-center gap-2 text-[13px] text-[color:var(--muted-text)]">
-          Розділ
-          <select
-            className="h-8 px-2.5 text-[13.5px] text-gray-900"
-            value={active}
-            onChange={(e) => {
-              const value = e.target.value as typeof active;
-              if (viewName) router.replace(`/settings?section=${value}`);
-              setActive(value);
-            }}
-          >
-            {SECTIONS.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </header>
+  // The window is titled by its tab, as in macOS
+  useEffect(() => {
+    const title = view ? view.title : current.label;
+    document.title = title;
+    getCurrentWindow()
+      .setTitle(title)
+      .catch(() => {});
+  }, [current.label, view]);
 
-      <div className="flex-1 min-h-0 flex gap-6 px-6 @[720px]:px-8 pb-8">
-        <nav aria-label="Розділи налаштувань" className="hidden @[720px]:flex w-[220px] flex-none flex-col gap-0.5">
+  const pick = (value: SectionValue) => {
+    if (viewName || searchParams.get('section')) router.replace(`/settings?section=${value}`);
+    setActive(value);
+  };
+
+  return (
+    <div className="h-screen min-h-0 flex flex-col relative">
+      {/* Glass only here, on the controls: the tabs float over the content, which scrolls under them */}
+      <header data-tauri-drag-region className="settings-tabs-bar absolute inset-x-0 top-0 z-10">
+        {/* The title on the line of the window buttons (their centre is 16 pt down, measured on macOS 26) */}
+        <div data-tauri-drag-region className="h-[32px] flex items-center justify-center">
+          <span data-tauri-drag-region className="text-[13px] font-semibold text-gray-900">
+            {view ? view.title : current.label}
+          </span>
+        </div>
+        <nav aria-label="Розділи налаштувань" role="tablist" className="flex justify-center gap-1 px-5 pb-1.5 pt-0.5">
           {SECTIONS.map(({ value, label, icon: Icon }) => (
-            <React.Fragment key={value}>
-            {(value === 'recording' || value === 'appearance' || value === 'about') && <div className="h-px bg-[var(--hairline)] mx-2.5 my-2" aria-hidden="true" />}
             <button
+              key={value}
               type="button"
+              role="tab"
+              aria-selected={active === value}
               data-active={active === value}
-              aria-current={active === value ? 'page' : undefined}
-              onClick={() => {
-                if (viewName) router.replace(`/settings?section=${value}`);
-                setActive(value);
-              }}
-              className="nav-row h-8 px-2.5 gap-2.5 text-sm"
+              onClick={() => pick(value)}
+              className="settings-tab"
             >
-              <Icon className="w-4 h-4 flex-shrink-0" />
-              <span className="truncate">{label}</span>
+              <Icon className="w-[22px] h-[22px]" strokeWidth={1.6} aria-hidden="true" />
+              <span>{label}</span>
             </button>
-            </React.Fragment>
           ))}
         </nav>
+      </header>
 
-        {/* The only scroll container on this screen */}
-        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden custom-scrollbar" key={`${active}-${view?.title ?? ''}`}>
-          <WholeSection>
-            {view ? (
-              <>
-                <button
-                  type="button"
-                  className="self-start ml-3 -mb-3 inline-flex h-7 items-center gap-1 rounded-lg px-1 text-[13px] text-[color:var(--blue)] hover:bg-[var(--hover)]"
-                  onClick={() => router.push(`/settings?section=${view.section}`)}
-                >
-                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                  {current.label}
+      {/* The only scroll container in this window */}
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar px-5 pt-[100px]" key={`${active}-${view?.title ?? ''}`}>
+        <WholeSection>
+          {view && (
+            <>
+              <button
+                type="button"
+                className="self-start ml-3 -mb-3 inline-flex h-7 items-center gap-1 rounded-lg px-1 text-[13px] text-[color:var(--blue)] hover:bg-[var(--hover)]"
+                onClick={() => router.push(`/settings?section=${view.section}`)}
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                {current.label}
+              </button>
+              <h2 className="settings-title">{view.title}</h2>
+              {viewName === 'history' && <LearningHistory />}
+              {viewName === 'quality' && <LearningQuality />}
+            </>
+          )}
+          {!view && active === 'general' && (
+            <>
+              <GeneralSettings />
+              <AppearanceSettings />
+              <NotificationsSettings part="background" />
+            </>
+          )}
+          {!view && active === 'recording' && (
+            <>
+              <RecordingSettings />
+              <NotificationsSettings part="recording" />
+              <PrivacySettings part="screen" />
+            </>
+          )}
+          {!view && active === 'meetings' && (
+            <>
+              <CalendarSettings />
+              <NotificationsSettings part="meeting" />
+              <MeetSettings />
+            </>
+          )}
+          {!view && active === 'transcription' && (
+            <>
+              <TranscriptSettings transcriptModelConfig={transcriptModelConfig} setTranscriptModelConfig={setTranscriptModelConfig} />
+              <MemorySettings part="transcription" />
+              <SettingsGroup title="Перегляд і прослуховування">
+                <WordHighlightRow />
+                <ClickWordRow />
+              </SettingsGroup>
+              <p className="settings-help">
+                Слова, люди і правила виправлень зібрані в одному місці:{' '}
+                <button type="button" className="text-[color:var(--blue)] hover:underline" onClick={() => openInMain('/templates')}>
+                  «Словник» у головному вікні.
                 </button>
-                <h2 className="settings-title">{view.title}</h2>
-                {viewName === 'history' && <LearningHistory />}
-                {viewName === 'quality' && <LearningQuality />}
-              </>
-            ) : (
-              <h2 className="settings-title">{current.label}</h2>
-            )}
-            {!view && active === 'general' && <GeneralSettings />}
-            {!view && active === 'notifications' && <NotificationsSettings />}
-            {!view && active === 'recording' && <RecordingSettings />}
-            {!view && active === 'meet' && <MeetSettings />}
-            {!view && active === 'transcription' && (
-              <>
-                <TranscriptSettings
-                  transcriptModelConfig={transcriptModelConfig}
-                  setTranscriptModelConfig={setTranscriptModelConfig}
-                />
-                <SettingsGroup title="Перегляд і прослуховування">
-                  <WordHighlightRow />
-                  <ClickWordRow />
-                </SettingsGroup>
-              </>
-            )}
-            {!view && active === 'document' && (
-              <>
-                <DocumentTemplatesSettings />
-                <SummaryModelSettings />
-              </>
-            )}
-            {!view && active === 'memory' && <MemorySettings />}
-            {!view && active === 'calendar' && <CalendarSettings />}
-            {!view && active === 'appearance' && <AppearanceSettings />}
-            {!view && active === 'storage' && <StorageSettings />}
-            {!view && active === 'privacy' && <PrivacySettings />}
-            {!view && active === 'about' && <About checkNow={checkNow} />}
-          </WholeSection>
-        </div>
+              </p>
+            </>
+          )}
+          {!view && active === 'document' && (
+            <>
+              <DocumentTemplatesSettings />
+              <SummaryModelSettings />
+              <MemorySettings part="document" />
+            </>
+          )}
+          {!view && active === 'data' && (
+            <>
+              <PrivacySettings part="note" />
+              <StorageSettings />
+              <PrivacySettings part="data" />
+            </>
+          )}
+          {!view && active === 'about' && <About checkNow={checkNow} />}
+        </WholeSection>
       </div>
     </div>
   );

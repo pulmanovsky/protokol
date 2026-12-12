@@ -3,6 +3,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { emit, listen } from '@tauri-apps/api/event';
+
+/** A theme chosen in one window (Settings) applies in every window */
+const THEME_EVENT = 'theme-mode-changed';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
@@ -48,7 +52,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
+    let un: (() => void) | undefined;
+    let alive = true;
+    listen<ThemeMode>(THEME_EVENT, (e) => {
+      if (e.payload === 'light' || e.payload === 'dark' || e.payload === 'system') setModeState(e.payload);
+    })
+      .then((f) => {
+        if (alive) un = f;
+        else f();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      un?.();
+      media.removeEventListener('change', onChange);
+    };
   }, []);
 
   const resolved: ResolvedTheme = mode === 'dark' || (mode === 'system' && systemDark) ? 'dark' : 'light';
@@ -75,6 +93,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Not persisted; the choice still applies for this session
     }
+    void emit(THEME_EVENT, next).catch(() => {});
   }, []);
 
   return <ThemeContext.Provider value={{ mode, resolved, setMode }}>{children}</ThemeContext.Provider>;

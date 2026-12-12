@@ -19,6 +19,9 @@
 //!   with participant names replaced by «Учасник 1…N» and Meet's captions
 //!   reduced to their times and word counts;
 //! - `падіння/`: macOS's reports of Protokol's crashes that macOS still keeps;
+//! - `знімки/`: screenshots the person added to the form themselves, made
+//!   smaller and re-encoded in the form, so no metadata of the original file
+//!   comes along (they can show anything that was on the screen);
 //! - `зміст.txt`: the list of files and what is never in a report.
 //!
 //! Never in a report: sound, transcript, document and caption text, meeting titles,
@@ -45,6 +48,12 @@ const STAGING_PREFIX: &str = "protokol-report-";
 const MEETING_JOURNALS_LIMIT: u64 = 150 * 1024 * 1024;
 /// Meet reports of one recording, at most
 const MEET_LIMIT: u64 = 30 * 1024 * 1024;
+/// Screenshots in one report, at most, and the size of one (the form makes them smaller first)
+pub const MAX_IMAGES: usize = 10;
+const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
+/// A picture dropped on the form, at most, before the form makes it smaller
+const MAX_DROPPED_IMAGE: u64 = 60 * 1024 * 1024;
+const IMAGES_DIR: &str = "знімки";
 
 fn new_code() -> String {
     use rand::Rng;
@@ -920,20 +929,83 @@ pub async fn api_report_discard(code: String) {
     }
 }
 
-fn description(code: &str, doing: &str, what: &str, expected: &str, meeting: Option<&str>, marks: &[logfile::Mark]) -> String {
+/// The screenshots already in a prepared report, in order
+fn image_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir.join(IMAGES_DIR))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|n| n.ends_with(".jpg"))
+        .collect();
+    names.sort_by_key(|n| n.trim_start_matches("знімок-").trim_end_matches(".jpg").parse::<u32>().unwrap_or(u32::MAX));
+    names
+}
+
+/// A screenshot made smaller in the form (JPEG, base64) goes into the report
+/// as «знімки/знімок-N.jpg». Only JPEG is taken: the form re-encodes every
+/// picture, so nothing of the original file (its name, place, camera) comes along
+#[tauri::command]
+pub async fn api_report_add_image(code: String, data: String) -> Result<ReportFile, String> {
+    use base64::Engine;
+    if !valid_code(&code) || !staging(&code).is_dir() {
+        return Err("Звіт уже закрито. Почніть знову".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| "Знімок пошкоджено".to_string())?;
+    add_image(&staging(&code), &bytes)
+}
+
+fn add_image(dir: &Path, bytes: &[u8]) -> Result<ReportFile, String> {
+    if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Err("Це не знімок екрана".into());
+    }
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("Знімок завеликий".into());
+    }
+    let have = image_names(dir);
+    if have.len() >= MAX_IMAGES {
+        return Err(format!("У звіті може бути щонайбільше {MAX_IMAGES} знімків"));
+    }
+    let next = have.iter().filter_map(|n| n.trim_start_matches("знімок-").trim_end_matches(".jpg").parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    let name = format!("знімок-{next}.jpg");
+    fs::create_dir_all(dir.join(IMAGES_DIR)).map_err(|e| e.to_string())?;
+    fs::write(dir.join(IMAGES_DIR).join(&name), bytes).map_err(|e| e.to_string())?;
+    Ok(ReportFile { name: format!("{IMAGES_DIR}/{name}"), bytes: bytes.len() as u64, about: "Знімок екрана, доданий вручну".into() })
+}
+
+/// A picture dropped on the open form: its bytes, for the form to make it
+/// smaller. Only picture files, and only one that the person dropped (the
+/// form asks with the path the drop gave)
+#[tauri::command]
+pub async fn api_report_dropped_image(path: String) -> Result<String, String> {
+    use base64::Engine;
+    let p = PathBuf::from(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "heic" | "gif" | "webp" | "tiff" | "tif" | "bmp") {
+        return Err("Можна додати лише зображення".into());
+    }
+    let size = fs::metadata(&p).map_err(|_| "Файл не знайдено".to_string())?.len();
+    if size > MAX_DROPPED_IMAGE {
+        return Err("Зображення завелике".into());
+    }
+    let bytes = tokio::task::spawn_blocking(move || fs::read(&p)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+fn description(code: &str, doing: &str, what: &str, expected: &str, meeting: Option<&str>, marks: &[logfile::Mark], images: usize) -> String {
     let or_dash = |t: &str| if t.trim().is_empty() { "—".to_string() } else { t.trim().to_string() };
-    let mut s = format!(
-        "{}\nСкладено: {}\nПротокол {} (збірка {})\n\nЩо робили:\n{}\n\nЩо мало статися:\n{}\n\nЩо сталося натомість:\n{}\n",
-        report_name(code),
-        local_now(),
-        env!("CARGO_PKG_VERSION"),
-        logfile::BUILD,
-        or_dash(doing),
-        or_dash(expected),
-        or_dash(what)
-    );
+    let head = format!("{}\nСкладено: {}\nПротокол {} (збірка {})\n", report_name(code), local_now(), env!("CARGO_PKG_VERSION"), logfile::BUILD);
+    // Since 0.4.19 the form has one field («Що сталося або що покращити?»)
+    let mut s = if doing.trim().is_empty() && expected.trim().is_empty() {
+        format!("{head}\nОпис:\n{}\n", or_dash(what))
+    } else {
+        format!("{head}\nЩо робили:\n{}\n\nЩо мало статися:\n{}\n\nЩо сталося натомість:\n{}\n", or_dash(doing), or_dash(expected), or_dash(what))
+    };
     if let Some(m) = meeting {
         s.push_str(&format!("\nНарада: {m}\n"));
+    }
+    if images > 0 {
+        s.push_str(&format!("\nЗнімки екрана, додані вручну: {images} (папка «{IMAGES_DIR}»)\n"));
     }
     if !marks.is_empty() {
         s.push_str("\nПозначки «Позначити проблему» (UTC):\n");
@@ -983,13 +1055,16 @@ pub(crate) async fn save_report(code: &str, doing: &str, what: &str, expected: &
         return Err("Звіт уже закрито. Почніть знову".into());
     }
     let marks = logfile::marks_since(logfile::KEEP_DAYS);
-    let text = description(&code, doing, what, expected, meeting_id, &marks);
+    let text = description(&code, doing, what, expected, meeting_id, &marks, image_names(&dir).len());
     fs::write(dir.join("опис.txt"), &text).map_err(|e| e.to_string())?;
     let mut list = format!("{}\n\n", report_name(&code));
     for (rel, bytes) in file_list(&dir) {
         list.push_str(&format!("{rel} — {bytes} Б\n"));
     }
     list.push_str(&format!("\n{NEVER}\n"));
+    if !image_names(&dir).is_empty() {
+        list.push_str("Знімки екрана в папці «знімки» додано вручну: на них може бути все, що було на екрані.\n");
+    }
     fs::write(dir.join("зміст.txt"), list).map_err(|e| e.to_string())?;
 
     fs::create_dir_all(into).map_err(|e| e.to_string())?;
@@ -1163,6 +1238,29 @@ pub async fn api_journal_last_crash() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn screenshots_are_numbered_jpegs_and_capped() {
+        let dir = std::env::temp_dir().join(format!("protokol-report-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(super::add_image(&dir, b"\x89PNG....").is_err(), "only JPEG");
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 0];
+        let first = super::add_image(&dir, &jpeg).unwrap();
+        assert_eq!(first.name, "знімки/знімок-1.jpg");
+        for _ in 1..super::MAX_IMAGES {
+            super::add_image(&dir, &jpeg).unwrap();
+        }
+        assert!(super::add_image(&dir, &jpeg).is_err(), "at most {}", super::MAX_IMAGES);
+        std::fs::remove_file(dir.join("знімки").join("знімок-3.jpg")).unwrap();
+        assert_eq!(super::image_names(&dir).len(), super::MAX_IMAGES - 1);
+        assert_eq!(super::add_image(&dir, &jpeg).unwrap().name, "знімки/знімок-11.jpg");
+        assert_eq!(super::image_names(&dir)[0], "знімок-1.jpg");
+        assert_eq!(super::image_names(&dir).last().unwrap(), "знімок-11.jpg");
+        let text = super::description("ABCD", "", "", "", None, &[], 2);
+        assert!(text.contains("Знімки екрана, додані вручну: 2"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 
     #[test]
     fn settings_keep_switches_and_code_words_only() {
@@ -1259,9 +1357,11 @@ mod tests {
         assert!(!valid_code("0OI1"));
         assert!(!valid_code("../x"));
         assert_eq!(report_name("7K3F"), "Звіт Протоколу ЗВ-7K3F");
-        let d = description("7K3F", "Відкрили «Спікери»", "Не з'явились спікери", "", Some("meeting-1"), &[logfile::Mark { n: 2, t: "2026-11-21T10:42:00Z".into(), note: None, source: "menu".into() }]);
+        let d = description("7K3F", "Відкрили «Спікери»", "Не з'явились спікери", "", Some("meeting-1"), &[logfile::Mark { n: 2, t: "2026-11-21T10:42:00Z".into(), note: None, source: "menu".into() }], 0);
         assert!(d.contains("Що мало статися:\n—"), "{d}");
         assert!(d.contains("Що робили:\nВідкрили «Спікери»") && d.contains("Що сталося натомість:\nНе з'явились"), "{d}");
+        let one = description("7K3F", "", "Вікно не відповідало", "", None, &[], 0);
+        assert!(one.contains("Опис:\nВікно не відповідало") && !one.contains("Що робили"), "{one}");
         assert!(d.contains("#2 2026-11-21T10:42:00Z (menu)"), "{d}");
     }
 

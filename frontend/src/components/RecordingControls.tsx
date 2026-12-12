@@ -339,7 +339,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
           type="button"
           onClick={() => (isPaused ? handleResumeRecording() : handlePauseRecording())}
           disabled={!isRecording || busy}
-          className="secondary-button h-10 px-4 gap-2 text-sm font-semibold disabled:opacity-50"
+          className="secondary-button disabled:opacity-50 ctl-36"
         >
           {isPaused ? <Play size={14} /> : <Pause size={14} />}
           {isPausing ? 'Пауза…' : isResuming ? 'Продовження…' : isPaused ? 'Продовжити' : 'Пауза'}
@@ -350,7 +350,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
             handleStopRecording();
           }}
           disabled={!isRecording || busy}
-          className="accent-button h-10 px-4 gap-2 text-sm font-semibold disabled:opacity-50"
+          className="accent-button disabled:opacity-50 ctl-36"
         >
           <span className="w-[11px] h-[11px] rounded-[3px] bg-current" aria-hidden="true" />
           {isStopping ? 'Завершення…' : 'Завершити запис'}
@@ -374,7 +374,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                 <>
                   <button
                     onClick={handleStartRecording}
-                    className="accent-button w-10 h-10 flex items-center justify-center"
+                    className="accent-button flex items-center justify-center ctl-36 ctl-icon"
                   >
                     <Mic size={16} />
                   </button>
@@ -416,7 +416,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                             handleStartRecording();
                           }}
                           disabled={isStarting || isProcessing || isRecordingDisabled || isValidatingModel || isStartingRecording}
-                          className={`accent-button w-12 h-12 flex items-center justify-center ${isStarting || isProcessing || isValidatingModel || isStartingRecording ? 'opacity-50' : ''
+                          className={`accent-button flex items-center justify-center ctl-36 ctl-icon ${isStarting || isProcessing || isValidatingModel || isStartingRecording ? 'opacity-50' : ''
                             } relative`}
                         >
                           {isValidatingModel || isStartingRecording ? (
@@ -469,7 +469,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                               handleStopRecording();
                             }}
                             disabled={isStopping || isPausing || isResuming || isStartingRecording}
-                            className={`accent-button w-10 h-10 flex items-center justify-center ${isStopping || isPausing || isResuming || isStartingRecording ? 'opacity-50' : ''
+                            className={`accent-button flex items-center justify-center ctl-36 ctl-icon ${isStopping || isPausing || isResuming || isStartingRecording ? 'opacity-50' : ''
                               } relative`}
                           >
                             <Square size={16} />

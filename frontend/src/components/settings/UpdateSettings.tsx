@@ -125,7 +125,7 @@ export function UpdateSettings({ checkNow = false }: { checkNow?: boolean }) {
         }
       >
         {found ? (
-          <button type="button" className="accent-button h-8 rounded-lg px-3 text-sm font-medium" disabled={busy !== ''} onClick={() => void install()}>
+          <button type="button" className="accent-button ctl-28" disabled={busy !== ''} onClick={() => void install()}>
             {busy === 'install' ? 'Встановлення…' : 'Встановити'}
           </button>
         ) : (

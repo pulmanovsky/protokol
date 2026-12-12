@@ -55,7 +55,6 @@ export function FeedbackDialog() {
   const [withMac, setWithMac] = useState(true);
   const [withModels, setWithModels] = useState(true);
   const [preview, setPreview] = useState(false);
-  const [doing, setDoing] = useState('');
   /** «Звіт про роботу програми»: no problem in mind, the same report */
   const [general, setGeneral] = useState(false);
   const [snapshot, setSnapshot] = useState<ReturnType<typeof windowSnapshot> | null>(null);
@@ -81,7 +80,6 @@ export function FeedbackDialog() {
       setDefaults(k);
       setWhat('');
       setExpected('');
-      setDoing('');
       setPreview(false);
       setOpen(true);
     };
@@ -165,8 +163,9 @@ export function FeedbackDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-[640px] max-h-[88vh] flex flex-col">
         <div className="flex items-center justify-between gap-3 pr-6">
-          <DialogTitle>{preview ? 'Текст звернення' : kind === 'problem' && view === 'report' ? (general ? 'Звіт про роботу програми' : 'Повідомити про проблему') : copy.title}</DialogTitle>
-          {!preview && (
+          <DialogTitle>{preview ? 'Текст звернення' : kind === 'problem' && view === 'report' ? 'Надіслати звіт' : copy.title}</DialogTitle>
+          {/* One report form: a suggestion fits its field too, so no switch there */}
+          {!preview && view !== 'report' && (
             <div className="step-switch" role="tablist" aria-label="Тип звернення">
               {(['problem', 'idea'] as const).map((k) => (
                 <button
@@ -197,12 +196,8 @@ export function FeedbackDialog() {
           <ProblemReport
             general={general}
             snapshot={snapshot}
-            doing={doing}
-            setDoing={setDoing}
             what={what}
             setWhat={setWhat}
-            expected={expected}
-            setExpected={setExpected}
             onClose={() => setOpen(false)}
             onPublic={() => {
               setDefaults('problem');
@@ -300,7 +295,7 @@ export function FeedbackDialog() {
               Скасувати
             </button>
           )}
-          <button type="button" className="accent-button h-8 rounded-lg px-3 text-sm font-medium" onClick={() => void send()}>
+          <button type="button" className="accent-button ctl-28" onClick={() => void send()}>
             Відкрити на GitHub
           </button>
         </div>

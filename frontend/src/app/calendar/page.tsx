@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { openSettings } from '@/lib/settingsWindow';
 import { invoke } from '@tauri-apps/api/core';
 import { RefreshCw } from 'lucide-react';
 import { toast } from '@/lib/notice';
@@ -105,15 +106,15 @@ export default function CalendarPage() {
       <div className="flex flex-col gap-6 p-8">
         <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex flex-col gap-0.5">
-            <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Календар</h1>
+            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Календар</h1>
             <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">Зустрічі на сьогодні та наступні два дні</span>
           </div>
           {configured && (
             <div className="flex items-center gap-2.5">
-              <Link href="/settings?section=calendar" className="secondary-button h-10 px-4 text-sm font-semibold">
+              <button type="button" onClick={() => openSettings('section=meetings')} className="secondary-button ctl-28">
                 Налаштувати календар
-              </Link>
-              <button type="button" onClick={refresh} disabled={busy} className="secondary-button h-10 px-4 gap-2 text-sm font-semibold disabled:opacity-50">
+              </button>
+              <button type="button" onClick={refresh} disabled={busy} className="secondary-button disabled:opacity-50 ctl-28">
                 <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
                 Оновити
               </button>
@@ -127,9 +128,9 @@ export default function CalendarPage() {
             <p className="text-sm text-[color:var(--muted-text)] max-w-md">
               Додайте посилання на календар (iCal) або файл .ics, і тут з’являться ваші зустрічі з кнопкою, щоб приєднатися до дзвінка або записати.
             </p>
-            <Link href="/settings?section=calendar" className="accent-button h-11 px-5 text-[15px] font-semibold mt-2">
+            <button type="button" onClick={() => openSettings('section=meetings')} className="accent-button mt-2 ctl-36">
               Налаштувати календар
-            </Link>
+            </button>
           </section>
         ) : (
           days.map(({ offset, date, events }) => (
@@ -156,11 +157,11 @@ export default function CalendarPage() {
                           {past ? (
                             <span className="text-[13px] text-[color:var(--muted-text)]">Минула</span>
                           ) : event.meeting_url ? (
-                            <button type="button" onClick={() => join(event)} className="secondary-button h-9 px-3.5 text-[13px] font-semibold">
+                            <button type="button" onClick={() => join(event)} className="secondary-button ctl-28">
                               {isMeetUrl(event.meeting_url) ? 'Приєднатися в Протоколі' : 'Відкрити дзвінок'}
                             </button>
                           ) : (
-                            <button type="button" onClick={() => record(event)} className="secondary-button h-9 px-3.5 gap-2 text-[13px] font-semibold">
+                            <button type="button" onClick={() => record(event)} className="secondary-button ctl-28">
                               <span className="w-2 h-2 rounded-full record-dot" aria-hidden="true" />
                               Записати
                             </button>

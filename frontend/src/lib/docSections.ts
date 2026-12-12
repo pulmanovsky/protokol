@@ -40,13 +40,17 @@ function plainLine(line: string, withTimes: boolean): string {
   return text.replace(/\*\*/g, '').trim();
 }
 
-/** A section as text to paste: its name, then the points as «– …» */
+/**
+ * A section as text to paste: the points as «– …». A person's part goes
+ * without the name (it is pasted where the person is already named, such as
+ * an agenda item); the overall summary keeps its title
+ */
 export function sectionPlain(section: DocSection, withTimes: boolean): string {
   const body = section.lines.map((l) => {
     const point = bullet(l);
     return point !== undefined ? `– ${plainLine(point, withTimes)}` : plainLine(l, withTimes);
   });
-  return [section.title, ...body].join('\n');
+  return (section.kind === 'speaker' ? body : [section.title, ...body]).join('\n');
 }
 
 /** The times after the points of a whole document (the blocks' own stay) */

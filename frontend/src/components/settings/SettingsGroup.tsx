@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowUpRight, ChevronRight } from 'lucide-react';
 
 /**
  * macOS-style grouped list: optional title above, one card with 44px rows
@@ -82,7 +83,7 @@ export function SettingsLinkRow({
         {sub && <span className="settings-sub">{sub}</span>}
       </span>
       <span className="flex-none text-[color:var(--muted-text)]" aria-hidden="true">
-        {external ? '↗' : '›'}
+        {external ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
       </span>
     </button>
   );

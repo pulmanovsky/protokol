@@ -39,10 +39,10 @@ export default function PageError({ error, reset }: { error: Error & { digest?: 
           Помилку записано в журнал. Записи і документи не змінено. Можна спробувати ще раз або зберегти звіт про проблему.
         </p>
         <div className="flex flex-wrap gap-2 pt-1">
-          <button type="button" onClick={reset} className="accent-button h-[32px] px-3.5 text-[13.5px] font-semibold">
+          <button type="button" onClick={reset} className="accent-button ctl-28">
             Спробувати ще раз
           </button>
-          <button type="button" onClick={() => openFeedback('problem')} className="secondary-button h-[32px] px-3.5 text-[13.5px] font-medium">
+          <button type="button" onClick={() => openFeedback('problem')} className="secondary-button ctl-28">
             Зберегти звіт
           </button>
         </div>

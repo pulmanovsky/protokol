@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@/lib/settingsInvoke';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { openInMain } from '@/lib/settingsWindow';
 import { MeetAccountsDialog, accountsSummary, useMeetAccounts } from '@/components/MeetAccounts';
 import { ChevronRight } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
@@ -27,7 +28,13 @@ function LinkRow({ title, sub, count, onClick }: { title: string; sub: string; c
 }
 
 /** Settings → Пам'ять: what the app learned from corrections and approvals */
-export function MemorySettings() {
+/**
+ * What the app takes from the corrections. Since 0.4.19 in two tabs:
+ * `part="transcription"` (night training, voices) in «Стенограма»,
+ * `part="document"` (examples) in «Документ»; words and rules are in «Словник».
+ */
+export function MemorySettings({ part }: { part?: 'transcription' | 'document' } = {}) {
+  const show = (p: 'transcription' | 'document') => !part || part === p;
   const router = useRouter();
   const searchParams = useSearchParams();
   // «Керувати в «Пам'яті»» (Settings → Google Meet) opens the accounts at once
@@ -69,8 +76,10 @@ export function MemorySettings() {
 
   return (
     <div className="flex flex-col gap-6">
-      <p className="settings-help" style={{ marginTop: -8 }}>Що програма бере з ваших виправлень. Усе зберігається лише на цьому Mac.</p>
+      {!part && <p className="settings-help" style={{ marginTop: -8 }}>Що програма бере з ваших виправлень. Усе зберігається лише на цьому Mac.</p>}
 
+      {show('transcription') && (
+      <>
       <LearningSettings />
 
       <SettingsGroup title="Люди" help="Голос зберігається, коли ви підписуєте спікера в стенограмі.">
@@ -88,7 +97,7 @@ export function MemorySettings() {
           title="Збережені люди"
           sub="Ім'я, посада, зразки голосу, об'єднати двох, «Не пропонувати», «Забути»"
           count={n(people, 'людина', 'людини', 'людей')}
-          onClick={() => router.push('/templates?people=1')}
+          onClick={() => openInMain('/templates?people=1')}
         />
         <LinkRow
           title="Облікові записи Google Meet"
@@ -104,30 +113,36 @@ export function MemorySettings() {
           if (!open) void reloadAccounts();
         }}
       />
+      </>
+      )}
 
+      {!part && (
       <SettingsGroup title="Написання" help="Правило створюється, коли ви виправляєте слово в стенограмі. Імена та скорочення в нових записах виправляються за ним автоматично, такі місця позначено; інші слова підкреслюються з варіантом виправлення.">
         <LinkRow
           title="Слова"
           sub="Як правильно писати імена, посади, абревіатури. Вручну, вивчені автоматично та підказки з останніх записів"
           count={n(words, 'слово', 'слова', 'слів')}
-          onClick={() => router.push('/templates?tab=words')}
+          onClick={() => openInMain('/templates?tab=words')}
         />
         <LinkRow
           title="Правила виправлень"
           sub="Почуто → записується. Звідки взялося, скільки разів застосовано; кожне можна вимкнути або забути"
           count={n(rules, 'правило', 'правила', 'правил')}
-          onClick={() => router.push('/templates')}
+          onClick={() => openInMain('/templates')}
         />
       </SettingsGroup>
+      )}
 
-      <SettingsGroup title="Документ" help="Приклад додається, коли ви затверджуєте документ. За ним нові документи пишуться ближче до вашого стилю.">
+      {show('document') && (
+      <SettingsGroup title={part ? 'Приклади' : 'Документ'} help="Приклад додається, коли ви затверджуєте документ. За ним нові документи пишуться ближче до вашого стилю.">
         <LinkRow
           title="Приклади документів"
           sub="З яких записів, «Забути» для окремого запису"
           count={n(examples, 'приклад', 'приклади', 'прикладів')}
-          onClick={() => router.push('/templates')}
+          onClick={() => openInMain('/templates')}
         />
       </SettingsGroup>
+      )}
     </div>
   );
 }

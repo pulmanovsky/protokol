@@ -25,8 +25,8 @@ export function MuteButton({ muted, onToggle, disabled = false, withShortcut = f
       aria-pressed={muted}
       aria-label={`${label} (⇧⌘M)`}
       title={`${label} (⇧⌘M)`}
-      className={`inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-colors disabled:opacity-50 ${
-        compact ? 'h-8 px-3 text-[13px]' : 'h-10 px-4 text-sm'
+      className={`inline-flex items-center justify-center transition-colors disabled:opacity-50 ${
+        compact ? 'ctl-28' : 'ctl-36'
       } ${
         muted
           ? 'bg-[rgba(229,53,43,0.14)] text-[#B3261E] dark:text-[#FF8A80]'

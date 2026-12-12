@@ -96,7 +96,7 @@ export function DoubtReview({ doubts, lineText, onAccept, onCorrect, onClose }: 
             {doubts.length === 0 ? 'Усе перевірено' : `${Math.min(index + 1, doubts.length)} з ${doubts.length} · слова, у яких розпізнавання не певне`}
           </p>
         </div>
-        <button type="button" aria-label="Закрити" onClick={onClose} className="tool-btn h-8 w-8">
+        <button type="button" aria-label="Закрити" onClick={onClose} className="tool-btn !h-7 !w-7">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -144,7 +144,7 @@ export function DoubtReview({ doubts, lineText, onAccept, onCorrect, onClose }: 
               type="button"
               onClick={() => setIndex(i)}
               data-active={i === index}
-              className="nav-row h-8 w-full justify-between px-2.5 text-sm"
+              className="nav-row h-8 w-full justify-between px-2.5 text-[13px]"
             >
               <span className="truncate">
                 {d.word}

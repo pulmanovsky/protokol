@@ -247,7 +247,7 @@ export async function installEngine(fromFile = false): Promise<boolean> {
     console.warn('learning engine download:', e);
     toast.error('Не вдалося завантажити модуль навчання', {
       id,
-      description: "Перевірте з'єднання з інтернетом. Без інтернету модуль встановлюється з файлу в Налаштуваннях → Пам'ять.",
+      description: "Перевірте з'єднання з інтернетом. Без інтернету модуль встановлюється з файлу в Налаштуваннях → Стенограма.",
     });
     return false;
   } finally {

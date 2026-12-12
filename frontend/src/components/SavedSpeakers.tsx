@@ -83,7 +83,7 @@ export function SpeakersFooter({ children, onDone }: { children?: React.ReactNod
       {children}
       <span className="flex-1" />
       {onDone && (
-        <button type="button" onClick={onDone} className="rounded-full bg-[#1d1d1f] px-5 py-2 text-sm font-semibold text-white dark:bg-[#f2f2f7] dark:text-[#1d1d1f]">
+        <button type="button" onClick={onDone} className="accent-button ctl-28">
           Готово
         </button>
       )}
@@ -277,7 +277,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
     return (
       <>
         <div className={`${SPEAKERS_BODY} items-center justify-center`}>
-          <p className="max-w-sm text-center text-sm text-[color:var(--muted-text)]">
+          <p className="max-w-sm text-center text-[13px] text-[color:var(--muted-text)]">
             Збережених людей поки немає. Імена з&apos;являться тут, щойно у стенограмі підписати голос.
           </p>
         </div>
@@ -299,7 +299,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Пошук за іменем або роллю"
               aria-label="Пошук людини"
-              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[color:var(--muted-text)]"
+              className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
             />
           </label>
           <div className="flex h-[24px] flex-nowrap items-center gap-1" role="radiogroup" aria-label="Кого показати">
@@ -311,7 +311,8 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
                 aria-checked={filter === f.value}
                 title={f.hint}
                 onClick={() => setFilter(f.value)}
-                className={`flex-none whitespace-nowrap rounded-full px-2 py-1 text-xs ${filter === f.value ? 'bg-[var(--blue)] font-medium text-white' : 'bg-[var(--selected)]'}`}
+                className="filter-chip flex-none whitespace-nowrap"
+                data-on={filter === f.value}
               >
                 {f.label}
               </button>
@@ -324,7 +325,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
             <span className="min-w-0 flex-1">
               Схоже, одна людина: <b>«{p.keep}»</b> і <b>«{p.merge}»</b>
             </span>
-            <button type="button" className="rounded-full bg-[var(--card-bg)] px-2.5 py-1 font-medium" onClick={() => mergeInto(p.keep, p.merge)}>
+            <button type="button" className="ctl-28 bg-[var(--card-bg)]" onClick={() => mergeInto(p.keep, p.merge)}>
               Об&apos;єднати
             </button>
             <button
@@ -344,7 +345,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
         ))}
 
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
-          {shown.length === 0 && <p className="px-2 py-3 text-sm text-[color:var(--muted-text)]">Нікого не знайдено</p>}
+          {shown.length === 0 && <p className="px-2 py-3 text-[13px] text-[color:var(--muted-text)]">Нікого не знайдено</p>}
           {shown.map((p) => (
             <div
               key={p.name}
@@ -367,7 +368,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
                 </span>
                 <span className="flex min-w-0 flex-col">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <span className={`truncate text-sm font-medium ${p.suggest ? '' : 'text-[color:var(--muted-text)]'}`}>{p.name}</span>
+                    <span className={`truncate text-[13px] font-medium ${p.suggest ? '' : 'text-[color:var(--muted-text)]'}`}>{p.name}</span>
                     {maybeExtra(p) && <span className="flex-none rounded bg-[rgba(255,149,0,0.16)] px-1.5 text-[10px] font-medium text-[#8a4b00] dark:text-[#ffb340]">зайвий?</span>}
                   </span>
                   <span className="truncate text-xs text-[color:var(--muted-text)]">{meta(p)}</span>
@@ -420,14 +421,14 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
                 onChange={(e) => setRoleDraft(e.target.value)}
                 onBlur={() => roleDraft.trim() !== (person.role ?? '') && set({ role: roleDraft.trim() })}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-                className="min-w-0 bg-transparent text-sm text-[color:var(--muted-text)] outline-none placeholder:text-[color:var(--muted-text)]"
+                className="min-w-0 bg-transparent text-[13px] text-[color:var(--muted-text)] outline-none placeholder:text-[color:var(--muted-text)]"
               />
             </div>
           </div>
 
           {samples.length > 0 && (
             <section className="flex flex-col gap-1.5">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[color:var(--muted-text)]">
+              <h3 className="text-[11px] font-semibold text-[color:var(--muted-text)]">
                 {person.hasVoice ? `Голос · зібрано з ${person.voiceMeetings} ${plural(person.voiceMeetings, 'запису', 'записів', 'записів')}` : 'Записи'}
               </h3>
               <div className="overflow-hidden rounded-xl bg-[var(--card-bg)] shadow-[inset_0_0_0_0.5px_var(--hairline)]">
@@ -443,14 +444,14 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
                       {playing === s.meetingId ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                     </button>
                     <span className={`flex min-w-0 flex-1 flex-col ${s.excluded ? 'opacity-50' : ''}`}>
-                      <span className="truncate text-sm">{s.title}</span>
+                      <span className="truncate text-[13px]">{s.title}</span>
                       <span className="text-xs text-[color:var(--muted-text)]">
                         {day(s.date)}
                         {s.excluded ? ' · не входить до голосу' : ''}
                       </span>
                     </span>
                     {person.hasVoice || s.excluded ? (
-                      <button type="button" onClick={() => exclude(s)} className="flex-none rounded-full bg-[var(--selected)] px-2.5 py-1 text-xs">
+                      <button type="button" onClick={() => exclude(s)} className="secondary-button ctl-24 flex-none">
                         {s.excluded ? 'Повернути' : 'Не цей голос'}
                       </button>
                     ) : null}
@@ -466,7 +467,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
           <div className="overflow-hidden rounded-xl bg-[var(--card-bg)] shadow-[inset_0_0_0_0.5px_var(--hairline)]">
             <label className="flex items-center gap-3 border-b border-[var(--hairline)] px-3.5 py-2.5">
               <span className="flex flex-1 flex-col">
-                <span className="text-sm">Впізнавати за голосом</span>
+                <span className="text-[13px]">Впізнавати за голосом</span>
                 <span className="text-xs text-[color:var(--muted-text)]">
                   {person.hasVoice ? "У нових записах ім'я ставиться автоматично" : "Голос з'явиться, коли людину підписати в записі"}
                 </span>
@@ -475,7 +476,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
             </label>
             <label className="flex items-center gap-3 px-3.5 py-2.5">
               <span className="flex flex-1 flex-col">
-                <span className="text-sm">Пропонувати ім&apos;я</span>
+                <span className="text-[13px]">Пропонувати ім&apos;я</span>
                 <span className="text-xs text-[color:var(--muted-text)]">У списку «Хто говорив?» і підказках</span>
               </span>
               <Switch checked={person.suggest} onCheckedChange={(on) => set({ suggest: on })} aria-label="Пропонувати ім'я" />
@@ -483,13 +484,13 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="rounded-full bg-[var(--selected)] px-3.5 py-1.5 text-sm font-medium" onClick={() => setMergeOpen((o) => !o)} aria-expanded={mergeOpen}>
+            <button type="button" className="secondary-button ctl-28" onClick={() => setMergeOpen((o) => !o)} aria-expanded={mergeOpen}>
               Об&apos;єднати з…
             </button>
             <span className="flex-1" />
             <button
               type="button"
-              className="rounded-full bg-[rgba(255,59,48,0.12)] px-3.5 py-1.5 text-sm font-medium text-[#c4001a] dark:text-[#ff6961]"
+              className="ctl-28 bg-[rgba(255,59,48,0.12)] text-[#c4001a] dark:text-[#ff6961]"
               onClick={() => forget([person.name])}
             >
               Забути людину
@@ -502,7 +503,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
                 {people
                   .filter((p) => p.name !== person.name)
                   .map((p) => (
-                    <button key={p.name} type="button" className="nav-row flex h-8 w-full items-center gap-2 px-2 text-left text-sm" onClick={() => mergeInto(p.name, person.name)}>
+                    <button key={p.name} type="button" className="nav-row flex h-8 w-full items-center gap-2 px-2 text-left text-[13px]" onClick={() => mergeInto(p.name, person.name)}>
                       <Check className="h-3.5 w-3.5 flex-none opacity-0" />
                       <span className="truncate">{p.name}</span>
                     </button>
@@ -517,11 +518,11 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
     <SpeakersFooter onDone={onDone}>
       {chosen.length > 0 ? (
         <>
-          <span className="whitespace-nowrap text-sm font-semibold">Вибрано {chosen.length}</span>
-          <button type="button" className="whitespace-nowrap rounded-full bg-[var(--selected)] px-3.5 py-2 text-sm font-medium" onClick={() => setChosen([])}>
+          <span className="whitespace-nowrap text-[13px] font-semibold">Вибрано {chosen.length}</span>
+          <button type="button" className="secondary-button ctl-28" onClick={() => setChosen([])}>
             Зняти
           </button>
-          <button type="button" className="whitespace-nowrap rounded-full bg-[rgba(255,59,48,0.12)] px-3.5 py-2 text-sm font-medium text-[#c4001a] dark:text-[#ff6961]" onClick={() => forget(chosen)}>
+          <button type="button" className="ctl-28 bg-[rgba(255,59,48,0.12)] text-[#c4001a] dark:text-[#ff6961]" onClick={() => forget(chosen)}>
             Забути вибраних
           </button>
         </>

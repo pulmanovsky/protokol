@@ -151,7 +151,7 @@ export function DocumentProgress({ meetingId }: { meetingId?: string }) {
         <button
           type="button"
           onClick={() => window.dispatchEvent(new CustomEvent(SHOW_TRANSCRIPT_EVENT))}
-          className="accent-button h-[34px] px-3.5 text-[13.5px] font-semibold"
+          className="accent-button ctl-28"
         >
           Перевіряти стенограму
         </button>

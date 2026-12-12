@@ -97,7 +97,7 @@ export function recordStatus(meetingId: string, state: RecordState | undefined, 
     return {
       tone: 'action',
       icon: 'read',
-      chip: started ? `Перевірте стенограму · ${percent(state.read)}` : 'Перевірте стенограму',
+      chip: started ? `Прочитано ${percent(state.read)}` : 'Перевірте стенограму',
       line: started ? `Прочитано ${percent(state.read)} стенограми.` : 'Стенограму ще не перевірено.',
       note: creating ? (queued ? doc.short : progress?.plan?.minutesLeft ? `Документ створюється: ще ≈ ${progress.plan.minutesLeft} хв` : 'Документ створюється') : undefined,
       action: { label: started ? 'Продовжити перевірку' : 'Почати перевірку', step: 'transcript' },

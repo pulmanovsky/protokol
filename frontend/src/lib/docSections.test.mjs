@@ -32,12 +32,13 @@ assert.deepEqual(s.map((x) => [x.kind, x.title, x.lines.length]), [
   ['speaker', 'Спікер 3', 1],
   ['overall', 'Загальний підсумок', 2],
 ]);
-assert.equal(sectionPlain(s[0], false), 'Тестовий Довгий\n– Перше\n– Друге з числом 5.');
-assert.equal(sectionPlain(s[0], true), 'Тестовий Довгий\n– Перше [00:14]\n– Друге з числом 5 [01:02].');
-assert.equal(sectionPlain(s[1], true), 'Спікер 3\n– Третє [02:14 · 12:06]');
+// A person's part is copied without the name
+assert.equal(sectionPlain(s[0], false), '– Перше\n– Друге з числом 5.');
+assert.equal(sectionPlain(s[0], true), '– Перше [00:14]\n– Друге з числом 5 [01:02].');
+assert.equal(sectionPlain(s[1], true), '– Третє [02:14 · 12:06]');
 assert.equal(sectionPlain(s[2], false), 'Загальний підсумок\n– Підсумок один\n– Підсумок два');
 // The old layout of a block
 const old = documentSections('**ВИСТУПИЛИ:** Тестовий [00:14; 14:17]\n\n- Зроблено: робота ⟨14:17⟩\n- Не враховано: «фраза»');
-assert.equal(sectionPlain(old[0], false), 'Тестовий\n– Зроблено: робота\n– Не враховано: «фраза»');
+assert.equal(sectionPlain(old[0], false), '– Зроблено: робота\n– Не враховано: «фраза»');
 assert.equal(withoutPointTimes('**ВИСТУПИЛИ:** Х [00:14] · 2 хв\n\n- Перше [00:14]\n- Друге \\[01:02\\]'), '**ВИСТУПИЛИ:** Х [00:14] · 2 хв\n\n- Перше\n- Друге');
 console.log('ok');

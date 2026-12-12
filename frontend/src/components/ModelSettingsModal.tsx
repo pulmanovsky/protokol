@@ -819,7 +819,7 @@ export function ModelSettingsModal({
 
         {(layout === 'dialog' || unsaved) && (
           <div className="settings-block flex justify-end">
-            <button type="button" className="sheet-btn sheet-btn-blue h-8 px-4 text-[13px]" onClick={() => handleSave()} disabled={isDoneDisabled}>
+            <button type="button" className="sheet-btn sheet-btn-blue" onClick={() => handleSave()} disabled={isDoneDisabled}>
               Зберегти
             </button>
           </div>

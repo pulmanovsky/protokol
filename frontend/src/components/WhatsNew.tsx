@@ -65,7 +65,8 @@ function Release({ release, head }: { release: WhatsNewRelease; head: boolean })
  * The texts come with the app (lib/whatsNew.ts), nothing is asked from the
  * network.
  */
-export function WhatsNew() {
+/** `byItself`: opens after an update without being asked (the main window only) */
+export function WhatsNew({ byItself = true }: { byItself?: boolean } = {}) {
   const { isRecording } = useRecordingState();
   const [version, setVersion] = useState('');
   const [releases, setReleases] = useState<WhatsNewRelease[]>([]);
@@ -81,7 +82,7 @@ export function WhatsNew() {
 
   // After an update, by itself
   useEffect(() => {
-    if (!version) return;
+    if (!version || !byItself) return;
     const fresh = releasesToShow(version, seenVersion());
     if (fresh.length === 0) {
       // A version without an entry, or nothing new: not asked again
@@ -101,7 +102,7 @@ export function WhatsNew() {
     };
     timer = window.setTimeout(look, FIRST_LOOK_MS);
     return () => window.clearTimeout(timer);
-  }, [version]);
+  }, [version, byItself]);
 
   // Довідка → «Що нового»
   useEffect(() => {

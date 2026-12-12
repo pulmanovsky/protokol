@@ -86,9 +86,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&item("menu_privacy", "Приватність і дані", None)?)
         .separator()
         .item(&item("menu_mark", "Позначити проблему", Some("CmdOrCtrl+Shift+P"))?)
-        .item(&item("menu_report", "Повідомити про проблему…", None)?)
-        .item(&item("menu_work_report", "Звіт про роботу програми…", None)?)
-        .item(&item("menu_suggest", "Запропонувати покращення…", None)?)
+        // One report form for a problem, an idea or how the app works (0.4.19)
+        .item(&item("menu_report", "Надіслати звіт…", None)?)
         .separator()
         .item(&item("menu_github", "Сторінка проєкту на GitHub", None)?)
         .build()?;
@@ -195,20 +194,26 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             let _ = std::process::Command::new("open").arg(url).spawn();
             return;
         }
+        "menu_settings" | "menu_about" | "menu_check_updates" => {
+            let query = match id {
+                "menu_about" => "section=about",
+                "menu_check_updates" => "section=about&check=1",
+                _ => "",
+            };
+            if let Err(e) = crate::settings_window::open(app, query) {
+                log::warn!("Settings window: {e}");
+            }
+            return;
+        }
         _ => {}
     }
     let Some(window) = app.get_webview_window("main") else { return };
     let _ = window.show();
     let _ = window.set_focus();
     let js = match id {
-        "menu_settings" => "window.location.assign('/settings')",
-        "menu_about" => "window.location.assign('/settings?section=about')",
-        "menu_check_updates" => "window.location.assign('/settings?section=about&check=1')",
         "menu_import" => "window.dispatchEvent(new CustomEvent('protokol:menu-import'))",
         "menu_whats_new" => "window.dispatchEvent(new CustomEvent('protokol:whats-new'))",
         "menu_report" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'problem' }))",
-        "menu_work_report" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'report' }))",
-        "menu_suggest" => "window.dispatchEvent(new CustomEvent('protokol:feedback', { detail: 'idea' }))",
         "menu_export" => "window.dispatchEvent(new CustomEvent('protokol:menu', { detail: 'export' }))",
         "menu_find" => "window.dispatchEvent(new CustomEvent('protokol:menu', { detail: 'find' }))",
         "menu_sidebar" => "window.dispatchEvent(new CustomEvent('protokol:menu', { detail: 'sidebar' }))",

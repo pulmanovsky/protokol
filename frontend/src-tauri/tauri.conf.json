@@ -1,7 +1,7 @@
 {
     "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
     "productName": "Протокол",
-    "version": "0.4.18",
+    "version": "0.4.19",
     "identifier": "ua.protokol.app",
     "build": {
         "frontendDist": "../out",
@@ -23,7 +23,6 @@
                 "transparent": true,
                 "titleBarStyle": "Overlay",
                 "hiddenTitle": true,
-                "trafficLightPosition": { "x": 15, "y": 26 },
                 "windowEffects": {
                     "effects": ["sidebar"],
                     "state": "followsWindowActiveState"
@@ -49,7 +48,7 @@
                 {
                     "identifier": "main",
                     "description": "Main window capability with file system and media access",
-                    "windows": ["main", "island", "meet"],
+                    "windows": ["main", "island", "meet", "settings"],
                     "permissions": [
                         "core:path:default",
                         "core:event:default",

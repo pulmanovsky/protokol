@@ -41,9 +41,9 @@ interface VoiceSample {
 }
 
 export const AMBER_NOTE = 'bg-[rgba(255,159,10,0.14)] text-[#9a5a00] dark:text-[#ffcf8a]';
-const BTN = 'whitespace-nowrap rounded-full bg-[var(--selected)] px-3.5 py-2 text-sm font-medium disabled:opacity-40';
+const BTN = 'secondary-button ctl-28 disabled:opacity-40';
 const SMALL_BTN = 'whitespace-nowrap rounded-full bg-[var(--card-bg)] px-2.5 py-1 text-xs font-medium';
-const SECTION = 'text-[11px] font-semibold uppercase tracking-wide text-[color:var(--muted-text)]';
+const SECTION = 'text-[11px] font-semibold text-[color:var(--muted-text)]';
 const CARD = 'rounded-xl bg-[var(--card-bg)] shadow-[inset_0_0_0_0.5px_var(--hairline)]';
 
 const LEVEL_TEXT: Record<VoiceMatch['level'], string> = { high: 'висока схожість', medium: 'середня схожість', low: 'низька схожість' };
@@ -262,7 +262,7 @@ export function PersonPicker({
           onChange={(e) => setQuery(e.target.value)}
           placeholder={`Пошук серед ${people.length} ${plural(people.length, 'людини', 'людей', 'людей')}`}
           aria-label="Пошук людини"
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[color:var(--muted-text)]"
+          className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
         />
       </label>
       <div className="max-h-[180px] overflow-y-auto">
@@ -282,7 +282,7 @@ export function PersonPicker({
               type="button"
               onClick={() => setChosen(p.name)}
               onDoubleClick={() => onPick(p.name)}
-              className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm ${chosen === p.name ? 'bg-[var(--blue)] text-white' : 'hover:bg-[var(--card-bg)]'}`}
+              className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] ${chosen === p.name ? 'bg-[var(--blue)] text-white' : 'hover:bg-[var(--card-bg)]'}`}
             >
               <span className="min-w-0 flex-1 truncate">{p.name}</span>
               {tag && <span className={`flex-none text-xs ${chosen === p.name ? 'text-white/80' : 'text-[color:var(--muted-text)]'}`}>{tag}</span>}
@@ -378,7 +378,7 @@ export function MeetSpeakerCard({
   const voiceSection = compared && (
     <section className="flex flex-col gap-1.5">
       <h3 className={SECTION}>Голос</h3>
-      <div className={`${CARD} flex flex-col gap-2 px-3.5 py-2.5 text-sm`}>
+      <div className={`${CARD} flex flex-col gap-2 px-3.5 py-2.5 text-[13px]`}>
         <span>
           Схожий на збережений голос людини <b>{compared.name}</b> · {LEVEL_TEXT[compared.level]}
         </span>
@@ -388,10 +388,10 @@ export function MeetSpeakerCard({
           </span>
         )}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={`${BTN} flex items-center gap-1.5 !py-1.5`} onClick={onPlayClip} disabled={speaker.clip_start == null}>
+          <button type="button" className={`${BTN} flex items-center gap-1.5`} onClick={onPlayClip} disabled={speaker.clip_start == null}>
             {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />} Цей спікер на нараді
           </button>
-          <button type="button" className={`${BTN} flex items-center gap-1.5 !py-1.5`} onClick={() => saved.play(compared.name)}>
+          <button type="button" className={`${BTN} flex items-center gap-1.5`} onClick={() => saved.play(compared.name)}>
             {saved.playing === compared.name ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />} Збережений голос: {compared.name}
           </button>
         </div>
@@ -402,7 +402,7 @@ export function MeetSpeakerCard({
   const accountSection = meet && (
     <section className="flex flex-col gap-1.5">
       <h3 className={SECTION}>Обліковий запис Google Meet</h3>
-      <div className={`${CARD} flex flex-col gap-2 px-3.5 py-2.5 text-sm`}>
+      <div className={`${CARD} flex flex-col gap-2 px-3.5 py-2.5 text-[13px]`}>
         <span className="flex items-center gap-2">
           <b className="min-w-0 truncate">{meet}</b>
           <span className="flex-none text-xs text-[color:var(--muted-text)]">
@@ -420,10 +420,10 @@ export function MeetSpeakerCard({
               {account?.linkedAt ? ` з ${day(account.linkedAt)}` : ''}.
             </span>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={`${BTN} !py-1.5`} onClick={unlink}>
+              <button type="button" className={`${BTN}`} onClick={unlink}>
                 Відв&apos;язати
               </button>
-              <button type="button" className={`${BTN} !py-1.5`} onClick={() => setPicker(picker === 'link' ? null : 'link')} aria-expanded={picker === 'link'}>
+              <button type="button" className={`${BTN}`} onClick={() => setPicker(picker === 'link' ? null : 'link')} aria-expanded={picker === 'link'}>
                 Прив&apos;язати до іншої людини…
               </button>
             </div>
@@ -437,11 +437,11 @@ export function MeetSpeakerCard({
             </span>
             <div className="flex flex-wrap gap-2">
               {speaker.name && (
-                <button type="button" className={`${BTN} !py-1.5`} onClick={() => link(speaker.name!)}>
+                <button type="button" className={`${BTN}`} onClick={() => link(speaker.name!)}>
                   Прив&apos;язати до {speaker.name}
                 </button>
               )}
-              <button type="button" className={`${BTN} !py-1.5`} onClick={() => setPicker(picker === 'link' ? null : 'link')} aria-expanded={picker === 'link'}>
+              <button type="button" className={`${BTN}`} onClick={() => setPicker(picker === 'link' ? null : 'link')} aria-expanded={picker === 'link'}>
                 {speaker.name ? 'До іншої людини…' : "Прив'язати до людини…"}
               </button>
             </div>
@@ -469,7 +469,7 @@ export function MeetSpeakerCard({
 
   // A Meet name waiting for confirmation, or a linked account with an unlike voice
   const suggestion = !speaker.name && speaker.suggested && speaker.name_source && speaker.name_source !== 'voice' && (
-    <div className="flex flex-col gap-2 rounded-xl bg-[var(--blue-tint)] px-3.5 py-2.5 text-sm">
+    <div className="flex flex-col gap-2 rounded-xl bg-[var(--blue-tint)] px-3.5 py-2.5 text-[13px]">
       <span>
         {speaker.name_source === 'meet_link_doubt' ? (
           <>
@@ -496,10 +496,10 @@ export function MeetSpeakerCard({
     <section className="flex flex-col gap-1.5">
       <h3 className={SECTION}>Якщо це не {speaker.name}</h3>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={`${BTN} !py-1.5`} onClick={() => setPicker(picker === 'name' ? null : 'name')} aria-expanded={picker === 'name'}>
+        <button type="button" className={`${BTN}`} onClick={() => setPicker(picker === 'name' ? null : 'name')} aria-expanded={picker === 'name'}>
           Обрати іншу людину…
         </button>
-        <button type="button" className={`${BTN} !py-1.5`} onClick={onNewPerson}>
+        <button type="button" className={`${BTN}`} onClick={onNewPerson}>
           Нова людина…
         </button>
       </div>
@@ -532,7 +532,7 @@ export function MeetSpeakerCard({
       )}
       {picker === 'name' && meet && (
         <span className="text-xs text-[color:var(--muted-text)]">
-          Після вибору обліковий запис Google Meet «{meet}» підписуватиметься цим іменем на наступних нарадах, а голос збережеться в пам&apos;яті. Змінити зв&apos;язку можна в Налаштування → Пам&apos;ять.
+          Після вибору обліковий запис Google Meet «{meet}» підписуватиметься цим іменем на наступних нарадах, а голос збережеться в пам&apos;яті. Змінити зв&apos;язку можна в «Словнику».
         </span>
       )}
       {voiceSection}
@@ -631,7 +631,7 @@ export function MeetLinkSheet({
           Прив&apos;язка робиться один раз. На наступних нарадах ці облікові записи підписуватимуться збереженими іменами одразу.
         </DialogDescription>
         <div className="overflow-hidden rounded-xl border border-[var(--hairline)]">
-          <div className="grid grid-cols-[24px_minmax(0,1fr)_16px_minmax(0,1fr)_150px_28px] items-center gap-2 bg-[var(--selected)] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--muted-text)]">
+          <div className="grid grid-cols-[24px_minmax(0,1fr)_16px_minmax(0,1fr)_150px_28px] items-center gap-2 bg-[var(--selected)] px-3 py-1.5 text-[11px] font-semibold text-[color:var(--muted-text)]">
             <span />
             <span>Обліковий запис у Meet</span>
             <span />
@@ -644,7 +644,7 @@ export function MeetLinkSheet({
               .map((r, i) => ({ r, i }))
               .filter(({ r }) => r.c.reason !== 'shared')
               .map(({ r, i }) => (
-                <div key={r.c.meetName} className="grid grid-cols-[24px_minmax(0,1fr)_16px_minmax(0,1fr)_150px_28px] items-center gap-2 border-t border-[var(--hairline)] px-3 py-2 text-sm">
+                <div key={r.c.meetName} className="grid grid-cols-[24px_minmax(0,1fr)_16px_minmax(0,1fr)_150px_28px] items-center gap-2 border-t border-[var(--hairline)] px-3 py-2 text-[13px]">
                   <input
                     type="checkbox"
                     aria-label={`Прив'язати «${r.c.meetName}»`}
@@ -663,7 +663,7 @@ export function MeetLinkSheet({
                     aria-label={`Людина для «${r.c.meetName}»`}
                     value={r.person}
                     onChange={(e) => update(i, { person: e.target.value })}
-                    className="h-8 min-w-0 rounded-lg bg-[var(--selected)] px-2 text-sm outline-none"
+                    className="h-8 min-w-0 rounded-lg bg-[var(--selected)] px-2 text-[13px] outline-none"
                   >
                     <option value="">Оберіть людину</option>
                     {r.order.map((n) => (
@@ -688,7 +688,7 @@ export function MeetLinkSheet({
             {shared.map(({ c }) => {
               const who = sharedVoices(c.meetName);
               return (
-                <div key={c.meetName} className="flex flex-col border-t border-[var(--hairline)] px-3 py-2 text-sm opacity-60">
+                <div key={c.meetName} className="flex flex-col border-t border-[var(--hairline)] px-3 py-2 text-[13px] opacity-60">
                   <span className="font-medium">
                     {c.meetName} <span className="text-xs font-normal text-[color:var(--muted-text)]">{minutes(c.speechSeconds)} на нараді</span>
                   </span>
@@ -709,7 +709,7 @@ export function MeetLinkSheet({
           </button>
           <button
             type="button"
-            className="whitespace-nowrap rounded-full bg-[var(--blue)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+            className="accent-button ctl-28 disabled:opacity-40"
             disabled={busy || chosen.length === 0}
             onClick={linkAll}
           >

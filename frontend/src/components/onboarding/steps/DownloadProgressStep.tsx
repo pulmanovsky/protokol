@@ -509,7 +509,7 @@ export function DownloadProgressStep() {
           {(title === 'Розпізнавання мовлення' || title === 'Модель для документа') && (
             <button
               onClick={title === 'Розпізнавання мовлення' ? handleRetryDownload : handleRetrySummaryDownload}
-              className="accent-button mt-3 w-full h-9 px-4 text-sm font-medium gap-2"
+              className="accent-button mt-3 w-full ctl-28"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -576,7 +576,7 @@ export function DownloadProgressStep() {
           <Button
             onClick={handleContinue}
             disabled={!parakeetDownloaded || isCompleting}
-            className="accent-button w-full h-11 text-[15px] font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+            className="accent-button w-full disabled:opacity-50 disabled:cursor-not-allowed ctl-36"
           >
             {(isCompleting || !parakeetDownloaded) ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />

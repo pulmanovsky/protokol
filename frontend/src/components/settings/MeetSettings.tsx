@@ -10,6 +10,7 @@ import { confirmNative } from '@/lib/confirm';
 import { loadMeetSettings, type MeetSettingKey, type MeetSettings as Switches } from '@/lib/meet';
 import { plural } from '@/lib/plural';
 import { toast } from '@/lib/notice';
+import { openSettings } from '@/lib/settingsWindow';
 
 interface MeetData {
   meetings: number;
@@ -126,11 +127,11 @@ export function MeetSettings() {
           label={
             <Label
               title="Облікові записи Google Meet і люди"
-              sub={accounts ? `${linked} прив'язано · ${open} без людини. Редагуються в одному місці: «Пам'ять»` : accountsSummary(null)}
+              sub={accounts ? `${linked} прив'язано · ${open} без людини. Редагуються в одному місці: «Словник»` : accountsSummary(null)}
             />
           }
         >
-          <button type="button" className="whitespace-nowrap text-[13px] text-[var(--blue)] hover:underline" onClick={() => router.push('/settings?section=memory&accounts=1')}>
+          <button type="button" className="whitespace-nowrap text-[13px] text-[var(--blue)] hover:underline" onClick={() => openSettings('section=transcription&accounts=1')}>
             Керувати в «Пам&apos;яті» ›
           </button>
         </SettingsRow>
@@ -176,11 +177,11 @@ export function MeetSettings() {
 
       <p className="settings-help" style={{ marginTop: -8 }}>
         Записувати мікрофон і звук комп’ютера:{' '}
-        <button type="button" className="text-[var(--blue)] hover:underline" onClick={() => router.push('/settings?section=recording')}>
+        <button type="button" className="text-[var(--blue)] hover:underline" onClick={() => openSettings('section=recording')}>
           Запис
         </button>
         , як для будь-якої наради. Облікові записи Meet видно також у{' '}
-        <button type="button" className="text-[var(--blue)] hover:underline" onClick={() => router.push('/settings?section=memory')}>
+        <button type="button" className="text-[var(--blue)] hover:underline" onClick={() => openSettings('section=transcription')}>
           Пам&apos;ять
         </button>
         , у картці кожної людини.

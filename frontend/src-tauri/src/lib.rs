@@ -65,6 +65,8 @@ pub mod calendar;
 pub mod whisper_engine;
 pub mod power;
 pub mod island;
+pub mod settings_window;
+pub mod window_shape;
 pub mod meet;
 pub mod quality;
 pub mod learning;
@@ -604,6 +606,10 @@ pub fn run() {
             // The main window can be captured (bug screenshots) unless the user
             // chose to hide it; the saved setting is applied by the UI
             island::apply_content_protection(_app.handle(), false);
+            // The main window takes the large corner of a window with a sidebar
+            if let Some(main) = _app.get_webview_window("main") {
+                window_shape::apply(&main, window_shape::Kind::Main);
+            }
             whisper_engine::commands::set_models_directory(&_app.handle());
 
             // Initialize Whisper engine on startup
@@ -930,6 +936,10 @@ pub fn run() {
             report::api_report_open,
             report::api_report_show_all,
             report::api_report_discard,
+            report::api_report_add_image,
+            settings_window::open_settings_window,
+            settings_window::show_main_window,
+            report::api_report_dropped_image,
             report::api_report_save,
             report::api_report_reveal,
             report::api_report_share,

@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { invoke } from '@/lib/settingsInvoke';
-import { listen } from '@tauri-apps/api/event';
+import { emit, listen } from '@tauri-apps/api/event';
+
+/** The same choice made in another window (Settings) */
+const SHARED_EVENT = 'audio-sources-shared';
 
 /** Which sound sources the next recording uses */
 export interface AudioSources {
@@ -44,6 +47,7 @@ export async function applySources(sources: AudioSources): Promise<void> {
     // The choice still applies for this session
   }
   window.dispatchEvent(new CustomEvent<AudioSources>(CHANGED_EVENT, { detail: sources }));
+  void emit(SHARED_EVENT, sources).catch(() => {});
 }
 
 /** Current source choice, shared by every picker on screen */
@@ -56,7 +60,11 @@ export function useAudioSources(): [AudioSources, (next: AudioSources) => Promis
     applySources(stored).catch((error) => console.error('Failed to apply audio sources', error));
     const onChange = (event: Event) => setSources((event as CustomEvent<AudioSources>).detail);
     window.addEventListener(CHANGED_EVENT, onChange);
-    return () => window.removeEventListener(CHANGED_EVENT, onChange);
+    const unlisten = listen<AudioSources>(SHARED_EVENT, (event) => setSources(event.payload)).catch(() => undefined);
+    return () => {
+      window.removeEventListener(CHANGED_EVENT, onChange);
+      void unlisten.then((fn) => fn?.());
+    };
   }, []);
 
   return [sources, applySources];

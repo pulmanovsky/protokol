@@ -5,8 +5,12 @@ import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import { SelectedDevices } from '@/components/DeviceSelection';
 import { configService, ModelConfig } from '@/services/configService';
 import { invoke } from '@tauri-apps/api/core';
+import { emit, listen } from '@tauri-apps/api/event';
 import { BetaFeatures, BetaFeatureKey, loadBetaFeatures, saveBetaFeatures } from '@/types/betaFeatures';
 import { applySources, readStoredSources } from '@/lib/audioSources';
+
+const SHARED_CONFIG_EVENT = 'config-shared';
+type SharedKey = 'devices' | 'transcript' | 'language' | 'beta';
 
 export interface OllamaModel {
   name: string;
@@ -158,6 +162,20 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   const [isLoadingPreferences, setIsLoadingPreferences] = useState(false);
   const preferencesLoadedRef = useRef(false);
   const isLoadingRef = useRef(false);
+
+  // Settings live in their own window: a choice made there reaches this
+  // window's state too (the recorder here starts with the chosen devices)
+  const windowLabel = useMemo(() => {
+    if (typeof window === 'undefined') return 'main';
+    const w = window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } };
+    return w.__TAURI_INTERNALS__?.metadata?.currentWindow?.label ?? 'main';
+  }, []);
+  const share = useCallback(
+    (key: SharedKey, value: unknown) => {
+      void emit(SHARED_CONFIG_EVENT, { key, value, from: windowLabel }).catch(() => {});
+    },
+    [windowLabel],
+  );
 
   // Load Ollama models (uses saved endpoint, re-runs when endpoint changes after config load)
   useEffect(() => {
@@ -318,11 +336,12 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     setBetaFeatures(prev => {
       const updated = { ...prev, [featureKey]: enabled };
       saveBetaFeatures(updated);
+      share('beta', updated);
 
 
       return updated;
     });
-  }, []);
+  }, [share]);
 
   // Lazy load preference settings (only loads if not already cached)
   const loadPreferences = useCallback(async () => {
@@ -394,7 +413,50 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     invoke('set_language_preference', { language: lang }).catch(err =>
       console.error('Failed to sync language preference to Rust:', err)
     );
-  }, []);
+    share('language', lang);
+  }, [share]);
+
+  const setSelectedDevicesShared = useCallback(
+    (devices: SelectedDevices) => {
+      setSelectedDevices(devices);
+      share('devices', devices);
+    },
+    [share],
+  );
+
+  const setTranscriptModelConfigShared = useCallback(
+    (config: TranscriptModelProps | ((prev: TranscriptModelProps) => TranscriptModelProps)) => {
+      setTranscriptModelConfig((prev) => {
+        const next = typeof config === 'function' ? config(prev) : config;
+        share('transcript', next);
+        return next;
+      });
+    },
+    [share],
+  );
+
+  // The same choices made in another window
+  useEffect(() => {
+    let un: (() => void) | undefined;
+    let alive = true;
+    listen<{ key: SharedKey; value: unknown; from: string }>(SHARED_CONFIG_EVENT, (e) => {
+      const { key, value, from } = e.payload ?? ({} as { key: SharedKey; value: unknown; from: string });
+      if (from === windowLabel) return;
+      if (key === 'devices') setSelectedDevices(value as SelectedDevices);
+      else if (key === 'transcript') setTranscriptModelConfig(value as TranscriptModelProps);
+      else if (key === 'language' && typeof value === 'string') setSelectedLanguage(value);
+      else if (key === 'beta') setBetaFeatures(value as BetaFeatures);
+    })
+      .then((f) => {
+        if (alive) un = f;
+        else f();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      un?.();
+    };
+  }, [windowLabel]);
 
   const value: ConfigContextType = useMemo(() => ({
     modelConfig,
@@ -403,9 +465,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     isAutoSummary,
     toggleIsAutoSummary,
     transcriptModelConfig,
-    setTranscriptModelConfig,
+    setTranscriptModelConfig: setTranscriptModelConfigShared,
     selectedDevices,
-    setSelectedDevices,
+    setSelectedDevices: setSelectedDevicesShared,
     selectedLanguage,
     setSelectedLanguage: handleSetSelectedLanguage,
     showConfidenceIndicator,
@@ -426,7 +488,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     isAutoSummary,
     toggleIsAutoSummary,
     transcriptModelConfig,
+    setTranscriptModelConfigShared,
     selectedDevices,
+    setSelectedDevicesShared,
     selectedLanguage,
     handleSetSelectedLanguage,
     showConfidenceIndicator,

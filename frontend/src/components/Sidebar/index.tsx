@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { Settings, Home, Trash2, Pencil, SearchIcon, X, Upload, FileText, CalendarDays, BookText, PanelLeft } from 'lucide-react';
+import { Settings, Home, Trash2, Pencil, SearchIcon, X, FileText, CalendarDays, BookText, PanelLeft, Flag, ChevronDown, Pause } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
@@ -26,13 +26,28 @@ import { VisuallyHidden } from "@/components/ui/visually-hidden"
 import { MessageToast } from '../MessageToast';
 import Logo from '../Logo';
 import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents';
-import { recordStatus, refreshRecordStates, useRecordStates, withApproval, type RecordStatus } from '@/lib/recordState';
+import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type RecordStatus } from '@/lib/recordState';
 import { RecordStatusLine } from '@/components/RecordStatus';
 import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
-import { popupNativeMenu } from '@/lib/nativeMenu';
-import { FlagIcon } from '@/components/capsule/parts';
+import { popupNativeMenu, type NativeMenuItem } from '@/lib/nativeMenu';
 import { openFeedback } from '@/lib/feedback';
+import { openSettings } from '@/lib/settingsWindow';
+import { openMeet } from '@/lib/meet';
+import { useRecordingClock } from '@/lib/recordingClock';
+import { plural } from '@/lib/plural';
+
+/** Most meetings «Потребують уваги» lists here; the rest are on «Сьогодні» */
+const WAITING_LIMIT = 5;
+
+/** 12:41 under an hour, 1:02:41 after */
+function clockText(total: number): string {
+  const s = Math.max(0, Math.floor(total));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(h > 0 ? 2 : 1, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
 
 interface SidebarItem {
   id: string;
@@ -60,7 +75,13 @@ const Sidebar: React.FC = () => {
   } = useSidebar();
 
   // Get recording state from RecordingStateContext (single source of truth)
-  const { isRecording } = useRecordingState();
+  const { isRecording, isPaused, activeDuration, isStopping, isProcessing, isSaving, isStartingRecording } = useRecordingState();
+  const finishing = isStopping || isProcessing || isSaving;
+  // The time on the recording capsule: the core's count, running on in between
+  const [recordSeconds, setRecordSeconds] = useRecordingClock(isRecording && !isPaused);
+  useEffect(() => {
+    setRecordSeconds(isRecording ? activeDuration ?? 0 : 0);
+  }, [activeDuration, isRecording]); // eslint-disable-line react-hooks/exhaustive-deps
   const { openImportDialog } = useImportDialog();
   const { betaFeatures } = useConfig();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['meetings']));
@@ -448,7 +469,6 @@ const Sidebar: React.FC = () => {
   });
 
   const meetingItems: SidebarItem[] = filteredSidebarItems.find(item => item.id === 'meetings')?.children ?? [];
-  const recentItems = meetingItems.slice(0, 3);
   // Under a recent meeting: what it needs next (lib/recordState)
   const { states: recordStates, progress: docProgress } = useRecordStates();
   useEffect(() => {
@@ -459,6 +479,15 @@ const Sidebar: React.FC = () => {
     return recordStatus(id, withApproval(recordStates[id], m?.status), docProgress);
   };
   const isSearchActive = searchQuery.trim().length > 0;
+  // «Потребують уваги»: only meetings whose next step is the secretary's (as on «Сьогодні»)
+  const waitingAll = meetingItems.filter(item => statusOf(item.id)?.needsAttention);
+  const waitingItems = waitingAll.slice(0, WAITING_LIMIT);
+  const waitingMore = waitingAll.length - waitingItems.length;
+
+  // The window backdrop leaves a hole of this width for the glass (globals.css .window-backdrop)
+  useEffect(() => {
+    document.documentElement.style.setProperty('--sidebar-w', isCollapsed ? '80px' : '212px');
+  }, [isCollapsed]);
 
   // Exactly one item is highlighted, chosen by the current route
   const navItems = [
@@ -467,14 +496,38 @@ const Sidebar: React.FC = () => {
     { id: 'calendar', label: 'Календар', icon: CalendarDays, href: '/calendar', active: !!pathname?.startsWith('/calendar') },
     { id: 'templates', label: 'Словник', icon: BookText, href: '/templates', active: !!pathname?.startsWith('/templates') },
   ].map(item => ({ ...item, onSelect: () => router.push(item.href) }));
-  const isSettingsActive = !!pathname?.startsWith('/settings');
 
-  const openMeeting = (item: SidebarItem) => {
+  const openMeeting = (item: SidebarItem, atStep = false) => {
     setCurrentMeeting({ id: item.id, title: item.title });
-    router.push(`/meeting-details?id=${item.id}`);
+    const step = atStep ? statusOf(item.id)?.action?.step : undefined;
+    // Opens where the work is; «Оновити документ» itself stays a press on the page
+    if (step) openRecordAt(router.push, item.id, step === 'transcript' ? 'transcript' : 'document');
+    else router.push(`/meeting-details?id=${item.id}`);
   };
 
-  const renderMeetingRow = (item: SidebarItem, withActions: boolean) => {
+  // «Новий запис»: a pull-down as «Новий» in Mail and Notes, under the button
+  const openNewMenu = (button: HTMLElement) => {
+    const r = button.getBoundingClientRect();
+    const items: NativeMenuItem[] = [
+      { text: 'Почати запис', action: () => handleRecordingToggle() },
+      { text: 'Google Meet…', action: () => { openMeet(null).catch((error) => toast.error(`${error}`)); } },
+    ];
+    if (betaFeatures.importAndRetranscribe) {
+      items.push('separator', { text: 'Імпортувати аудіо…', accelerator: 'CmdOrCtrl+O', action: () => openImportDialog() });
+    }
+    void popupNativeMenu(items, { x: r.left, y: r.bottom + 4 });
+  };
+  // The same path as the floating island's and the menu bar's «Завершити запис»
+  const finishRecording = () => {
+    void invoke('island_action', { action: 'stop' }).catch((error) => toast.error(`${error}`));
+  };
+  // «Надіслати звіт…» (same name as in Довідка and «Про програму»): the moment is marked in the journal and the report form opens
+  const reportProblem = () => {
+    void invoke('api_journal_mark', { note: null, source: 'window' }).catch(() => {});
+    openFeedback('problem');
+  };
+
+  const renderMeetingRow = (item: SidebarItem, withActions: boolean, atStep = false) => {
     const isActive = currentMeeting?.id === item.id && !!pathname?.includes('/meeting-details');
     const matchingResult = findMatchingSnippet(item.id);
 
@@ -484,8 +537,8 @@ const Sidebar: React.FC = () => {
           role="button"
           tabIndex={0}
           data-active={isActive}
-          onClick={() => openMeeting(item)}
-          onKeyDown={(e) => { if (e.key === 'Enter') openMeeting(item); }}
+          onClick={() => openMeeting(item, atStep)}
+          onKeyDown={(e) => { if (e.key === 'Enter') openMeeting(item, atStep); }}
           onContextMenu={(e) => {
             if (!withActions) return;
             e.preventDefault();
@@ -496,7 +549,7 @@ const Sidebar: React.FC = () => {
               { text: 'Видалити…', action: () => askDelete(item.id) },
             ]);
           }}
-          className={`nav-row ${!withActions && statusOf(item.id) ? 'h-11' : 'h-8'} px-2.5 text-[13px] cursor-pointer`}
+          className={`nav-row ${!withActions && statusOf(item.id) ? 'h-11' : 'h-8'} px-2 text-[13px] cursor-pointer`}
         >
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{item.title}</span>
@@ -530,6 +583,46 @@ const Sidebar: React.FC = () => {
     );
   };
 
+  // While a recording runs: its time (opens the recording) and «Завершити»
+  const renderRecordingCapsule = () => (
+    <div className="sidebar-rec no-drag" data-paused={isPaused}>
+      <button
+        type="button"
+        onClick={() => router.push('/')}
+        className="flex min-w-0 flex-1 items-center gap-2 h-full pl-3 overflow-hidden"
+        aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}
+        title={isPaused ? 'Запис на паузі' : 'Іде запис'}
+      >
+        {isPaused
+          ? <Pause className="w-3 h-3 flex-none fill-current" aria-hidden="true" />
+          : <span className="sidebar-rec-dot" aria-hidden="true" />}
+        <span className={`tabular-nums truncate ${isPaused ? 'text-[color:var(--muted-text)]' : ''}`}>{clockText(recordSeconds)}</span>
+      </button>
+      <button type="button" onClick={finishRecording} disabled={finishing} className="sidebar-rec-stop">
+        {finishing ? 'Завершення…' : 'Завершити'}
+      </button>
+    </div>
+  );
+
+  const renderNewRecord = () =>
+    isRecording ? (
+      renderRecordingCapsule()
+    ) : (
+      <button
+        type="button"
+        onClick={(e) => openNewMenu(e.currentTarget)}
+        disabled={isStartingRecording || finishing}
+        className="sidebar-new no-drag"
+        aria-haspopup="menu"
+      >
+        <span className="sidebar-new-dot" aria-hidden="true" />
+        <span className="flex-1 text-left truncate">
+          {isStartingRecording ? 'Запис починається…' : finishing ? 'Запис завершується…' : 'Новий запис'}
+        </span>
+        <ChevronDown className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
+      </button>
+    );
+
   const renderCollapsed = () => (
     <TooltipProvider>
       <div className="flex flex-col items-center gap-1 px-3 pb-3 flex-1 min-h-0">
@@ -537,6 +630,32 @@ const Sidebar: React.FC = () => {
           <PanelLeft className="w-[18px] h-[18px]" />
         </button>
         <div className="py-2"><Logo isCollapsed /></div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            {isRecording ? (
+              <button type="button" onClick={() => router.push('/')} className="icon-btn" aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}>
+                {isPaused
+                  ? <Pause className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  : <span className="sidebar-rec-dot" aria-hidden="true" />}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => openNewMenu(e.currentTarget)}
+                disabled={isStartingRecording || finishing}
+                className="icon-btn"
+                aria-label="Новий запис"
+                aria-haspopup="menu"
+              >
+                <span className="sidebar-new-dot" aria-hidden="true" />
+              </button>
+            )}
+          </TooltipTrigger>
+          <TooltipContent side="right">
+            <p>{isRecording ? `${isPaused ? 'Запис на паузі' : 'Іде запис'} · ${clockText(recordSeconds)}` : 'Новий запис'}</p>
+          </TooltipContent>
+        </Tooltip>
+        <div className="h-2" aria-hidden="true" />
         {navItems.map(({ id, label, icon: Icon, active, onSelect }) => (
           <Tooltip key={id}>
             <TooltipTrigger asChild>
@@ -556,11 +675,19 @@ const Sidebar: React.FC = () => {
         <div className="mt-auto flex flex-col items-center gap-1">
           <Tooltip>
             <TooltipTrigger asChild>
-              <button type="button" data-active={isSettingsActive} onClick={() => router.push('/settings')} className="icon-btn" aria-label="Налаштування">
+              <button type="button" onClick={reportProblem} className="icon-btn" aria-label="Надіслати звіт…">
+                <Flag className="w-[17px] h-[17px]" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right"><p>Надіслати звіт…</p></TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button type="button" onClick={() => openSettings()} className="icon-btn" aria-label="Налаштування">
                 <Settings className="w-[18px] h-[18px]" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right"><p>Налаштування</p></TooltipContent>
+            <TooltipContent side="right"><p>Налаштування… ⌘,</p></TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -573,7 +700,9 @@ const Sidebar: React.FC = () => {
         <Logo isCollapsed={false} />
       </div>
 
-      <label className="sidebar-search no-drag flex items-center gap-2 h-8 px-2.5 mb-3">
+      <div className="mb-3">{renderNewRecord()}</div>
+
+      <label className="sidebar-search no-drag flex items-center gap-2 h-7 px-2 mb-3">
         <SearchIcon className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
         <input
           type="search"
@@ -593,7 +722,7 @@ const Sidebar: React.FC = () => {
       {!isSearchActive && (
         <nav aria-label="Навігація" className="flex flex-col gap-0.5">
           {navItems.map(({ id, label, icon: Icon, active, onSelect }) => (
-            <button key={id} type="button" data-active={active} onClick={onSelect} className="nav-row h-8 px-2.5 gap-2.5 text-[15px]">
+            <button key={id} type="button" data-active={active} onClick={onSelect} className="nav-row h-8 px-2 gap-2 text-[13px]">
               <Icon className="w-4 h-4 flex-shrink-0" />
               <span className="truncate">{label}</span>
             </button>
@@ -613,21 +742,31 @@ const Sidebar: React.FC = () => {
             </div>
           </>
         ) : (
-          recentItems.length > 0 && (
+          waitingItems.length > 0 && (
             <>
-              <span className="sidebar-section">Нещодавні</span>
-              <div className="flex flex-col gap-0.5">
-                {recentItems.map(item => renderMeetingRow(item, false))}
+              <span className="sidebar-section">Потребують уваги</span>
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-0.5">
+                {waitingItems.map(item => renderMeetingRow(item, false, true))}
+                {waitingMore > 0 && (
+                  <button type="button" onClick={() => router.push('/')} className="nav-row h-7 px-2 text-[12px] text-[color:var(--muted-text)]">
+                    {`Ще ${waitingMore} ${plural(waitingMore, 'запис', 'записи', 'записів')}`}
+                  </button>
+                )}
               </div>
             </>
           )
         )}
       </div>
 
-      <div className="flex flex-col pt-3">
-        <button type="button" data-active={isSettingsActive} onClick={() => router.push('/settings')} className="nav-row h-8 px-2.5 gap-2.5 text-[15px]">
-          <Settings className="w-4 h-4 flex-shrink-0" />
-          <span>Налаштування</span>
+      <div className="flex flex-col gap-0.5 pt-3">
+        <button type="button" onClick={reportProblem} className="nav-row sidebar-foot-row">
+          <Flag className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+          <span className="truncate">Надіслати звіт…</span>
+        </button>
+        <button type="button" onClick={() => openSettings()} className="nav-row sidebar-foot-row">
+          <Settings className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+          <span className="truncate">Налаштування…</span>
+          <span className="ml-auto pl-2 text-[11px] text-[color:var(--muted-text)]">⌘,</span>
         </button>
       </div>
     </div>
@@ -635,29 +774,16 @@ const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className={`sidebar fixed top-2 left-2 bottom-2 z-40 flex flex-col transition-[width] duration-200 ${isCollapsed ? 'w-[74px]' : 'w-[212px]'}`}
+      className={`sidebar fixed top-2 left-2 bottom-2 z-40 flex flex-col transition-[width] duration-200 ${isCollapsed ? 'w-[80px]' : 'w-[212px]'}`}
     >
-      {/* Clean strip for the overlaid traffic lights; nothing else may sit here */}
-      <div className="titlebar h-[44px] flex-shrink-0 flex items-center justify-end px-2" data-tauri-drag-region>
+      {/* Clean strip for the window buttons; only the panel toggle sits at its right.
+          With the unified toolbar (window_shape.rs) macOS puts the buttons'
+          centre 26 pt from the window top: 8 pt inset + 18 = the strip's centre */}
+      <div className="titlebar h-[36px] flex-shrink-0 flex items-center justify-end px-2" data-tauri-drag-region>
         {!isCollapsed && (
-          <>
-            {/* «Повідомити про проблему» from any screen: the moment is marked in the journal and the report form opens */}
-            <button
-              type="button"
-              onClick={() => {
-                void invoke('api_journal_mark', { note: null, source: 'window' }).catch(() => {});
-                openFeedback('problem');
-              }}
-              className="no-drag icon-btn-sm"
-              aria-label="Повідомити про проблему"
-              title="Повідомити про проблему (⇧⌘P лише позначає момент)"
-            >
-              <FlagIcon />
-            </button>
-            <button type="button" onClick={toggleCollapse} className="no-drag icon-btn-sm" aria-label="Згорнути бічну панель">
-              <PanelLeft className="w-4 h-4" />
-            </button>
-          </>
+          <button type="button" onClick={toggleCollapse} className="no-drag icon-btn-sm" aria-label="Згорнути бічну панель">
+            <PanelLeft className="w-4 h-4" />
+          </button>
         )}
       </div>
 
@@ -700,13 +826,13 @@ const Sidebar: React.FC = () => {
           <DialogFooter>
             <button
               onClick={handleEditCancel}
-              className="secondary-button h-10 px-4 text-sm font-semibold"
+              className="secondary-button ctl-28"
             >
               Скасувати
             </button>
             <button
               onClick={handleEditConfirm}
-              className="accent-button h-10 px-4 text-sm font-semibold"
+              className="accent-button ctl-28"
             >
               Зберегти
             </button>

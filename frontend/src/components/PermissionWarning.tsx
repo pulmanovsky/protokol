@@ -54,7 +54,7 @@ export function PermissionWarning({
       </div>
       <div className="flex flex-wrap gap-2 pl-8">
         {isMacOS && needsAccess && (
-          <button type="button" onClick={openAccessGuide} className="secondary-button h-9 px-3.5 gap-2 text-[13px] font-semibold">
+          <button type="button" onClick={openAccessGuide} className="secondary-button ctl-28">
             {hasMicrophone ? <Speaker className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
             Надати доступ
           </button>
@@ -63,7 +63,7 @@ export function PermissionWarning({
           type="button"
           onClick={onRecheck}
           disabled={isRechecking}
-          className="secondary-button h-9 px-3.5 gap-2 text-[13px] font-semibold disabled:opacity-50"
+          className="secondary-button disabled:opacity-50 ctl-28"
         >
           <RefreshCw className={`h-4 w-4 ${isRechecking ? 'animate-spin' : ''}`} />
           Перевірити знову

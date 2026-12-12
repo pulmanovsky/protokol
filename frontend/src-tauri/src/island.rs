@@ -393,11 +393,22 @@ fn dev_capture_allowed() -> bool {
     std::env::var("PROTOKOL_ALLOW_SCREEN_CAPTURE").as_deref() == Ok("1")
 }
 
+/// Whether the main window is hidden from screen capture now (the settings
+/// window follows it)
+static MAIN_PROTECTED: AtomicBool = AtomicBool::new(false);
+
+pub fn main_protected() -> bool {
+    MAIN_PROTECTED.load(Ordering::SeqCst)
+}
+
 pub fn apply_content_protection<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
     let enabled = enabled && !dev_capture_allowed();
-    if let Some(main) = app.get_webview_window("main") {
-        if let Err(e) = main.set_content_protected(enabled) {
-            log::warn!("Failed to set content protection: {e}");
+    MAIN_PROTECTED.store(enabled, Ordering::SeqCst);
+    for label in ["main", crate::settings_window::SETTINGS_LABEL] {
+        if let Some(window) = app.get_webview_window(label) {
+            if let Err(e) = window.set_content_protected(enabled) {
+                log::warn!("Failed to set content protection ({label}): {e}");
+            }
         }
     }
 }

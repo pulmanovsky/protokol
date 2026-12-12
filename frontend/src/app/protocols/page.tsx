@@ -120,7 +120,7 @@ export default function ProtocolsPage() {
       <div className="flex flex-col gap-6 p-6 @[640px]:p-8">
         <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex flex-col gap-0.5">
-            <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Записи</h1>
+            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Записи</h1>
             <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">{countLabel(meetings.length)}{waitingCount > 0 ? `, уваги потребують ${waitingCount}` : ''}</span>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -130,14 +130,14 @@ export default function ProtocolsPage() {
                 onClick={() => openImportDialog()}
                 title="Імпортувати аудіо (⌘O)"
                 aria-label="Імпортувати аудіо"
-                className="secondary-button h-11 w-11 @[640px]:w-auto @[640px]:px-4 gap-2 text-sm font-semibold flex-none"
+                className="secondary-button ctl-36 w-9 px-0 @[640px]:w-auto @[640px]:px-[19px] flex-none"
               >
                 <Upload className="w-4 h-4" />
                 <span className="hidden @[640px]:inline">Імпортувати аудіо</span>
               </button>
             )}
             <SourcePicker className="max-w-[170px] @[640px]:max-w-[260px]" />
-            <button type="button" onClick={handleRecordingToggle} className="record-button h-11 px-5 gap-2.5 text-[15px] font-semibold">
+            <button type="button" onClick={handleRecordingToggle} className="record-button ctl-36">
               <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
               Почати запис
             </button>
@@ -148,7 +148,7 @@ export default function ProtocolsPage() {
           <section className="card px-6 py-12 flex flex-col items-center gap-3 text-center">
             <h2 className="text-lg font-bold text-gray-900">Ще немає записів</h2>
             <p className="text-sm text-[color:var(--muted-text)] max-w-sm">Почніть запис або імпортуйте аудіофайл (можна просто перетягнути його у вікно), і тут з’явиться стенограма з розрізненими спікерами.</p>
-            <button type="button" onClick={handleRecordingToggle} className="record-button h-11 px-5 gap-2.5 text-[15px] font-semibold mt-2">
+            <button type="button" onClick={handleRecordingToggle} className="record-button mt-2 ctl-36">
               <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
               Почати запис
             </button>
@@ -156,15 +156,15 @@ export default function ProtocolsPage() {
         ) : (
           <>
             <div className="flex items-center gap-3 flex-wrap">
-              <label className="sidebar-search flex items-center gap-2 h-9 px-3 w-full max-w-[360px]">
-                <SearchIcon className="w-4 h-4 text-[color:var(--muted-text)] flex-shrink-0" />
+              <label className="sidebar-search flex items-center gap-2 h-7 px-2.5 w-full max-w-[360px]">
+                <SearchIcon className="w-3.5 h-3.5 text-[color:var(--muted-text)] flex-shrink-0" />
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Пошук за назвою"
                   aria-label="Пошук за назвою"
-                  className="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-[color:var(--muted-text)]"
+                  className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
                 />
                 {query && (
                   <button type="button" onClick={() => setQuery('')} aria-label="Очистити пошук" className="text-[color:var(--muted-text)] hover:text-gray-900">
@@ -181,7 +181,7 @@ export default function ProtocolsPage() {
                     aria-checked={filter === f.value}
                     data-active={filter === f.value}
                     onClick={() => setFilter(f.value)}
-                    className="segmented-item h-[30px] px-3.5 text-[13px] font-medium"
+                    className="segmented-item h-6 px-3 text-[13px]"
                   >
                     {f.label}
                   </button>
@@ -219,7 +219,7 @@ export default function ProtocolsPage() {
                               if (!shown) openMenu(m, x, y);
                             });
                           }}
-                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_32px] @[560px]:grid-cols-[minmax(0,1fr)_auto_32px] @[760px]:grid-cols-[minmax(0,1fr)_auto_auto_auto_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
+                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_32px] @[560px]:grid-cols-[minmax(0,1fr)_184px_32px] @[760px]:grid-cols-[minmax(0,1fr)_128px_56px_184px_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
                         >
                           {(() => {
                             const status = statusOf(m);
@@ -229,19 +229,19 @@ export default function ProtocolsPage() {
                             return (
                               <>
                                 <span className="flex flex-col min-w-0">
-                                  <span className="text-[15px] font-semibold text-gray-900 truncate">{m.title}</span>
+                                  <span className="text-[13px] font-semibold text-gray-900 truncate">{m.title}</span>
                                   {/* Wide: the note of a document being made */}
-                                  {status?.note && <span className="hidden @[760px]:block text-[12.5px] text-[color:var(--muted-text)] truncate">{status.note}</span>}
+                                  {status?.note && <span className="hidden @[760px]:block text-[12px] text-[color:var(--muted-text)] truncate">{status.note}</span>}
                                   {/* Middle: the note, else the date and length */}
-                                  <span className="hidden @[560px]:block @[760px]:hidden text-[12.5px] text-[color:var(--muted-text)] truncate">{status?.note ?? whenAndLength}</span>
+                                  <span className="hidden @[560px]:block @[760px]:hidden text-[12px] text-[color:var(--muted-text)] truncate">{status?.note ?? whenAndLength}</span>
                                   {/* Narrow: the status as a short line, then the date */}
-                                  <span className="flex @[560px]:hidden items-center gap-1.5 min-w-0 text-[12.5px] text-[color:var(--muted-text)]">
-                                    {status && <RecordStatusLine status={status} className="text-[12.5px]" />}
+                                  <span className="flex @[560px]:hidden items-center gap-1.5 min-w-0 text-[12px] text-[color:var(--muted-text)]">
+                                    {status && <RecordStatusLine status={status} className="text-[12px]" />}
                                     <span className="truncate flex-none">{status ? `· ${when}` : whenAndLength}</span>
                                   </span>
                                 </span>
-                                <span className="hidden @[760px]:inline text-[13px] text-[color:var(--muted-text)] whitespace-nowrap">{when}</span>
-                                <span className="hidden @[760px]:inline text-[13px] text-[color:var(--muted-text)] whitespace-nowrap tabular-nums w-[72px] text-right">{length}</span>
+                                <span className="hidden @[760px]:inline text-[13px] text-[color:var(--muted-text)] whitespace-nowrap truncate">{when}</span>
+                                <span className="hidden @[760px]:inline text-[13px] text-[color:var(--muted-text)] whitespace-nowrap tabular-nums text-right">{length}</span>
                                 <span className="hidden @[560px]:inline-flex justify-self-end">{status ? <RecordStatusChip status={status} /> : null}</span>
                                 <span aria-hidden="true" />
                               </>
@@ -286,7 +286,7 @@ export default function ProtocolsPage() {
               window.dispatchEvent(new CustomEvent(RENAME_MEETING_EVENT, { detail: { id: menu.meeting.id, title: menu.meeting.title } }));
               setMenu(null);
             }}
-            className="nav-row h-8 px-2.5 gap-2 text-sm"
+            className="nav-row h-8 px-2.5 gap-2 text-[13px]"
           >
             <Pencil className="w-4 h-4" />
             Перейменувати
@@ -298,7 +298,7 @@ export default function ProtocolsPage() {
               window.dispatchEvent(new CustomEvent(DELETE_MEETING_EVENT, { detail: { id: menu.meeting.id } }));
               setMenu(null);
             }}
-            className="nav-row h-8 px-2.5 gap-2 text-sm !text-[#E5352B]"
+            className="nav-row h-8 px-2.5 gap-2 text-[13px] !text-[#E5352B]"
           >
             <Trash2 className="w-4 h-4" />
             Видалити

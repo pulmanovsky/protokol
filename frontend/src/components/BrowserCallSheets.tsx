@@ -119,7 +119,7 @@ export function BrowserCallSheets() {
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="meet.google.com/abc-defg-hij"
-              className="h-9 rounded-lg bg-[var(--card-bg)] px-2.5 text-sm outline-none placeholder:text-[color:var(--muted-text)]"
+              className="h-7 rounded-[6px] bg-[var(--card-bg)] px-2 text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
             />
             {error && <p className="text-[12.5px] text-red-600 dark:text-red-400">{error}</p>}
             <div className="flex justify-end gap-2 mt-1">

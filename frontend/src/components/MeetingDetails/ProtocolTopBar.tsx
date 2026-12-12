@@ -124,7 +124,7 @@ export function ProtocolTopBar({
         </div>
       </div>
 
-      <div className="step-switch" role="tablist" aria-label="Сторінка запису">
+      <div className="step-switch step-switch-lg" role="tablist" aria-label="Сторінка запису">
         <button type="button" role="tab" aria-selected={step === 'transcript'} data-on={step === 'transcript'} onClick={() => onStep('transcript')} title="Стенограма">
           Стенограма
         </button>
@@ -138,7 +138,7 @@ export function ProtocolTopBar({
       {step === 'transcript' && review && review.total > 0 && review.reviewed < review.total && onCheck ? (
         <button
           type="button"
-          className="accent-button protocol-main h-9 gap-1.5 whitespace-nowrap text-[13px] font-semibold"
+          className="accent-button protocol-main whitespace-nowrap ctl-36"
           title={`Перейти до першого неперевіреного рядка · перевірено ${review.reviewed} з ${review.total}`}
           onClick={onCheck}
         >
@@ -149,7 +149,7 @@ export function ProtocolTopBar({
       ) : step === 'transcript' ? (
         <button
           type="button"
-          className="accent-button protocol-main h-9 gap-1.5 whitespace-nowrap text-[13px] font-semibold"
+          className="accent-button protocol-main whitespace-nowrap ctl-36"
           title="Перейти до документа"
           onClick={() => onStep('document')}
         >
@@ -160,7 +160,7 @@ export function ProtocolTopBar({
           type="button"
           onClick={onToggleApproved}
           disabled={!hasProtocol || isSavingStatus}
-          className={`${approved ? 'secondary-button' : 'accent-button'} protocol-main h-9 gap-1.5 whitespace-nowrap text-[13px] font-semibold disabled:opacity-50`}
+          className={`${approved ? 'secondary-button' : 'accent-button'} protocol-main whitespace-nowrap disabled:opacity-50 ctl-36`}
           title={approved ? 'Повернути документ у чернетку' : 'Затвердити документ'}
         >
           {approved ? <Undo2 className="h-4 w-4" /> : <Check className="h-4 w-4" />}

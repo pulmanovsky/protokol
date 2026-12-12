@@ -99,7 +99,7 @@ export function MemoryPanel({ version, onChanged }: { version: number; onChanged
           <div className="flex h-10 items-center gap-4">
             <DialogTitle className="text-xl font-bold">Збережені спікери</DialogTitle>
             <span className="flex-1" />
-            <DialogClose className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--selected)]" aria-label="Закрити">
+            <DialogClose className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--selected)]" aria-label="Закрити">
               <X className="h-4 w-4" />
             </DialogClose>
           </div>

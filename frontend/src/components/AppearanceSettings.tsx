@@ -29,6 +29,8 @@ export function AppearanceSettings() {
 
   return (
     <div className="flex flex-col gap-2">
+      {/* «Вигляд» is a group of «Загальні» since 0.4.19 */}
+      <h3 className="settings-group-title">Вигляд</h3>
       <div className="settings-list">
         <div className="settings-row">
           <span id="appearance-theme">Тема</span>
@@ -41,7 +43,7 @@ export function AppearanceSettings() {
                 aria-checked={mode === value}
                 data-active={mode === value}
                 onClick={() => setMode(value)}
-                className="segmented-item h-7 px-3 gap-1.5 flex items-center text-[13px] font-medium"
+                className="segmented-item h-6 px-3 gap-1.5 flex items-center text-[13px]"
               >
                 <Icon className="w-3.5 h-3.5" />
                 {label}
@@ -68,7 +70,7 @@ export function AppearanceSettings() {
                 aria-checked={size === value}
                 data-active={size === value}
                 onClick={() => setTextSize(value)}
-                className="segmented-item h-7 px-3 flex items-center text-[13px] font-medium"
+                className="segmented-item h-6 px-3 flex items-center text-[13px]"
               >
                 {label}
               </button>

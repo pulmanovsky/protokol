@@ -124,7 +124,7 @@ export function SourcePicker({ disabled = false, align = 'end', className = '' }
         <button
           type="button"
           disabled={disabled}
-          className={cn('secondary-button h-11 px-3.5 gap-2 text-sm font-medium max-w-[260px] disabled:opacity-50', className)}
+          className={cn('secondary-button max-w-[260px] disabled:opacity-50 ctl-36', className)}
           title="Джерела звуку"
         >
           {sources.micEnabled ? <Mic className="w-4 h-4 flex-none" /> : <MicOff className="w-4 h-4 flex-none" />}

@@ -45,7 +45,7 @@ export function GlossarySettings() {
         className="w-full rounded-xl border border-[var(--hairline,rgba(0,0,0,0.12))] bg-transparent p-3 text-sm font-mono text-gray-900 focus:outline-none"
       />
       <div className="flex justify-end">
-        <button type="button" onClick={save} disabled={saving} className="accent-button h-10 px-4 text-sm font-semibold disabled:opacity-50">
+        <button type="button" onClick={save} disabled={saving} className="accent-button disabled:opacity-50 ctl-28">
           {saving ? 'Збереження…' : 'Зберегти словник'}
         </button>
       </div>

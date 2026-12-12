@@ -98,7 +98,7 @@ export function SpeakerPicker({ meetingId, current, anchor, onPick, onClose, wor
   const first = shownHere[0] ?? shownKnown[0];
 
   const row = (name: string) => (
-    <button key={name} type="button" onClick={() => onPick(name, scope)} className="nav-row h-8 w-full truncate px-2.5 text-left text-sm">
+    <button key={name} type="button" onClick={() => onPick(name, scope)} className="nav-row h-8 w-full truncate px-2.5 text-left text-[13px]">
       {name}
     </button>
   );
@@ -148,13 +148,13 @@ export function SpeakerPicker({ meetingId, current, anchor, onPick, onClose, wor
         {wordsOnly ? 'Хто сказав виділені слова' : 'Хто говорив'}{current && !wordsOnly ? <> замість «<span className="text-gray-900">{current}</span>»</> : ''}?
       </div>
       {guess && !wordsOnly && (
-        <button type="button" onClick={() => onPick(guess, scope)} className="speaker-confirm mx-2 mb-1.5 flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-sm font-medium">
+        <button type="button" onClick={() => onPick(guess, scope)} className="speaker-confirm mx-2 mb-1.5 flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-medium">
           <Check className="h-3.5 w-3.5 flex-none" />
           <span className="truncate">Так, це {guess}</span>
           <kbd className="ml-auto text-[11px] font-normal opacity-80">↩</kbd>
         </button>
       )}
-      <div className="mx-2 mb-1.5 flex h-8 items-center gap-1.5 rounded-lg bg-[var(--selected)] px-2">
+      <div className="mx-2 mb-1.5 flex h-7 items-center gap-1.5 rounded-[14px] bg-[var(--selected)] px-2.5">
         <Search className="h-3.5 w-3.5 flex-none text-[color:var(--muted-text)]" />
         <input
           ref={input}
@@ -170,24 +170,24 @@ export function SpeakerPicker({ meetingId, current, anchor, onPick, onClose, wor
           }}
           placeholder={guess ? "Знайти або вписати ім'я" : "Пошук або нове ім'я"}
           aria-label="Пошук людини"
-          className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[color:var(--muted-text)]"
+          className="min-w-0 flex-1 bg-transparent text-[13px] text-gray-900 outline-none placeholder:text-[color:var(--muted-text)]"
         />
       </div>
       <div className="max-h-[220px] min-h-0 flex-1 overflow-y-auto px-1">
         {shownHere.length > 0 && (
           <>
-            <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--muted-text)]">У цьому записі</div>
+            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-[color:var(--muted-text)]">У цьому записі</div>
             {shownHere.map(row)}
           </>
         )}
         {shownKnown.length > 0 && (
           <>
-            <div className="px-2.5 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[color:var(--muted-text)]">Відомі люди</div>
+            <div className="px-2.5 pt-1.5 pb-0.5 text-[11px] font-semibold text-[color:var(--muted-text)]">Відомі люди</div>
             {shownKnown.map(knownRow)}
           </>
         )}
         {isNew ? (
-          <button type="button" onClick={() => onPick(typed, scope)} className="nav-row flex h-8 w-full items-center gap-2 px-2.5 text-left text-sm text-[var(--blue)]">
+          <button type="button" onClick={() => onPick(typed, scope)} className="nav-row flex h-8 w-full items-center gap-2 px-2.5 text-left text-[13px] text-[var(--blue)]">
             <UserPlus className="h-3.5 w-3.5 flex-none" />
             <span className="truncate">Нова людина: «{typed}»</span>
           </button>

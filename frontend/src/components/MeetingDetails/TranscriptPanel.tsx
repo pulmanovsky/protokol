@@ -728,12 +728,12 @@ export function TranscriptPanel({
           />
         </div>
         {/* Never squeezed: in a narrow panel the labels get shorter instead of wrapping */}
-        <div className="step-switch !p-[2px] flex-none">
-          <button type="button" className="!h-7 !px-3 !text-[12px] whitespace-nowrap" data-on={!onlyUnchecked} onClick={() => setOnlyUnchecked(false)} title="Усі рядки">
+        <div className="step-switch flex-none">
+          <button type="button" className="whitespace-nowrap" data-on={!onlyUnchecked} onClick={() => setOnlyUnchecked(false)} title="Усі рядки">
             <span className="@[720px]:hidden">Усі</span>
             <span className="hidden @[720px]:inline">Усі рядки</span>
           </button>
-          <button type="button" className="!h-7 !px-3 !text-[12px] whitespace-nowrap" data-on={onlyUnchecked} onClick={() => setOnlyUnchecked(true)} title="Лише неперевірені">
+          <button type="button" className="whitespace-nowrap" data-on={onlyUnchecked} onClick={() => setOnlyUnchecked(true)} title="Лише неперевірені">
             <span className="@[720px]:hidden">Неперевірені</span>
             <span className="hidden @[720px]:inline">Лише неперевірені</span>
           </button>
@@ -760,7 +760,7 @@ export function TranscriptPanel({
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-gray-900">Обробка запису</span>
             {onStopSpeakers && (
-              <button type="button" onClick={onStopSpeakers} className="secondary-button h-8 px-3 text-xs font-semibold" title="Зупинити розпізнавання спікерів">
+              <button type="button" onClick={onStopSpeakers} className="secondary-button ctl-28" title="Зупинити розпізнавання спікерів">
                 Зупинити
               </button>
             )}

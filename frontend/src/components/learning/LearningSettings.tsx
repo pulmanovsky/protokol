@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { invoke } from '@/lib/settingsInvoke';
 import { listen } from '@tauri-apps/api/event';
 import { useRouter } from 'next/navigation';
@@ -25,6 +26,7 @@ import {
   waitText,
 } from '@/lib/learning';
 import { startNow } from '@/components/learning/LearningPrompts';
+import { openSettings } from '@/lib/settingsWindow';
 
 function Label({ title, sub }: { title: React.ReactNode; sub?: React.ReactNode }) {
   return (
@@ -95,7 +97,7 @@ function CountRow({ title, sub, count, onClick }: { title: string; sub: string; 
       <Label title={title} sub={sub} />
       <span className="flex items-center gap-1.5 text-[13px] text-[color:var(--muted-text)] whitespace-nowrap">
         {count}
-        <span aria-hidden="true">›</span>
+        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
       </span>
     </button>
   );
@@ -238,7 +240,7 @@ export function LearningSettings() {
             <SettingsRow
               label={<Label title="Донавчається лише Whisper Large V3" sub="Зараз для розпізнавання вибрано іншу модель. Її можна змінити в розділі «Стенограма»" />}
             >
-              <button type="button" className="settings-button" onClick={() => router.push('/settings?section=transcription')}>
+              <button type="button" className="settings-button" onClick={() => openSettings('section=transcription')}>
                 Відкрити
               </button>
             </SettingsRow>
@@ -302,17 +304,12 @@ export function LearningSettings() {
         title="Історія донавчання"
         sub="Дати, результати, повернення попередньої моделі"
         count={runs ? `${runs} ${plural(runs, 'навчання', 'навчання', 'навчань')}` : ''}
-        onClick={() => router.push('/settings?section=memory&view=history')}
+        onClick={() => openSettings('section=transcription&view=history')}
       />
       <SettingsLinkRow
         label="Якість розпізнавання"
         sub="Скільки слів доводиться виправляти від наради до наради"
-        onClick={() => router.push('/settings?section=memory&view=quality')}
-      />
-      <SettingsLinkRow
-        label="Звіт про роботу програми…"
-        sub="Один файл про все: навчання, якість, наради, версії, збої. Нічого не надсилається само"
-        onClick={() => openFeedback('report')}
+        onClick={() => openSettings('section=transcription&view=quality')}
       />
     </SettingsGroup>
   );

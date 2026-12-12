@@ -18,6 +18,7 @@ import { useImportDialog } from '@/contexts/ImportDialogContext';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
 import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type NextStep } from '@/lib/recordState';
 import { RecordStatusChip, StatusIconOf } from '@/components/RecordStatus';
+import { openSettings } from '@/lib/settingsWindow';
 
 interface CalendarStatusLite {
   settings?: { ics_url: string | null };
@@ -178,7 +179,7 @@ export function TodayHome() {
       <div className="flex flex-col gap-6 p-6 @[640px]:p-8">
         <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex flex-col gap-0.5">
-            <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Сьогодні</h1>
+            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Сьогодні</h1>
             <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">{today}</span>
           </div>
           {/* One row beside the title; in a narrow window it wraps and stays on the right */}
@@ -190,7 +191,7 @@ export function TodayHome() {
                 onClick={() => openImportDialog()}
                 aria-label="Імпортувати аудіо"
                 title="Імпортувати аудіо (⌘O)"
-                className="secondary-button h-11 w-11 flex-none"
+                className="secondary-button flex-none ctl-36 ctl-icon"
               >
                 <Upload className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -200,13 +201,13 @@ export function TodayHome() {
               onClick={() => joinInApp(null)}
               title="Відкрити Google Meet (⇧⌘G)"
               aria-label="Google Meet"
-              className="secondary-button h-11 w-11 @[640px]:w-auto @[640px]:px-4 gap-2 text-sm font-semibold flex-none"
+              className="secondary-button ctl-36 w-9 px-0 @[640px]:w-auto @[640px]:px-[19px] flex-none"
             >
               <Video className="w-4 h-4" aria-hidden="true" />
               <span className="hidden @[640px]:inline">Google Meet</span>
             </button>
             <SourcePicker className="max-w-[170px] @[640px]:max-w-[260px]" />
-            <button type="button" onClick={handleRecordingToggle} className="record-button h-11 px-5 gap-2.5 text-[15px] font-semibold">
+            <button type="button" onClick={handleRecordingToggle} className="record-button ctl-36">
               <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
               Почати запис
             </button>
@@ -225,9 +226,9 @@ export function TodayHome() {
             placeholder="Посилання на нараду Google Meet"
             autoComplete="off"
             spellCheck={false}
-            className="flex-1 min-w-0 h-9 bg-transparent text-sm outline-none placeholder:text-[color:var(--muted-text)]"
+            className="flex-1 min-w-0 h-9 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
           />
-          <button type="submit" disabled={!meetLink.trim() || joining} className="accent-button h-9 px-4 text-sm font-semibold flex-none disabled:opacity-50">
+          <button type="submit" disabled={!meetLink.trim() || joining} className="accent-button flex-none disabled:opacity-50 ctl-28">
             <span className="@[640px]:hidden">Приєднатися</span>
             <span className="hidden @[640px]:inline">Приєднатися в Протоколі</span>
           </button>
@@ -267,15 +268,15 @@ export function TodayHome() {
                 starts and begins only when «Почати запис» is pressed */}
             <div className="flex gap-2.5 flex-wrap">
               {next.meeting_url && isMeetUrl(next.meeting_url) ? (
-                <button type="button" onClick={() => joinInApp(next.meeting_url, next.title)} className="accent-button h-10 px-4 text-sm font-semibold">
+                <button type="button" onClick={() => joinInApp(next.meeting_url, next.title)} className="accent-button ctl-28">
                   Приєднатися в Протоколі
                 </button>
               ) : next.meeting_url ? (
-                <button type="button" onClick={() => openCall(next)} className="accent-button h-10 px-4 text-sm font-semibold">
+                <button type="button" onClick={() => openCall(next)} className="accent-button ctl-28">
                   Відкрити дзвінок
                 </button>
               ) : (
-                <button type="button" onClick={() => recordEvent(next)} className="record-button h-10 px-4 gap-2 text-sm font-semibold">
+                <button type="button" onClick={() => recordEvent(next)} className="record-button ctl-28">
                   <span className="w-2 h-2 rounded-full bg-white" aria-hidden="true" />
                   Записати цю зустріч
                 </button>
@@ -294,23 +295,24 @@ export function TodayHome() {
                 </button>
               )}
             </div>
+            <div className="attention-list">
             {waiting.slice(0, ATTENTION_LIMIT).map(({ meeting, status }, index) => {
               const read = recordStates[meeting.id]?.read ?? null;
               const duration = formatDuration(meeting.durationSeconds);
               return (
-                <div key={meeting.id} className="flex items-center gap-3.5 py-3 border-b border-[color:var(--hairline)] last:border-b-0 flex-wrap">
+                <div key={meeting.id} className="attention-row py-3 border-b border-[color:var(--hairline)] last:border-b-0">
                   <span className={`rs-badge rs-${status.tone}`}>
                     <StatusIconOf status={status} className="w-[18px] h-[18px]" />
                   </span>
-                  <div className="flex-[1_1_320px] min-w-0 flex flex-col gap-1">
+                  <div className="min-w-0 flex flex-col gap-1">
                     <div className="flex items-baseline gap-2.5 flex-wrap min-w-0">
-                      <span className="text-[15px] font-semibold text-gray-900 truncate">{meeting.title}</span>
+                      <span className="text-[13px] font-semibold text-gray-900 truncate">{meeting.title}</span>
                       <span className="text-[13px] text-[color:var(--muted-text)] whitespace-nowrap">
                         {meeting.createdAt ? meetingDate(meeting.createdAt, now) : ''}
                         {duration ? ` · ${duration}` : ''}
                       </span>
                     </div>
-                    <span className="text-[13.5px] text-gray-900">{status.line}</span>
+                    <span className="text-[13px] text-gray-900">{status.line}</span>
                     {(status.icon === 'read' || status.note) && (
                       <div className="flex items-center gap-2.5 flex-wrap">
                         {status.icon === 'read' && read !== null && (
@@ -326,7 +328,7 @@ export function TodayHome() {
                           </div>
                         )}
                         {status.note && (
-                          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[color:var(--muted-text)]">
+                          <span className="inline-flex items-center gap-1.5 text-[12px] text-[color:var(--muted-text)]">
                             <Clock className="w-3 h-3" aria-hidden="true" />
                             {status.note}
                           </span>
@@ -338,7 +340,7 @@ export function TodayHome() {
                     <button
                       type="button"
                       onClick={() => openRecord(meeting, status.action!.step)}
-                      className={`${index === 0 ? 'accent-button' : 'secondary-button'} h-[34px] px-3.5 text-[13.5px] font-semibold`}
+                      className={`${index === 0 ? 'accent-button' : 'secondary-button'} attention-action ctl-28`}
                     >
                       {status.action.label}
                     </button>
@@ -346,6 +348,7 @@ export function TodayHome() {
                 </div>
               );
             })}
+            </div>
           </section>
         )}
 
@@ -358,7 +361,7 @@ export function TodayHome() {
               ) : (
                 <div className="flex flex-col items-start gap-2 py-2">
                   <p className="text-sm text-[color:var(--muted-text)]">Календар не підключено. Зустрічі з нього з’являться тут із кнопкою запису.</p>
-                  <button type="button" onClick={() => router.push('/settings?section=calendar')} className="secondary-button h-9 px-3.5 text-[13px] font-semibold">
+                  <button type="button" onClick={() => openSettings('section=meetings')} className="secondary-button ctl-28">
                     Підключити календар
                   </button>
                 </div>

@@ -42,9 +42,8 @@ pub(crate) fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, item_id: &str) {
         "stop_recording" => stop_recording_handler(app),
         "open_window" => focus_main_window(app),
         "settings" => {
-            focus_main_window(app);
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.eval("window.location.assign('/settings')");
+            if let Err(e) = crate::settings_window::open(app, "") {
+                log::warn!("Settings window: {e}");
             }
         }
         "check_updates" => check_updates_handler(app),

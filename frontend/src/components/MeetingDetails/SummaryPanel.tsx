@@ -102,6 +102,22 @@ export function SummaryPanel({
   docKey,
 }: SummaryPanelProps) {
   const docRef = useRef<HTMLDivElement>(null);
+  // The floating notices' height: the document's last lines scroll up from under them
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const [noticeHeight, setNoticeHeight] = useState(0);
+  const underNotice = noticeHeight > 0 ? { paddingBottom: noticeHeight + 28 } : undefined;
+  useEffect(() => {
+    const el = noticeRef.current;
+    if (!el) {
+      setNoticeHeight(0);
+      return;
+    }
+    const measure = () => setNoticeHeight(el.offsetHeight);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  });
   const [summaryLang, setSummaryLang] = useState<string | null>(null);
   const [summaryLangStorage, setSummaryLangStorage] = useState<SummaryLanguageStorage>('metadata');
   const [langPickerOpen, setLangPickerOpen] = useState(false);
@@ -304,20 +320,21 @@ export function SummaryPanel({
         <FindField target={docRef} label="Пошук у документі" disabled={!hasSummary} />
         {toolbarRight}
       </div>
-      {banner && <div className="doc-banner-slot">{banner}</div>}
-
+      {/* The document's own area: the notices float over its lower edge, above the player;
+          every state of it (progress, empty, the document) keeps its content above them */}
+      <div className="relative flex flex-1 min-h-0 flex-col">
       {isSummaryLoading ? (
         // Centred by auto margins, not by align-items: a card taller than the
         // window then scrolls from its top instead of being cut at both ends
-        <div className="flex flex-col flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar">
+        <div className="flex flex-col flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar" style={underNotice}>
           <div className="m-auto flex w-full justify-center">
             <DocumentProgress meetingId={meeting.id} />
           </div>
         </div>
       ) : !hasSummary && emptyState ? (
-        <div className="flex flex-1 min-h-0 flex-col">{emptyState}</div>
+        <div className="flex flex-1 min-h-0 flex-col overflow-y-auto" style={underNotice}>{emptyState}</div>
       ) : !hasSummary ? (
-        <div className="flex flex-1 min-h-0 flex-col">
+        <div className="flex flex-1 min-h-0 flex-col overflow-y-auto" style={underNotice}>
           <EmptyStateSummary
             onGenerate={() => onGenerateSummary(customPrompt)}
             hasModel={modelConfig.provider !== null && modelConfig.model !== null}
@@ -326,7 +343,12 @@ export function SummaryPanel({
           />
         </div>
       ) : (
-        <div className="doc-surface custom-scrollbar" ref={docRef} onClick={onTextClick}>
+        <div
+          className="doc-surface custom-scrollbar"
+          style={underNotice}
+          ref={docRef}
+          onClick={onTextClick}
+        >
           {unnamedVoices > 0 && (
             <p className="doc-note">
               У документі {unnamedVoices} {unnamedVoices === 1 ? 'голос' : unnamedVoices < 5 ? 'голоси' : 'голосів'} без імені. Підпишіть їх у «Спікери» над стенограмою: наступного разу ці голоси підпишуться самі.
@@ -362,6 +384,10 @@ export function SummaryPanel({
           )}
         </div>
       )}
+      {/* Notices about the document float on glass over its lower edge, as
+          macOS 26 puts controls over content; the text scrolls under them */}
+      {banner && <div className="doc-banner-slot" ref={noticeRef}>{banner}</div>}
+      </div>
       {footer}
     </div>
   );

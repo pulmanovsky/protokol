@@ -70,7 +70,7 @@ export function GlossarySuggestions({ onChanged }: { onChanged?: () => void }) {
                     key={variant}
                     type="button"
                     onClick={() => accept(variant, item.variants)}
-                    className="secondary-button h-8 px-3 text-[13px] font-semibold"
+                    className="secondary-button ctl-28"
                     title={item.variants.length > 1 ? `Правильно «${variant}»` : `Додати «${variant}» до словника`}
                   >
                     {variant}

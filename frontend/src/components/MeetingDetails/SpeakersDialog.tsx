@@ -106,7 +106,7 @@ const initials = (name: string) => {
     .join('');
 };
 
-const btn = 'whitespace-nowrap rounded-full bg-[var(--selected)] px-3.5 py-2 text-sm font-medium disabled:opacity-40';
+const btn = 'secondary-button ctl-28 disabled:opacity-40';
 
 /**
  * «Спікери»: one window, two tabs of the same shape. «У цьому записі»: the
@@ -312,7 +312,7 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
   const hereBody = () => {
     if (!available || running || speakers.length === 0) {
       return (
-        <div className={`${SPEAKERS_BODY} flex-col items-center justify-center gap-3 p-8 text-center text-sm`}>
+        <div className={`${SPEAKERS_BODY} flex-col items-center justify-center gap-3 p-8 text-center text-[13px]`}>
           {!available ? (
             <>
               <p className="max-w-md text-[color:var(--muted-text)]">Для розрізнення голосів потрібні дві невеликі моделі (33 МБ), один раз. Далі все працює без інтернету.</p>
@@ -349,7 +349,7 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Пошук у цьому записі"
                 aria-label="Пошук голосу"
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[color:var(--muted-text)]"
+                className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
               />
             </label>
             <div className="flex h-[24px] items-center px-1 text-xs text-[color:var(--muted-text)]">
@@ -361,7 +361,7 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
           {hint && (
             <div key={hint.key} className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-[var(--blue-tint)] px-2.5 py-2 text-xs">
               <span className="min-w-0 flex-1">{hint.text}</span>
-              <button type="button" className="whitespace-nowrap rounded-full bg-[var(--card-bg)] px-2.5 py-1 font-medium" onClick={hint.onOk} disabled={running}>
+              <button type="button" className="ctl-28 bg-[var(--card-bg)]" onClick={hint.onOk} disabled={running}>
                 {hint.ok}
               </button>
               <button type="button" className="px-1 text-[color:var(--muted-text)]" onClick={hint.onNo}>
@@ -380,7 +380,7 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
                     {initials(s.name ?? s.label)}
                   </span>
                   <span className="flex min-w-0 flex-col">
-                    <span className={`truncate text-sm font-medium ${s.name ? '' : 'text-[color:var(--muted-text)]'}`}>{s.name ?? (s.suggested ? `${s.suggested}?` : s.label)}</span>
+                    <span className={`truncate text-[13px] font-medium ${s.name ? '' : 'text-[color:var(--muted-text)]'}`}>{s.name ?? (s.suggested ? `${s.suggested}?` : s.label)}</span>
                     <span className="truncate text-xs text-[color:var(--muted-text)]">
                       {!s.name && s.suggested && !sourceTag(s) ? `можливо, ${s.suggested} · ` : !s.name && !s.suggested ? 'без імені · ' : ''}
                       мовлення {duration(s.speech_seconds)}
@@ -437,7 +437,7 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
                   onChange={(e) => setRoleDraft(e.target.value)}
                   onBlur={saveRole}
                   onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-                  className="min-w-0 bg-transparent text-sm text-[color:var(--muted-text)] outline-none placeholder:text-[color:var(--muted-text)]"
+                  className="min-w-0 bg-transparent text-[13px] text-[color:var(--muted-text)] outline-none placeholder:text-[color:var(--muted-text)]"
                 />
                 {speaker.meet_name && (
                   <span className="truncate text-xs text-[color:var(--muted-text)]">
@@ -467,21 +467,21 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
             )}
 
             {!speaker.name && speaker.suggested && !(speaker.name_source && speaker.name_source !== 'voice') && (
-              <div className="flex items-center gap-2 rounded-xl bg-[var(--blue-tint)] px-3.5 py-2.5 text-sm">
+              <div className="flex items-center gap-2 rounded-xl bg-[var(--blue-tint)] px-3.5 py-2.5 text-[13px]">
                 <span className="min-w-0 flex-1">
                   Можливо, це <b>{speaker.suggested}</b>: так звучало в записі.
                 </span>
-                <button type="button" className="rounded-full bg-[var(--card-bg)] px-3 py-1 text-xs font-medium" onClick={() => act(() => invoke('rename_speaker', { meetingId, current: shown(speaker), name: speaker.suggested }))}>
+                <button type="button" className="ctl-28 bg-[var(--card-bg)]" onClick={() => act(() => invoke('rename_speaker', { meetingId, current: shown(speaker), name: speaker.suggested }))}>
                   Так
                 </button>
-                <button type="button" className="px-1 text-xs text-[color:var(--muted-text)]" onClick={() => act(() => invoke('reject_speaker_suggestion', { meetingId, current: shown(speaker) }))}>
+                <button type="button" className="px-1 text-[13px] text-[color:var(--muted-text)]" onClick={() => act(() => invoke('reject_speaker_suggestion', { meetingId, current: shown(speaker) }))}>
                   Ні
                 </button>
               </div>
             )}
 
             <section className="flex flex-col gap-1.5">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[color:var(--muted-text)]">У цьому записі · мовлення {duration(speaker.speech_seconds)}</h3>
+              <h3 className="text-[11px] font-semibold text-[color:var(--muted-text)]">У цьому записі · мовлення {duration(speaker.speech_seconds)}</h3>
               <div className="overflow-hidden rounded-xl bg-[var(--card-bg)] shadow-[inset_0_0_0_0.5px_var(--hairline)]">
                 {speaker.samples.map((line, i) => (
                   <p key={i} className="border-b border-[var(--hairline)] px-3.5 py-2 text-[13px] italic leading-snug last:border-b-0">
@@ -489,7 +489,7 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
                   </p>
                 ))}
                 {speaker.first_seconds != null && (
-                  <button type="button" onClick={() => onJumpTo?.(speaker.first_seconds!)} className="flex w-full items-center justify-between px-3.5 py-2 text-left text-sm text-[var(--blue)] hover:bg-[var(--selected)]" title="Показати в стенограмі й увімкнути запис з цього місця">
+                  <button type="button" onClick={() => onJumpTo?.(speaker.first_seconds!)} className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[13px] text-[var(--blue)] hover:bg-[var(--selected)]" title="Показати в стенограмі й увімкнути запис з цього місця">
                     <span>Вперше говорить о {mmss(speaker.first_seconds)}</span>
                     <span>→</span>
                   </button>
@@ -500,14 +500,14 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
             {person && (
               <div className="flex items-center gap-3 rounded-xl bg-[var(--card-bg)] px-3.5 py-2.5 shadow-[inset_0_0_0_0.5px_var(--hairline)]">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-sm">Збережено в пам&apos;яті</span>
+                  <span className="text-[13px]">Збережено в пам&apos;яті</span>
                   <span className="text-xs text-[color:var(--muted-text)]">
                     {person.hasVoice ? `Голос з ${person.voiceMeetings} ${person.voiceMeetings === 1 ? 'запису' : 'записів'} · ${person.recognize ? 'упізнається автоматично' : 'не впізнається'}` : "Лише ім'я"}
                   </span>
                 </span>
                 <button
                   type="button"
-                  className="whitespace-nowrap text-sm font-medium text-[var(--blue)] hover:underline"
+                  className="whitespace-nowrap text-[13px] font-medium text-[var(--blue)] hover:underline"
                   onClick={() => {
                     setFocus(person.name);
                     setTab('all');
@@ -538,7 +538,7 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
                       <button
                         key={s.label}
                         type="button"
-                        className="nav-row flex h-8 w-full items-center px-2 text-left text-sm"
+                        className="nav-row flex h-8 w-full items-center px-2 text-left text-[13px]"
                         onClick={() => {
                           // The one with a name, else the one who talked more, keeps its name
                           const keepOther = !!s.name || (!speaker.name && s.speech_seconds > speaker.speech_seconds);
@@ -570,15 +570,15 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
             <Users size={20} /> Спікери
           </DialogTitle>
           <span className="step-switch" role="tablist" aria-label="Які спікери">
-            <button type="button" role="tab" aria-selected={tab === 'here'} data-on={tab === 'here'} onClick={() => setTab('here')} className="!h-7 !px-3.5">
+            <button type="button" role="tab" aria-selected={tab === 'here'} data-on={tab === 'here'} onClick={() => setTab('here')}>
               У цьому записі
             </button>
-            <button type="button" role="tab" aria-selected={tab === 'all'} data-on={tab === 'all'} onClick={() => setTab('all')} className="!h-7 !px-3.5">
+            <button type="button" role="tab" aria-selected={tab === 'all'} data-on={tab === 'all'} onClick={() => setTab('all')}>
               Усі збережені
             </button>
           </span>
           <span className="flex-1" />
-          <DialogClose className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--selected)]" aria-label="Закрити">
+          <DialogClose className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--selected)]" aria-label="Закрити">
             <X className="h-4 w-4" />
           </DialogClose>
         </div>

@@ -24,7 +24,13 @@ function Label({ title, sub }: { title: string; sub?: string }) {
  * notifications (only while «Протокол» is behind other windows), the calendar
  * reminder and the reminder at the start of a recording.
  */
-export function NotificationsSettings() {
+/**
+ * `part` puts each row in the settings tab it belongs to (0.4.19): macOS
+ * notifications in «Загальні», the meeting reminder in «Наради», the
+ * reminder to tell participants about the recording in «Запис».
+ */
+export function NotificationsSettings({ part }: { part?: 'background' | 'meeting' | 'recording' } = {}) {
+  const show = (p: 'background' | 'meeting' | 'recording') => !part || part === p;
   const { notificationSettings, loadPreferences, updateNotificationSettings } = useConfig();
   const [permission, setPermission] = useState<Permission>('unknown');
   const [participantsReminder, setParticipantsReminder] = useState<boolean | null>(null);
@@ -103,7 +109,9 @@ export function NotificationsSettings() {
 
   return (
     <div className="flex flex-col gap-6">
-      <SettingsGroup>
+      {show('background') && (
+      <>
+      <SettingsGroup title={part ? 'Сповіщення' : undefined}>
         <SettingsRow
           label={
             <span className="flex items-center gap-2.5 min-w-0">
@@ -130,18 +138,36 @@ export function NotificationsSettings() {
           {toggle('show_processing_failed', 'Не вдалося створити стенограму або документ')}
         </SettingsRow>
       </SettingsGroup>
+      </>
+      )}
 
-      <SettingsGroup title="Нагадування">
+      {show('meeting') && (
+      <SettingsGroup title={part ? 'Сповіщення' : 'Нагадування'}>
         <SettingsRow
           label={
             <Label
               title="Нарада з календаря починається"
-              sub={`${remindBefore !== null ? `За ${remindBefore} хв до початку · ` : ''}час і календарі задаються в розділі «Календар»`}
+              sub={`${remindBefore !== null ? `За ${remindBefore} хв до початку · ` : ''}час і календарі задаються в групі «Календар»`}
             />
           }
         >
           {toggle('show_meeting_reminders', 'Нарада з календаря починається')}
         </SettingsRow>
+        {!part && (
+        <SettingsRow label={<Label title="Нагадувати повідомити учасників про запис" sub="Показується на екрані запису одразу після початку" />}>
+          <Switch
+            checked={participantsReminder ?? true}
+            disabled={participantsReminder === null}
+            onCheckedChange={(v) => void setReminder(v)}
+            aria-label="Нагадувати повідомити учасників про запис"
+          />
+        </SettingsRow>
+        )}
+      </SettingsGroup>
+      )}
+
+      {part === 'recording' && (
+      <SettingsGroup title="Під час запису">
         <SettingsRow label={<Label title="Нагадувати повідомити учасників про запис" sub="Показується на екрані запису одразу після початку" />}>
           <Switch
             checked={participantsReminder ?? true}
@@ -151,6 +177,7 @@ export function NotificationsSettings() {
           />
         </SettingsRow>
       </SettingsGroup>
+      )}
     </div>
   );
 }

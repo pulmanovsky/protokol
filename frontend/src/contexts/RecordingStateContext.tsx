@@ -58,7 +58,9 @@ export const useRecordingState = () => {
   return context;
 };
 
-export function RecordingStateProvider({ children }: { children: React.ReactNode }) {
+/** `quiet`: another window (Settings) keeps the state but leaves the notices to the main window */
+export function RecordingStateProvider({ children, quiet = false }: { children: React.ReactNode; quiet?: boolean }) {
+  const quietRef = useRef(quiet);
   const [state, setState] = useState<RecordingState>({
     isRecording: false,
     isPaused: false,
@@ -264,7 +266,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           // Fires for both cases: a mic that disconnects mid-recording, and a
           // selected mic that wasn't available at start (backend fell back to
           // the default). Copy is worded to be accurate for both.
-          toast.info(
+          if (!quietRef.current) toast.info(
             `Мікрофон змінено на ${device_name}`,
             { duration: 6000 }
           );
@@ -278,7 +280,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           // during a hot-swap race fails with "Recording manager not
           // available" — expected, not an error worth a toast.
           if (isRecordingRef.current) {
-            toast.error(
+            if (!quietRef.current) toast.error(
               `Не вдалося перемкнути мікрофон ${device_name}: ${error}`,
               { duration: 8000 }
             );
@@ -291,7 +293,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           console.log('[RecordingStateContext] mic-unavailable');
           // Fires at recording start, before isRecording flips true, so this
           // is intentionally NOT gated by isRecordingRef.
-          toast.error(
+          if (!quietRef.current) toast.error(
             'Мікрофон недоступний. Запис триває лише зі звуку комп’ютера.',
             { duration: 8000 }
           );
@@ -304,7 +306,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           // Fires mid-recording only — gate on the recording ref like
           // mic-swap-failed so a stale event after Stop doesn't alarm the user.
           if (isRecordingRef.current) {
-            toast.error(
+            if (!quietRef.current) toast.error(
               `Мікрофон «${device_name}» не відновився. Запис триває без мікрофона, щоб повернути його, почніть запис знову.`,
               { duration: 10000 }
             );

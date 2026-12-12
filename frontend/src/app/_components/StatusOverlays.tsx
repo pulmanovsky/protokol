@@ -22,7 +22,7 @@ function StatusOverlay({ show, message, sidebarCollapsed }: StatusOverlayProps) 
       <div
         className="flex justify-center pl-8 transition-[margin] duration-300"
         style={{
-          marginLeft: sidebarCollapsed ? '90px' : '228px'
+          marginLeft: sidebarCollapsed ? '96px' : '228px'
         }}
       >
         <div className="w-2/3 max-w-[750px] flex justify-center">

@@ -148,6 +148,7 @@
     --window-bg: #ffffff;
     --content-bg: var(--window-bg);
     --side-bg: rgba(235, 236, 240, 0.94);
+    --sidebar-radius: 18px; /* the window's 26 pt corner with a toolbar (window_shape.rs), minus the 8 px inset */
     --surface-bg: #f4f4f6;
     --card-bg: #ffffff;
     --card-border: rgba(60, 60, 67, 0.12);
@@ -345,21 +346,38 @@
 }
 /* ---------- Shell: sidebar on native vibrancy, solid content ---------- */
 @layer components {
-  /* The window colour behind everything, so the sidebar panel floats inset */
+  /* The window colour everywhere except under the sidebar: its huge shadow
+     paints around a hole the size of the sidebar, so the native material of
+     the window (tauri.conf.json windowEffects) shows only through the
+     sidebar. It used to cover the whole window, which made the glass flat. */
   .window-backdrop {
     position: fixed;
-    inset: 0;
+    top: 8px;
+    left: 8px;
+    bottom: 8px;
+    width: var(--sidebar-w, 212px);
+    border-radius: var(--sidebar-radius);
     z-index: -1;
-    background: var(--window-bg);
+    pointer-events: none;
+    box-shadow: 0 0 0 200vmax var(--window-bg);
+    transition: width 200ms ease;
   }
 
-  /* Sidebar: a rounded panel inset 8 px from the window edges */
+  /* Sidebar: a glass panel inset 8 px from the window edges, its corners
+     concentric with the window's (window radius = 8 + --sidebar-radius) */
   .sidebar {
-    background: var(--side-bg);
-    border-radius: 18px;
-    box-shadow: inset 0 0 0 0.5px var(--hairline);
+    background: var(--sidebar-tint);
+    border-radius: var(--sidebar-radius);
+    box-shadow: inset 0 0 0 0.5px var(--glass-stroke), inset 0 1px 0 var(--glass-highlight);
     color: rgb(var(--gray-900));
     overflow: hidden;
+  }
+
+  /* «Зменшити прозорість» in macOS: the panel is solid (the system material is too) */
+  @media (prefers-reduced-transparency: reduce) {
+    .sidebar {
+      background: var(--side-bg);
+    }
   }
 
   .content-area {
@@ -368,8 +386,8 @@
 
   .sidebar-section {
     display: block;
-    padding: 0 10px 4px;
-    font-size: 12px;
+    padding: 0 8px 4px;
+    font-size: 11px;
     font-weight: 600;
     color: var(--muted-text);
   }
@@ -401,7 +419,124 @@
 
   .nav-row[data-active="true"] {
     background: var(--selected);
+  }
+
+  /* «Новий запис» at the top of the sidebar: a glass capsule on the glass panel */
+  .sidebar-new {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 18px;
+    font-size: 13px;
+    font-weight: 400;
+    color: rgb(var(--gray-900));
+    background: rgba(255, 255, 255, 0.62);
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
+    transition: background-color 120ms ease;
+  }
+
+  .sidebar-new:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.85);
+  }
+
+  .dark .sidebar-new {
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+
+  .dark .sidebar-new:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .sidebar-new:disabled {
+    color: var(--muted-text);
+  }
+
+  .sidebar-new-dot {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--record);
+    box-shadow: 0 0 0 3px rgba(229, 53, 43, 0.22);
+  }
+
+  /* While a recording runs: its time and «Завершити» in a red-tinted capsule */
+  .sidebar-rec {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 36px;
+    padding-right: 5px;
+    border-radius: 18px;
+    font-size: 13px;
     font-weight: 600;
+    color: rgb(var(--gray-900));
+    background: rgba(229, 53, 43, 0.12);
+    box-shadow: inset 0 0 0 0.5px rgba(229, 53, 43, 0.35);
+  }
+
+  .dark .sidebar-rec {
+    background: rgba(255, 69, 58, 0.2);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 69, 58, 0.45);
+  }
+
+  .sidebar-rec-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--record);
+    animation: sidebar-rec-pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes sidebar-rec-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-rec-dot {
+      animation: none;
+    }
+  }
+
+  .sidebar-rec-stop {
+    flex: none;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 14px;
+    font-size: 13px;
+    font-weight: 400;
+    color: rgb(var(--gray-900));
+    background: rgba(255, 255, 255, 0.75);
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  }
+
+  .dark .sidebar-rec-stop {
+    background: rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .sidebar-rec-stop:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+
+  .sidebar-rec-stop:disabled {
+    color: var(--muted-text);
+  }
+
+  /* The two rows at the bottom: «Надіслати звіт…», «Налаштування…» (same metrics as the rows above) */
+  .sidebar-foot-row {
+    height: 32px;
+    gap: 8px;
+    padding: 0 6px 0 8px;
+    font-size: 13px;
+    color: rgb(var(--gray-800));
   }
 
   /* Collapsed sidebar icons: one size, one radius */
@@ -431,7 +566,7 @@
     justify-content: center;
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: 14px;
     color: var(--muted-text);
     transition: background-color 120ms ease, color 120ms ease;
   }
@@ -497,6 +632,31 @@
     background: var(--control-fill-hover);
   }
 
+  /* Control sizes of macOS 26, measured on AppKit (macOS 26.6, 12.12):
+     regular 24 pt with 6 pt corners, large 28 capsule, extra large 36
+     capsule; label 13 pt regular; 8 pt between neighbours. Here: a page's
+     main action and the top bar 36, ordinary buttons 28, dense places
+     (transcript, timeline, player) 24. An icon alone is a circle. */
+  .ctl-24,
+  .ctl-28,
+  .ctl-36 {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 16px;
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  .ctl-24 { height: 24px; padding: 0 12px; border-radius: 6px; }
+  .ctl-28 { height: 28px; padding: 0 15px; border-radius: 14px; }
+  .ctl-36 { height: 36px; padding: 0 19px; border-radius: 18px; gap: 8px; }
+  .ctl-icon { padding: 0; }
+  .ctl-24.ctl-icon { width: 24px; }
+  .ctl-28.ctl-icon { width: 28px; }
+  .ctl-36.ctl-icon { width: 36px; }
+
   /* Neutral capsule button (recording bar) */
   .glass-button {
     border-radius: 9999px;
@@ -510,7 +670,7 @@
 
   /* Segmented control (theme) */
   .segmented {
-    padding: 3px;
+    padding: 2px;
     border-radius: 9999px;
     background: var(--selected);
   }
@@ -746,7 +906,7 @@ button:focus:not(:focus-visible) {
   gap: 16px;
   min-height: 44px;
   padding: 6px 16px;
-  font-size: 14px;
+  font-size: 13px;
   color: rgb(var(--gray-900));
 }
 
@@ -896,13 +1056,26 @@ button:focus:not(:focus-visible) {
   color: rgb(var(--gray-900));
 }
 
+/* Text fields: the same 28 pt height as the buttons and pop-ups beside them,
+   with the rounded-rectangle corner macOS gives text fields (not a capsule) */
+.settings-pane input[type="text"],
+.settings-pane input[type="url"],
+.settings-pane input[type="password"],
+.settings-pane input[type="number"] {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
 /* One look for every pop-up list in Settings, the native one and the app's
    own: a quiet filled field with the two small arrows of a macOS pop-up button */
 .settings-pane select,
-.settings-pane button[role="combobox"] {
-  height: 30px;
-  padding: 0 28px 0 10px;
-  border-radius: 8px;
+.settings-pane button[role="combobox"],
+select.popup-28 {
+  height: 28px;
+  padding: 0 28px 0 13px;
+  border-radius: 14px;
   border: 1px solid var(--card-border);
   background-color: var(--selected);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3'/%3E%3C/svg%3E");
@@ -3377,8 +3550,8 @@ kbd {
   overflow: visible !important;
 }
 .tl-play {
-  width: 32px !important;
-  height: 32px !important;
+  width: 28px !important;
+  height: 28px !important;
   border-radius: 16px !important;
 }
 .tl-time {
@@ -3398,9 +3571,9 @@ kbd {
 }
 .tl-chevron {
   flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3580,8 +3753,9 @@ kbd {
   align-items: center;
   gap: 6px;
   height: 30px;
-  padding: 0 11px;
-  border-radius: 8px;
+  padding: 0 12px;
+  /* Toolbar buttons are capsules in macOS 26 */
+  border-radius: 15px;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -4129,12 +4303,45 @@ kbd {
     display: none;
   }
 }
+/* Notices float on glass at the bottom of the document panel */
 .doc-banner-slot {
-  flex: none;
-  padding: 10px 16px 0;
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
 }
 .doc-banner-slot:empty {
   display: none;
+}
+.doc-banner-slot > * {
+  pointer-events: auto;
+  max-width: min(640px, 100%);
+  border-radius: 20px;
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid var(--glass-stroke);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--pill-shadow, 0 8px 24px rgba(20, 30, 60, 0.12));
+}
+/* On glass the tint is lighter and the text stronger, readable in both themes */
+.doc-banner-slot .doc-banner-warn {
+  background: color-mix(in srgb, #ff9f0a 16%, var(--glass-pill));
+  color: #8a5300;
+}
+.dark .doc-banner-slot .doc-banner-warn {
+  background: color-mix(in srgb, #ff9f0a 20%, var(--glass-pill));
+  color: #ffd08a;
+}
+.doc-banner-slot .doc-banner-ok {
+  background: color-mix(in srgb, #30d158 16%, var(--glass-pill));
+}
+.doc-banner-slot .doc-banner-info {
+  background: color-mix(in srgb, var(--blue) 12%, var(--glass-pill));
 }
 /* The document's language and model give their words first in a narrow
    window, so «Копіювати» and «Експорт» keep theirs */
@@ -4183,7 +4390,7 @@ kbd {
   overflow-y: auto;
   display: flex;
   justify-content: center;
-  padding: 14px 24px 20px;
+  padding: 14px 24px 0;
 }
 .tpl-picker-inner {
   width: 100%;
@@ -4368,7 +4575,14 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-top: 2px;
+  /* «Створити документ» stays in sight in a low window: the footer sticks
+     to the bottom of the picker while the cards scroll under it */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 10px 0 20px;
+  margin-top: -8px;
+  background: linear-gradient(to bottom, transparent, var(--content-bg) 10px);
 }
 .tpl-footer-note {
   font-size: 13px;
@@ -4703,4 +4917,209 @@ html[data-text-size="large"] {
   justify-content: center;
   background: var(--rs-bg);
   color: var(--rs-fg);
+}
+
+/* ---------- The «Налаштування» window (0.4.19) ---------- */
+body.settings-window {
+  background: var(--window-bg);
+}
+
+/* Tabs on glass over the content, as the toolbar of a macOS settings window */
+.settings-tabs-bar {
+  background: var(--glass-pill);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.settings-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 72px;
+  padding: 5px 10px 4px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 14px;
+  color: rgb(var(--gray-700));
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.settings-tab:hover {
+  background: var(--hover);
+}
+
+/* The chosen tab as in Mail and Safari settings on macOS 26: a raised tile,
+   its icon and name in the accent colour */
+.settings-tab[data-active="true"] {
+  background: #ffffff;
+  box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
+  color: var(--blue);
+}
+
+.dark .settings-tab[data-active="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+}
+
+.settings-tab[data-active="true"] svg {
+  color: var(--blue);
+}
+
+/* A switch that is on takes the accent colour, as in macOS */
+.settings-pane button[role="switch"][data-state="checked"] {
+  background-color: var(--blue);
+}
+
+/* ---------- One set of control sizes everywhere (macOS 26, see .ctl-*) ----------
+   Later in the file than each control's own rule, so it sets only the size,
+   corners and label; colours and padding stay with each control. */
+.tb-btn,
+.settings-button,
+.sheet-btn,
+.mbar-btn,
+.mstart-btn,
+.notice-button,
+.mpop-btn,
+.doc-banner-action,
+.tv-strip-actions button {
+  height: 28px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.settings-button,
+.sheet-btn,
+.mstart-btn,
+.tv-strip-actions button {
+  padding: 0 15px;
+}
+/* Dense places: the regular 24 pt control with 6 pt corners */
+.tl-btn,
+.tl-buttons button,
+.tv-assign button,
+.tl-zoom button {
+  height: 24px;
+  border-radius: 6px;
+  font-weight: 400;
+}
+.tl-btn,
+.tl-buttons button,
+.tv-assign button {
+  font-size: 13px;
+}
+.tv-queue button {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.reviewed-button {
+  height: 24px;
+  font-size: 13px;
+  font-weight: 400;
+}
+/* Icons in the transcript's toolbar: 28 pt circles, as the buttons beside them */
+.tv-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+/* Search is a capsule at every size */
+.tv-search {
+  height: 28px;
+  border-radius: 14px;
+  padding: 0 12px;
+}
+.sidebar-search {
+  border-radius: 14px;
+}
+/* The meeting's step switch sits in the top bar: a 36 pt capsule */
+/* Segmented control (two or three tabs): 28 pt like a macOS segmented
+   control, the chosen half a raised light tile in both themes; the step
+   switch in the meeting's top bar is the 36 pt toolbar size */
+.step-switch {
+  padding: 2px;
+  border-radius: 14px;
+}
+.step-switch button {
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.step-switch button[data-on='true'] {
+  background: var(--segment-on);
+  color: rgb(var(--gray-900));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+.step-switch.step-switch-lg {
+  border-radius: 18px;
+}
+.step-switch.step-switch-lg button {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 16px;
+}
+/* «Потребують уваги» on Сьогодні: the rows share one grid (subgrid), so every
+   button takes the width of the widest one; in a narrow window the button
+   moves under the text and keeps that width */
+.attention-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 14px;
+}
+.attention-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: 10px;
+}
+.attention-action {
+  justify-self: stretch;
+  min-width: 180px;
+}
+@container (max-width: 680px) {
+  .attention-list {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .attention-action {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+/* Small tools inside transcript rows and panels: the 24 pt size (corner 6) */
+.row-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.tv-strip-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.voice-accept,
+.line-tool {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+/* Collapsed sidebar: the same corner as the rows of the open sidebar */
+.icon-btn {
+  border-radius: 8px;
+}
+/* Player bar under the document: 28 pt circles and capsules */
+.player-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+}
+.player-rate {
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 400;
 }

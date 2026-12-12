@@ -30,11 +30,11 @@ interface LogoProps {
 
 const Logo = ({ isCollapsed }: LogoProps) =>
   isCollapsed ? (
-    <span role="img" aria-label="протокол">
+    <span role="img" aria-label="протокол" className="select-none">
       <LogoMark size={28} />
     </span>
   ) : (
-    <span className="flex items-center gap-2">
+    <span className="flex items-center gap-2 select-none">
       <LogoMark size={24} />
       <Wordmark />
     </span>

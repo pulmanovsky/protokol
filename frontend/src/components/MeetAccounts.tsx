@@ -116,7 +116,7 @@ export function MeetAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
     row(
       a,
       <>
-        <span className="truncate text-sm">
+        <span className="truncate text-[13px]">
           {a.meetName} → <b>{a.person}</b>
         </span>
         {a.linkedAt && <span className="text-xs text-[color:var(--muted-text)]">з {day(a.linkedAt)}</span>}
@@ -130,7 +130,7 @@ export function MeetAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
     row(
       a,
       <>
-        <span className="truncate text-sm">{a.meetName}</span>
+        <span className="truncate text-[13px]">{a.meetName}</span>
         <span className="text-xs text-[color:var(--muted-text)]">Говорять різні люди: не прив&apos;язується</span>
       </>,
       pickButton(a),
@@ -140,7 +140,7 @@ export function MeetAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
     row(
       a,
       <>
-        <span className="truncate text-sm">{a.meetName}</span>
+        <span className="truncate text-[13px]">{a.meetName}</span>
         <span className="text-xs text-[color:var(--muted-text)]">
           {[day(a.lastSeen), a.voiceLike ? `голос схожий на ${a.voiceLike}` : "голос не знайдено в пам'яті"].filter(Boolean).join(' · ')}
         </span>
@@ -162,7 +162,8 @@ export function MeetAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
               role="radio"
               aria-checked={filter === f.value}
               onClick={() => setFilter(f.value)}
-              className={`rounded-full px-2.5 py-1 text-xs ${filter === f.value ? 'bg-[var(--blue)] font-medium text-white' : 'bg-[var(--selected)]'}`}
+              className="filter-chip"
+                data-on={filter === f.value}
             >
               {f.label}
             </button>
@@ -170,7 +171,7 @@ export function MeetAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
         </div>
         <div className="flex max-h-[min(440px,55vh)] flex-col gap-3 overflow-y-auto">
           {accounts && list.length === 0 && (
-            <p className="py-6 text-center text-sm text-[color:var(--muted-text)]">
+            <p className="py-6 text-center text-[13px] text-[color:var(--muted-text)]">
               Облікових записів ще немає. Вони з&apos;являються після наради у вікні Google Meet або коли обліковий запис додано в картці людини.
             </p>
           )}
@@ -182,7 +183,7 @@ export function MeetAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
           )}
           {filter !== 'linked' && seen.length > 0 && (
             <section className="flex flex-col gap-1.5">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[color:var(--muted-text)]">Бачили на нарадах, ще не прив&apos;язані</h3>
+              <h3 className="text-[11px] font-semibold text-[color:var(--muted-text)]">Бачили на нарадах, ще не прив&apos;язані</h3>
               <div className="overflow-hidden rounded-xl bg-[var(--card-bg)] shadow-[inset_0_0_0_0.5px_var(--hairline)]">{seenRows}</div>
             </section>
           )}
@@ -191,7 +192,7 @@ export function MeetAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
           «Відв&apos;язати»: на наступних нарадах цей обліковий запис знову отримає підказку з іменем із Meet, а людину буде впізнано за голосом. Збережений голос не змінюється.
         </p>
         <div className="flex justify-end">
-          <button type="button" onClick={() => onOpenChange(false)} className="rounded-full bg-[#1d1d1f] px-5 py-2 text-sm font-semibold text-white dark:bg-[#f2f2f7] dark:text-[#1d1d1f]">
+          <button type="button" onClick={() => onOpenChange(false)} className="accent-button ctl-28">
             Готово
           </button>
         </div>
@@ -230,7 +231,7 @@ export function PersonMeetAccounts({ person }: { person: string }) {
 
   return (
     <section className="flex flex-col gap-1.5">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[color:var(--muted-text)]">Облікові записи Google Meet</h3>
+      <h3 className="text-[11px] font-semibold text-[color:var(--muted-text)]">Облікові записи Google Meet</h3>
       <div className="flex flex-wrap items-center gap-1.5">
         {mine.map((a) => (
           <span key={a.meetName} className="inline-flex items-center gap-1.5 rounded-full bg-[var(--selected)] py-1 pl-3 pr-1 text-xs">
@@ -264,7 +265,7 @@ export function PersonMeetAccounts({ person }: { person: string }) {
             }}
             placeholder="Ім'я, як у Google Meet"
             aria-label="Ім'я, як у Google Meet"
-            className="h-8 rounded-lg bg-[var(--card-bg)] px-2.5 text-sm outline-none placeholder:text-[color:var(--muted-text)]"
+            className="h-7 rounded-[6px] bg-[var(--card-bg)] px-2 text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
           />
           {seen.length > 0 && (
             <>

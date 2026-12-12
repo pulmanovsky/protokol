@@ -24,6 +24,7 @@ import {
   statusChanged,
   waitText,
 } from '@/lib/learning';
+import { openSettings } from '@/lib/settingsWindow';
 
 /** First look a little after launch, then now and then: checked speech grows as lines are read */
 const FIRST_LOOK_MS = 6_000;
@@ -55,7 +56,7 @@ export async function startNow() {
     if (wait) {
       toast.info('Навчання зараз не почнеться', { description: waitText(wait) });
     } else {
-      toast.success('Навчання почалося', { description: "Триває 30–40 хвилин. Перебіг видно в Налаштуваннях → Пам'ять." });
+      toast.success('Навчання почалося', { description: "Триває 30–40 хвилин. Перебіг видно в Налаштуваннях → Стенограма." });
     }
   } catch (e) {
     toast.error(`${e}`);
@@ -150,7 +151,7 @@ export function LearningPrompts() {
             : `Залишено поточну. ${worseOnOne ? 'Загалом' : 'На останніх нарадах'} ${numbers}`,
         duration: Infinity,
         onDismiss: seen,
-        action: { label: 'Докладніше', onClick: () => router.push('/settings?section=memory&view=history') },
+        action: { label: 'Докладніше', onClick: () => openSettings('section=transcription&view=history') },
       });
     }
   }, [status, offerOpen, router]);
@@ -189,7 +190,7 @@ export function LearningPrompts() {
         </ul>
         <p className="text-xs leading-[1.4] text-[color:var(--muted-text)]">
           {status.engine_ready ? '' : `Для навчання один раз завантажується модуль, близько ${status.engine_download_mb} МБ. `}
-          Змінити рішення можна в Налаштуваннях → Пам&apos;ять.
+          Змінити рішення можна в Налаштуваннях → Стенограма.
         </p>
         <div className="mt-1 flex justify-end gap-2">
           <button type="button" className="sheet-btn" onClick={later}>

@@ -409,7 +409,7 @@ function TemplateEditor({
               ['points', 'Короткими пунктами'],
               ['fields', 'За полями'],
             ].map(([value, label]) => (
-              <button key={value} type="button" className="segmented-item px-3 h-[26px]" data-active={form.style === value} onClick={() => set({ style: value })}>
+              <button key={value} type="button" className="segmented-item px-3 h-6 text-[13px]" data-active={form.style === value} onClick={() => set({ style: value })}>
                 {label}
               </button>
             ))}

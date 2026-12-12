@@ -120,10 +120,10 @@ export function DocSourcePanel({ meetingId, seconds, unknown, transcripts, markd
               <div key={q} className="rounded-lg bg-[var(--card-bg)] px-2 py-1.5 text-[12px] leading-[1.5] text-gray-900">
                 «{q}»
                 <div className="mt-1.5 flex gap-1.5">
-                  <button type="button" className="voice-accept !h-6 !text-[11px]" onClick={() => onAdd(q)}>
+                  <button type="button" className="voice-accept" onClick={() => onAdd(q)}>
                     Додати в документ
                   </button>
-                  <button type="button" className="line-tool !h-6 !text-[11px]" onClick={() => onDismiss(q)}>
+                  <button type="button" className="line-tool" onClick={() => onDismiss(q)}>
                     Не важливо
                   </button>
                 </div>

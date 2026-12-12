@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Check, ChevronDown, Plus } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DocumentTemplate, DocumentVariant, estimateLabel, variantTime } from '@/lib/documentTemplates';
+import { openSettings } from '@/lib/settingsWindow';
 
 interface TemplateMenuProps {
   templates: DocumentTemplate[];
@@ -104,7 +105,7 @@ export function TemplateMenu({ templates, variants, shown, fallback, minutes, di
             className="tpl-menu-item"
             onClick={() => {
               setOpen(false);
-              router.push('/settings?section=types');
+              openSettings('section=document');
             }}
           >
             <span className="tpl-menu-icon" />

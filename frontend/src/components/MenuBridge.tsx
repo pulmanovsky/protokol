@@ -3,7 +3,9 @@
 import { useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
-import { applyTextSize, startRoute, stepTextSize } from '@/lib/uiPrefs';
+import { applyTextSize, followTextSize, startRoute, stepTextSize } from '@/lib/uiPrefs';
+import { listen } from '@tauri-apps/api/event';
+import { OPEN_IN_MAIN_EVENT } from '@/lib/settingsWindow';
 
 /** The visible element among several matches (the transcript and the document both have a toolbar) */
 function visible<T extends HTMLElement>(selector: string): T | null {
@@ -21,7 +23,28 @@ export function MenuBridge() {
   const router = useRouter();
   const pathname = usePathname();
   // Вигляд → «Розмір тексту», kept from the last time
-  useEffect(() => applyTextSize(), []);
+  useEffect(() => {
+    applyTextSize();
+    return followTextSize();
+  }, []);
+  // A page asked for from the Settings window (Словник, «Збережені люди»)
+  useEffect(() => {
+    let un: (() => void) | undefined;
+    let alive = true;
+    listen<string>(OPEN_IN_MAIN_EVENT, (e) => {
+      const path = e.payload;
+      if (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/settings')) router.push(path);
+    })
+      .then((f) => {
+        if (alive) un = f;
+        else f();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      un?.();
+    };
+  }, [router]);
   // Загальні → «Після запуску відкривати»: once, right after the app starts
   useEffect(() => {
     try {

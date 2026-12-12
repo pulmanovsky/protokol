@@ -277,7 +277,7 @@ export function importErrorInUkrainian(error: string): string {
     return 'Не вдалося прочитати аудіо з цього файлу. Спробуйте інший формат (M4A, MP3, WAV)';
   }
   if (e.includes('no space') || e.includes('disk')) return 'Не вистачає місця на диску';
-  if (e.includes('model')) return 'Модель розпізнавання не готова — перевірте «Налаштування → Розпізнавання»';
+  if (e.includes('model')) return 'Модель розпізнавання не готова — перевірте «Налаштування → Стенограма»';
   if (e.includes('already in progress') || e.includes('another import')) return 'Інший файл уже імпортується — дочекайтеся завершення';
   return `Не вдалося імпортувати: ${error}`;
 }

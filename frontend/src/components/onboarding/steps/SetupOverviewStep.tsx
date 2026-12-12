@@ -71,7 +71,7 @@ export function SetupOverviewStep() {
         <div className="w-full max-w-xs space-y-4">
           <Button
             onClick={handleContinue}
-            className="accent-button w-full h-11 text-[15px] font-semibold"
+            className="accent-button w-full ctl-36"
           >
             Далі
           </Button>

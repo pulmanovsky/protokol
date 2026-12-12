@@ -138,7 +138,8 @@ export function ReportServerSettings() {
         <SettingsRow label={<Label title="Код підключення" sub="Його дає той, хто супроводжує Протокол. Вставте код повністю і натисніть «Підключити»" />}>
           <span className="flex gap-2">
             <input
-              className="h-7 w-[220px] px-2 text-[12px] font-mono"
+              type="text"
+              className="w-[220px] font-mono"
               value={code}
               placeholder="prk1-…"
               spellCheck={false}

@@ -54,7 +54,7 @@ export function WelcomeStep() {
         <div className="w-full max-w-xs space-y-3">
           <Button
             onClick={goNext}
-            className="accent-button w-full h-11 text-[15px] font-semibold"
+            className="accent-button w-full ctl-36"
           >
             Почати
           </Button>

@@ -18,7 +18,7 @@ export function StatusIconOf({ status, className }: { status: RecordStatus; clas
   return <Icon className={className ?? 'w-3 h-3'} strokeWidth={2.4} aria-hidden="true" />;
 }
 
-/** The record's state as a chip: «Перевірте стенограму · 40%», «Затверджено» */
+/** The record's state as a chip: «Прочитано 40%», «Затверджено» (short enough for the 212 pt sidebar) */
 export function RecordStatusChip({ status }: { status: RecordStatus }) {
   return (
     <span className={`rs-chip rs-${status.tone}`}>

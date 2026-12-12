@@ -70,10 +70,10 @@ export function ReviewInspector({ items, people, onGo, onPrimary, onDismiss, onP
   return (
     <aside className="flex w-[340px] flex-none flex-col border-l border-[var(--hairline,rgba(127,127,127,0.18))] min-h-0" aria-label="Перевірка">
       <div className="flex gap-1 px-3 pt-3">
-        <button type="button" className="filter-chip !h-8 flex-1 !text-[13px]" data-on={tab === 'queue'} onClick={() => setTab('queue')}>
+        <button type="button" className="filter-chip !h-7 flex-1 !text-[13px]" data-on={tab === 'queue'} onClick={() => setTab('queue')}>
           Перевірте · {items.length}
         </button>
-        <button type="button" className="filter-chip !h-8 flex-1 !text-[13px]" data-on={tab === 'people'} onClick={() => setTab('people')}>
+        <button type="button" className="filter-chip !h-7 flex-1 !text-[13px]" data-on={tab === 'people'} onClick={() => setTab('people')}>
           Люди · {people.length}
         </button>
       </div>

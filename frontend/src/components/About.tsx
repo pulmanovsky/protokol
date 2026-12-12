@@ -6,6 +6,7 @@ import { UpdateSettings } from './settings/UpdateSettings';
 import { OPEN_EVENT as WHATS_NEW_EVENT } from '@/lib/whatsNew';
 import { SettingsGroup, SettingsLinkRow } from './settings/SettingsGroup';
 import { FEEDBACK_REPO, openFeedback } from '@/lib/feedback';
+import { ReportServerSettings } from './settings/ReportServerSettings';
 
 const openLink = (url: string) => void invoke('open_external_url', { url }).catch(() => {});
 
@@ -41,14 +42,19 @@ export function About({ checkNow = false }: { checkNow?: boolean }) {
 
             <UpdateSettings checkNow={checkNow} />
 
+            {/* One report for a problem, an idea or how the app works (0.4.19) */}
             <SettingsGroup
-                title="Зворотний зв'язок"
-                help="Перед надсиланням показується весь текст звернення. Тексти стенограм, назви записів та імена не додаються."
+                title="Звіти"
+                help="Перед надсиланням видно кожен файл звіту. Звук, тексти стенограм і документів, назви нарад та імена не додаються."
             >
-                <SettingsLinkRow label="Повідомити про проблему…" onClick={() => openFeedback('problem')} />
-                <SettingsLinkRow label="Звіт про роботу програми…" onClick={() => openFeedback('report')} />
-                <SettingsLinkRow label="Запропонувати покращення…" onClick={() => openFeedback('idea')} />
+                <SettingsLinkRow
+                    label="Надіслати звіт…"
+                    sub="Що сталося або що покращити, знімки екрана і журнал роботи"
+                    onClick={() => openFeedback('report')}
+                />
             </SettingsGroup>
+
+            <ReportServerSettings />
 
             <SettingsGroup
                 title="Інформація"

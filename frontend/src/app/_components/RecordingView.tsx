@@ -204,7 +204,7 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
             <button
               type="button"
               onClick={() => (meet.open ? invoke('meet_show') : openMeet()).catch((e) => toast.error(`${e}`))}
-              className="secondary-button h-7 px-3 text-[12.5px] font-semibold flex-none"
+              className="secondary-button flex-none ctl-28"
             >
               {meet.open ? 'Показати нараду' : 'Відкрити Google Meet'}
             </button>

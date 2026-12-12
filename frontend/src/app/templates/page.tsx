@@ -29,7 +29,7 @@ export default function GlossaryPage() {
           {/* The line under the title wraps in itself, so the switch keeps its
               place whichever tab (and line) is shown */}
           <div className="flex flex-col gap-0.5 min-w-0 flex-[1_1_16rem]">
-            <h1 data-tauri-drag-region className="text-[30px] font-bold tracking-[-0.6px] text-gray-900">Словник</h1>
+            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Словник</h1>
             <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">
               {tab === 'memory' ? "Що програма бере з ваших виправлень" : 'Як правильно писати імена, посади та абревіатури'}
             </span>

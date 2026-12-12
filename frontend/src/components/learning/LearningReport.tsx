@@ -116,7 +116,7 @@ export function LearningReport() {
             </button>
             <button
               type="button"
-              className="accent-button h-8 rounded-lg px-3 text-sm font-medium disabled:opacity-50"
+              className="accent-button disabled:opacity-50 ctl-28"
               disabled={!lines?.length}
               onClick={() => void toGitHub()}
             >

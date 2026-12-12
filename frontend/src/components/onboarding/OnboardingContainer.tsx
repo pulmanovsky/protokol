@@ -62,7 +62,7 @@ export function OnboardingContainer({
                   onClick={handlePrevious}
                   disabled={!canGoPrevious || step === 1}
                   className={cn(
-                    'pointer-events-auto w-8 h-8 rounded-full secondary-button flex items-center justify-center transition-all duration-200',
+                    'pointer-events-auto secondary-button ctl-28 ctl-icon flex items-center justify-center transition-all duration-200',
                     canGoPrevious && step !== 1
                       ? 'hover:bg-gray-50 hover:shadow-md hover:scale-110 text-gray-700'
                       : 'opacity-0 cursor-not-allowed'
@@ -75,7 +75,7 @@ export function OnboardingContainer({
                   onClick={handleNext}
                   disabled={!canGoNext || step === totalSteps}
                   className={cn(
-                    'pointer-events-auto w-8 h-8 rounded-full secondary-button flex items-center justify-center transition-all duration-200',
+                    'pointer-events-auto secondary-button ctl-28 ctl-icon flex items-center justify-center transition-all duration-200',
                     canGoNext && step !== totalSteps
                       ? 'hover:bg-gray-50 hover:shadow-md hover:scale-110 text-gray-700'
                       : 'opacity-0 cursor-not-allowed'
@@ -93,7 +93,7 @@ export function OnboardingContainer({
 
         {/* Header - Fixed */}
         <div className="mb-4 text-center space-y-3 flex-shrink-0">
-          <h1 className="text-[30px] font-bold tracking-[-0.6px] text-gray-900 animate-fade-in-up">{title}</h1>
+          <h1 className="text-[26px] font-bold tracking-[-0.4px] text-gray-900 animate-fade-in-up">{title}</h1>
           {description && (
             <p className="text-base text-[color:var(--muted-text)] max-w-md mx-auto animate-fade-in-up delay-75">
               {description}

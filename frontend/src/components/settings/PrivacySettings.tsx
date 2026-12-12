@@ -12,6 +12,7 @@ import { toast } from '@/lib/notice';
 import { formatBytes } from '@/components/settings/StorageSettings';
 import { LearningReport } from '@/components/learning/LearningReport';
 import { ReportServerSettings } from '@/components/settings/ReportServerSettings';
+import { openSettings } from '@/lib/settingsWindow';
 
 function Label({ title, sub }: { title: string; sub: string }) {
   return (
@@ -22,8 +23,13 @@ function Label({ title, sub }: { title: string; sub: string }) {
   );
 }
 
-/** Settings → Конфіденційність: what stays on this Mac and how to remove it */
-export function PrivacySettings() {
+/**
+ * What stays on this Mac and how to remove it. Since 0.4.19 in two tabs:
+ * `part="screen"` in «Запис» (hiding during screen sharing), `part="data"`
+ * in «Дані» (the journal and deleting); the report server is in «Про програму».
+ */
+export function PrivacySettings({ part }: { part?: 'screen' | 'note' | 'data' } = {}) {
+  const show = (p: 'screen' | 'note' | 'data') => !part || part === p;
   const router = useRouter();
   const [hide, setHide] = useState<boolean | null>(null);
   const [logSize, setLogSize] = useState<number | null>(null);
@@ -92,6 +98,7 @@ export function PrivacySettings() {
 
   return (
     <div className="flex flex-col gap-6">
+      {show('note') && (
       <div className="settings-list">
         <div className="settings-row" style={{ justifyContent: 'flex-start', gap: 12 }}>
           <span className="flex-none w-7 h-7 rounded-[7px] bg-[#0a84ff] flex items-center justify-center" aria-hidden="true">
@@ -103,15 +110,19 @@ export function PrivacySettings() {
           />
         </div>
       </div>
+      )}
 
+      {!part && (
       <SettingsGroup title="Google Meet">
         <SettingsLinkRow
           label="Вхід у Google, дані нарад і що бачить Протокол у вікні Meet"
           sub="Усе це в окремому розділі «Google Meet»"
-          onClick={() => router.push('/settings?section=meet')}
+          onClick={() => openSettings('section=meet')}
         />
       </SettingsGroup>
+      )}
 
+      {show('screen') && (
       <SettingsGroup title="Показ екрана">
         <SettingsRow label={<Label title="Приховувати головне вікно під час показу екрана" sub="Учасники дзвінка не бачать стенограму і список записів. Вікно Google Meet лишається видимим: його показуєте ви самі" />}>
           <Switch checked={!!hide} disabled={hide === null} onCheckedChange={(v) => void changeHide(v)} aria-label="Приховувати головне вікно під час показу екрана" />
@@ -120,10 +131,12 @@ export function PrivacySettings() {
           <span className="text-[13px] text-[color:var(--muted-text)] whitespace-nowrap">Прихована завжди</span>
         </SettingsRow>
       </SettingsGroup>
+      )}
 
+      {show('data') && (
       <SettingsGroup
         title="Журнал роботи програми"
-        help="Журнал не надсилається сам. Його можна передати лише у звіті (Довідка → Повідомити про проблему… або Звіт про роботу програми…): перед збереженням чи надсиланням видно кожен файл. Щотижневий звіт іде сам, лише якщо його увімкнено в розділі «Сервер звітів». Старі дні стискаються і зберігаються, доки всі разом не перевищать 300 МБ; тоді видаляються найстаріші."
+        help="Журнал не надсилається сам. Його можна передати лише у звіті («Надіслати звіт…» внизу бічної панелі, у вкладці «Про програму» або в меню «Довідка»): перед збереженням чи надсиланням видно кожен файл. Щотижневий звіт іде сам, лише якщо його увімкнено там само. Старі дні стискаються і зберігаються, доки всі разом не перевищать 300 МБ; тоді видаляються найстаріші."
       >
         <SettingsRow
           label={<Label title="Журнал роботи програми" sub={`Технічні записи без текстів, назв нарад, імен учасників і назв пристроїв${logSize != null ? ` · ${formatBytes(logSize)}` : ''}. Потрібен, щоб знайти причину проблеми`} />}
@@ -138,11 +151,13 @@ export function PrivacySettings() {
           </span>
         </SettingsRow>
       </SettingsGroup>
+      )}
 
-      <ReportServerSettings />
+      {!part && <ReportServerSettings />}
 
-      <LearningReport />
+      {!part && <LearningReport />}
 
+      {show('data') && (
       <SettingsGroup title="Видалення">
         <SettingsRow
           label={
@@ -169,6 +184,7 @@ export function PrivacySettings() {
           </button>
         </SettingsRow>
       </SettingsGroup>
+      )}
     </div>
   );
 }

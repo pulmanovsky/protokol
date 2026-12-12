@@ -98,7 +98,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
 
     return (
         <SettingsGroup
-            title="Модель розпізнавання"
+            title="Мова розпізнавання"
             help="Розпізнавання працює на цьому Mac. Мова — українська, а слова зі «Словника» підказують правильне написання імен і термінів."
         >
             {/* Whisper on this Mac is the only source offered; the row is shown

@@ -55,7 +55,7 @@ export function PlayerBar({ playing, current, duration, rate, speaker, looping, 
       <button
         type="button"
         onClick={onToggle}
-        className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-[var(--blue)] text-white hover:brightness-105"
+        className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--blue)] text-white hover:brightness-105"
         aria-label={playing ? 'Пауза' : 'Слухати'}
         title="Пробіл"
       >
@@ -108,13 +108,13 @@ export function PlayerBar({ playing, current, duration, rate, speaker, looping, 
         <button
           type="button"
           onClick={looping ? onStopLoop : onRepeat}
-          className={`inline-flex h-8 flex-none items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ${looping ? 'bg-[var(--blue)] text-white' : 'bg-[var(--selected)] text-gray-900'}`}
+          className={`inline-flex h-7 flex-none items-center gap-1.5 rounded-full px-3 text-[13px] ${looping ? 'bg-[var(--blue)] text-white' : 'bg-[var(--selected)] text-gray-900'}`}
           title="Повтор рядка · R"
         >
           <Repeat className="h-3.5 w-3.5" /> <span className="hidden @[700px]:inline">Повтор рядка</span> <kbd>R</kbd>
         </button>
       )}
-      <button type="button" onClick={() => onRate(nextRate)} className="h-8 flex-none rounded-full bg-[var(--selected)] px-3 text-[12px] font-semibold tabular-nums text-gray-900" aria-label="Швидкість" title="Швидкість">
+      <button type="button" onClick={() => onRate(nextRate)} className="h-7 flex-none rounded-full bg-[var(--selected)] px-3 text-[13px] tabular-nums text-gray-900" aria-label="Швидкість" title="Швидкість">
         {rate}×
       </button>
     </div>

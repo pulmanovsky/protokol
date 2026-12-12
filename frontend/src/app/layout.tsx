@@ -9,6 +9,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { usePathname } from 'next/navigation'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RecordingStateProvider } from '@/contexts/RecordingStateContext'
 import { OllamaDownloadProvider } from '@/contexts/OllamaDownloadContext'
@@ -34,6 +35,9 @@ import { MeetPrompt } from '@/components/MeetPrompt'
 import { BrowserCallSheets } from '@/components/BrowserCallSheets'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import { ThemeProvider, themeBootScript } from '@/contexts/ThemeContext'
+import { reportDrop } from '@/lib/reportImages'
+import { openSettings } from '@/lib/settingsWindow'
+import { SettingsWindowShell } from '@/components/SettingsWindowShell'
 
 
 // Module-level component — stable reference across RootLayout re-renders.
@@ -182,40 +186,29 @@ function MainLayout({
     const cleanedUpRef = { current: false };
 
     const setupListeners = async () => {
-      // Drag enter/over - show overlay only if beta feature is enabled
-      const unlistenDragEnter = await listen('tauri://drag-enter', () => {
-        if (loadBetaFeatures().importAndRetranscribe) {
-          setShowDropOverlay(true);
+      // This window's drops only: a picture dropped on the Settings window
+      // must not reach the audio import here
+      const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
+        const p = event.payload;
+        if (p.type === 'enter') {
+          if (reportDrop.take) return; // the open report form takes the drop
+          if (loadBetaFeatures().importAndRetranscribe) setShowDropOverlay(true);
+        } else if (p.type === 'leave') {
+          setShowDropOverlay(false);
+        } else if (p.type === 'drop') {
+          setShowDropOverlay(false);
+          if (reportDrop.take) {
+            reportDrop.take(p.paths);
+            return;
+          }
+          handleFileDrop(p.paths);
         }
       });
       if (cleanedUpRef.current) {
-        unlistenDragEnter();
+        unlisten();
         return;
       }
-      unlisteners.push(unlistenDragEnter);
-
-      // Drag leave - hide overlay
-      const unlistenDragLeave = await listen('tauri://drag-leave', () => {
-        setShowDropOverlay(false);
-      });
-      if (cleanedUpRef.current) {
-        unlistenDragLeave();
-        unlisteners.forEach(u => u());
-        return;
-      }
-      unlisteners.push(unlistenDragLeave);
-
-      // Drop - process files
-      const unlistenDrop = await listen<{ paths: string[] }>('tauri://drag-drop', (event) => {
-        setShowDropOverlay(false);
-        handleFileDrop(event.payload.paths);
-      });
-      if (cleanedUpRef.current) {
-        unlistenDrop();
-        unlisteners.forEach(u => u());
-        return;
-      }
-      unlisteners.push(unlistenDrop);
+      unlisteners.push(unlisten);
     };
 
     setupListeners();
@@ -263,7 +256,7 @@ function MainLayout({
         toast.info(`Є нова версія «Протоколу»: ${e.payload.version}`, {
           duration: 20000,
           // Updates are in Settings → Про програму
-          action: { label: 'Відкрити', onClick: () => window.location.assign('/settings?section=about') },
+          action: { label: 'Відкрити', onClick: () => openSettings('section=about') },
         })
       }).then((u) => (unlisten = u)),
     )
@@ -380,6 +373,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </body>
       </html>
     )
+  }
+  // «Налаштування» are a window of their own (lib/settingsWindow.ts)
+  if (pathname?.startsWith('/settings')) {
+    return <SettingsWindowShell>{children}</SettingsWindowShell>
   }
   return <MainLayout>{children}</MainLayout>
 }

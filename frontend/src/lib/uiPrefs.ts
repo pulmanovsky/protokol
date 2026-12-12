@@ -4,6 +4,8 @@
  * without storage the defaults apply.
  */
 
+import { emit, listen } from '@tauri-apps/api/event';
+
 export type TextSize = 'small' | 'normal' | 'large';
 export type StartScreen = 'today' | 'records' | 'last';
 
@@ -42,6 +44,31 @@ export function setTextSize(size: TextSize) {
   write('protokol-text-size', size);
   applyTextSize(size);
   window.dispatchEvent(new CustomEvent(TEXT_SIZE_EVENT, { detail: size }));
+  // The other window (main or Settings) follows
+  void emit(TEXT_SIZE_SHARED, size).catch(() => {});
+}
+
+const TEXT_SIZE_SHARED = 'text-size-shared';
+
+/** Follows a size chosen in another window; returns the stop function */
+export function followTextSize(): () => void {
+  let un: (() => void) | undefined;
+  let alive = true;
+  listen<TextSize>(TEXT_SIZE_SHARED, (e) => {
+    const size = e.payload;
+    if (size !== 'small' && size !== 'normal' && size !== 'large') return;
+    applyTextSize(size);
+    window.dispatchEvent(new CustomEvent(TEXT_SIZE_EVENT, { detail: size }));
+  })
+    .then((f) => {
+      if (alive) un = f;
+      else f();
+    })
+    .catch(() => {});
+  return () => {
+    alive = false;
+    un?.();
+  };
 }
 
 /** ⌘+ / ⌘− in the menu: one step; ⌘0: the usual size */

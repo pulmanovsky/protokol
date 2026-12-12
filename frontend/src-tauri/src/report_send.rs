@@ -21,10 +21,11 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 const FILE: &str = "report-delivery.json";
 const CODE_PREFIX: &str = "prk1-";
-/// The biggest report sent (the whole journal compresses far below this)
-const MAX_BYTES: u64 = 200 * 1024 * 1024;
-/// Pause before the one repeat of a request whose connection failed
-const RETRY_AFTER: Duration = Duration::from_secs(3);
+/// The biggest report sent: the mailbox keeps at most 25 MiB of encrypted report
+/// (server/report-mailbox/worker.js), and encryption adds a little
+const MAX_BYTES: u64 = 24 * 1024 * 1024;
+/// Pauses before the repeats of a request whose connection did not open
+const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(10)];
 /// How often a report about the work goes by itself, when switched on
 const WEEK: chrono::Duration = chrono::Duration::days(7);
 /// Reports kept on this Mac after sending, so what went out can be seen
@@ -228,19 +229,46 @@ fn network_text(e: &reqwest::Error) -> String {
     }
 }
 
-/// Sends a request; when the connection itself fails (a network that just woke up, a name not
-/// yet known), waits a moment and tries once more
+/// Sends a request; when the connection itself does not open (a network that just woke up or
+/// stalled for a moment, a name not yet known), waits and tries again, twice at most. Nothing
+/// was sent in that case, so a repeat cannot deliver a report twice
 async fn send(make: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+    send_with(make, &RETRY_AFTER, &|_| {}).await
+}
+
+/// `again(n)` is told before the n-th try (2, 3), so the form can say so
+async fn send_with(make: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder, pauses: &[Duration], again: &(dyn Fn(usize) + Sync)) -> Result<reqwest::Response, String> {
     let c = client()?;
-    match make(&c).send().await {
-        Ok(res) => Ok(res),
-        Err(e) if e.is_connect() && !e.is_timeout() => {
-            log::warn!("REPORT-SERVER network, once more in {} s: {}", RETRY_AFTER.as_secs(), cause(&e));
-            tokio::time::sleep(RETRY_AFTER).await;
-            make(&c).send().await.map_err(|e| network_text(&e))
+    let mut pauses = pauses.iter();
+    let mut tries = 1;
+    loop {
+        match make(&c).send().await {
+            Ok(res) => return Ok(res),
+            // also when the connection timed out: `is_connect` is about the stage, not the reason
+            Err(e) if e.is_connect() => match pauses.next() {
+                Some(pause) => {
+                    log::warn!("REPORT-SERVER network, once more in {} s: {}", pause.as_secs(), cause(&e));
+                    tokio::time::sleep(*pause).await;
+                    tries += 1;
+                    again(tries);
+                }
+                None => return Err(network_text(&e)),
+            },
+            Err(e) => return Err(network_text(&e)),
         }
-        Err(e) => Err(network_text(&e)),
     }
+}
+
+/// Where a report being sent is, for the form: «encrypt», «send», «retry» (with
+/// the try's number), «done», «failed»
+#[derive(Clone, Serialize)]
+struct Step {
+    step: &'static str,
+    attempt: usize,
+}
+
+fn step<R: Runtime>(app: &AppHandle<R>, step: &'static str, attempt: usize) {
+    let _ = app.emit("report-send-step", Step { step, attempt });
 }
 
 async fn ping(d: &Delivery) -> Result<(), String> {
@@ -258,24 +286,37 @@ fn encrypt(to: &str, plain: &[u8]) -> Result<Vec<u8>, String> {
     age::encrypt(&recipient, plain).map_err(|e| format!("Звіт не зашифровано: {e}"))
 }
 
-async fn upload(d: &Delivery, zip: &Path, kind: &str) -> Result<u64, String> {
+fn too_big_text(size: u64) -> String {
+    let mb = |b: u64| format!("{:.1}", b as f64 / 1024.0 / 1024.0).replace('.', ",");
+    format!("Звіт завеликий для сервера: {} МБ, можна до {} МБ. Надішліть його без усього журналу або з меншою кількістю знімків", mb(size), MAX_BYTES / 1024 / 1024)
+}
+
+/// `told(step, try)` hears where the sending is (see `Step`); the weekly report tells nobody
+async fn upload(told: &(dyn Fn(&'static str, usize) + Sync), d: &Delivery, zip: &Path, kind: &str) -> Result<u64, String> {
     let size = fs::metadata(zip).map_err(|_| "Файл звіту не знайдено".to_string())?.len();
     if size > MAX_BYTES {
-        return Err("Звіт завеликий для надсилання (понад 200 МБ). Надішліть звіт без усього журналу".into());
+        return Err(too_big_text(size));
     }
+    told("encrypt", 1);
     let (zip, to) = (zip.to_path_buf(), d.to.clone());
     let body = tokio::task::spawn_blocking(move || fs::read(&zip).map_err(|e| e.to_string()).and_then(|plain| encrypt(&to, &plain)))
         .await
         .map_err(|e| e.to_string())??;
     let bytes = body.len() as u64;
-    let res = send(|c| {
-        c.post(format!("{}/v1/reports", d.url))
-            .bearer_auth(&d.key)
-            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-            .header("X-Protokol-Kind", kind)
-            .header("X-Protokol-Version", env!("CARGO_PKG_VERSION"))
-            .body(body.clone())
-    })
+    told("send", 1);
+    let again = |n: usize| told("retry", n);
+    let res = send_with(
+        |c| {
+            c.post(format!("{}/v1/reports", d.url))
+                .bearer_auth(&d.key)
+                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                .header("X-Protokol-Kind", kind)
+                .header("X-Protokol-Version", env!("CARGO_PKG_VERSION"))
+                .body(body.clone())
+        },
+        &RETRY_AFTER,
+        &again,
+    )
     .await?;
     if res.status().is_success() {
         Ok(bytes)
@@ -345,7 +386,9 @@ pub async fn api_report_send<R: Runtime>(app: AppHandle<R>, path: String, genera
     let mut d = load(&app).ok_or("Сервер звітів не підключено. Підключіть його в Налаштуваннях → Конфіденційність")?;
     let zip = crate::report::saved_report(&path)?;
     let kind = if general.unwrap_or(false) { "work" } else { "problem" };
-    let result = upload(&d, &zip, kind).await;
+    let told = |s: &'static str, n: usize| step(&app, s, n);
+    let result = upload(&told, &d, &zip, kind).await;
+    step(&app, if result.is_ok() { "done" } else { "failed" }, 1);
     let at = now();
     match &result {
         Ok(bytes) => {
@@ -441,7 +484,7 @@ async fn send_weekly(app: &AppHandle, mut d: Delivery) {
         }
     };
     let at = now();
-    match upload(&d, Path::new(&saved.path), "weekly").await {
+    match upload(&|_, _| {}, &d, Path::new(&saved.path), "weekly").await {
         Ok(bytes) => {
             d.last_weekly = Some(at.clone());
             d.last_sent = Some(at);
@@ -600,7 +643,7 @@ mod tests {
             std::io::Write::write_all(&mut z, format!("Перевірка доставки {}\n", chrono::Utc::now().to_rfc3339()).as_bytes()).unwrap();
             z.finish().unwrap();
         }
-        let sent = upload(&d, &zip, "test").await.unwrap();
+        let sent = upload(&|_, _| {}, &d, &zip, "test").await.unwrap();
         assert!(sent > 0);
         let _ = fs::remove_dir_all(&dir);
         println!("sent {sent} bytes to {}", view(Some(&d)).server.unwrap_or_default());
@@ -621,23 +664,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_connection_is_tried_once_more_and_its_cause_kept_without_the_address() {
+    async fn a_failed_connection_is_tried_twice_more_and_its_cause_kept_without_the_address() {
         let tries = std::sync::atomic::AtomicUsize::new(0);
         let started = std::time::Instant::now();
+        let pauses = [Duration::from_millis(60), Duration::from_millis(120)];
         // nothing listens on port 9 here
-        let err = send(|c| {
-            tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            c.get("http://127.0.0.1:9/v1/ping")
-        })
+        let told = std::sync::Mutex::new(vec![]);
+        let err = send_with(
+            |c| {
+                tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                c.get("http://127.0.0.1:9/v1/ping")
+            },
+            &pauses,
+            &|n| told.lock().unwrap().push(n),
+        )
         .await
         .unwrap_err();
-        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert!(started.elapsed() >= RETRY_AFTER);
+        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(*told.lock().unwrap(), vec![2, 3]);
+        assert!(started.elapsed() >= pauses[0] + pauses[1]);
         assert!(err.contains("зв'язку"), "{err}");
         let e = reqwest::Client::new().get("http://127.0.0.1:9/").send().await.unwrap_err();
         let why = cause(&e);
         assert!(why.starts_with("connect"), "{why}");
         assert!(!why.contains("127.0.0.1"), "{why}");
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_does_not_open_in_time_counts_as_a_failed_connection() {
+        // 192.0.2.1 is a documentation address: nothing answers there
+        let c = reqwest::Client::builder().no_proxy().connect_timeout(Duration::from_millis(300)).build().unwrap();
+        let e = c.get("http://192.0.2.1:81/v1/ping").send().await.unwrap_err();
+        assert!(e.is_connect(), "{}", cause(&e));
+        assert!(!cause(&e).contains("192.0.2.1"), "{}", cause(&e));
+    }
+
+    #[test]
+    fn a_report_too_big_for_the_mailbox_is_refused_with_its_size() {
+        let t = too_big_text(30 * 1024 * 1024 + 300 * 1024);
+        assert!(t.contains("30,3 МБ") && t.contains("до 24 МБ"), "{t}");
+        assert!(MAX_BYTES < 25 * 1024 * 1024);
     }
 
     #[test]

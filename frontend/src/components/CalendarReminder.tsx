@@ -137,11 +137,11 @@ export function CalendarReminder() {
         </DialogDescription>
         <div className="flex flex-col gap-2">
           {meet ? (
-            <button type="button" onClick={() => void openCall()} className="accent-button h-12 text-[15px] font-semibold">
+            <button type="button" onClick={() => void openCall()} className="accent-button ctl-36">
               Приєднатися в Протоколі
             </button>
           ) : otherCall ? (
-            <button type="button" onClick={() => void openCall()} className="accent-button h-12 text-[15px] font-semibold">
+            <button type="button" onClick={() => void openCall()} className="accent-button ctl-36">
               Відкрити дзвінок
             </button>
           ) : (
@@ -149,14 +149,14 @@ export function CalendarReminder() {
               <div className="flex justify-center">
                 <SourcePicker align="center" />
               </div>
-              <button type="button" onClick={startRecording} className="record-button justify-center h-12 gap-2.5 text-[15px] font-semibold">
+              <button type="button" onClick={startRecording} className="record-button justify-center ctl-36">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
                 Почати запис
               </button>
             </>
           )}
           <div className="grid gap-2">
-            <button type="button" onClick={() => setReminder(null)} className="secondary-button h-11 text-sm font-semibold text-[color:var(--muted-text)]">
+            <button type="button" onClick={() => setReminder(null)} className="secondary-button text-[color:var(--muted-text)] ctl-36">
               Не цього разу
             </button>
           </div>

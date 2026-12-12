@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { listen } from '@tauri-apps/api/event';
 import { toast } from '@/lib/notice';
 import type { TranscriptionErrorPayload } from '@/services/transcriptService';
+import { openSettings } from '@/lib/settingsWindow';
 
 export type ModalType = 'modelSelector' | 'errorAlert';
 
@@ -19,8 +20,8 @@ export function useModalState() {
     (name: ModalType, message?: string) => {
       if (name === 'modelSelector') {
         toast.error('Потрібна модель розпізнавання', {
-          description: message && message !== 'Потрібна модель розпізнавання' ? message : 'Виберіть або завантажте модель у Налаштуваннях → Розпізнавання.',
-          action: { label: 'Відкрити налаштування', onClick: () => router.push('/settings?section=transcription') },
+          description: message && message !== 'Потрібна модель розпізнавання' ? message : 'Виберіть або завантажте модель у Налаштуваннях → Стенограма.',
+          action: { label: 'Відкрити налаштування', onClick: () => openSettings('section=transcription') },
           duration: 10000,
         });
       } else {

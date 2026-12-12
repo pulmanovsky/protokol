@@ -4,6 +4,7 @@ import { Check, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { plural } from '@/lib/plural';
 import { DocumentTemplate, MAIN_TEMPLATE_DEFAULT, OVERALL_BLOCK, estimateLabel, mainTemplate } from '@/lib/documentTemplates';
+import { openSettings } from '@/lib/settingsWindow';
 
 /** A tiny drawing of what the document looks like, from its blocks */
 export function TemplateSketch({ blocks, byFields }: { blocks: string[]; byFields: boolean }) {
@@ -110,7 +111,7 @@ export function TemplatePicker({ templates, selected, onSelect, onCreate, minute
               </button>
             );
           })}
-          <button type="button" className="tpl-card tpl-card-new" onClick={() => router.push('/settings?section=types&new=1')}>
+          <button type="button" className="tpl-card tpl-card-new" onClick={() => openSettings('section=document&new=1')}>
             <span className="tpl-card-plus" aria-hidden="true">
               <Plus className="h-3.5 w-3.5" />
             </span>
@@ -137,7 +138,7 @@ export function TemplatePicker({ templates, selected, onSelect, onCreate, minute
           )}
           <span className="flex-1" />
           {!hasModel && <span className="tpl-footer-note">Спершу оберіть модель у Налаштуваннях</span>}
-          <button type="button" className="accent-button h-[34px] flex-none whitespace-nowrap rounded-full px-[18px] text-[13.5px] font-semibold disabled:opacity-50" onClick={() => onCreate('picker-button')} disabled={!hasModel || !selected}>
+          <button type="button" className="accent-button flex-none whitespace-nowrap disabled:opacity-50 ctl-28" onClick={() => onCreate('picker-button')} disabled={!hasModel || !selected}>
             {error ? 'Спробувати ще раз' : 'Створити документ'}
           </button>
         </div>
