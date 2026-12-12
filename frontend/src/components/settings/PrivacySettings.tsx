@@ -11,6 +11,7 @@ import { plural } from '@/lib/plural';
 import { toast } from '@/lib/notice';
 import { formatBytes } from '@/components/settings/StorageSettings';
 import { LearningReport } from '@/components/learning/LearningReport';
+import { ReportServerSettings } from '@/components/settings/ReportServerSettings';
 
 function Label({ title, sub }: { title: string; sub: string }) {
   return (
@@ -98,7 +99,7 @@ export function PrivacySettings() {
           </span>
           <Label
             title="Усе обробляється на цьому Mac"
-            sub="Звук, стенограми, документи і голоси нікуди не надсилаються. В інтернет програма звертається лише по оновлення, моделі та календар за вашим посиланням, а звернення відкриваєте ви самі. Нарада Google Meet працює через Google, як у браузері."
+            sub="Звук, стенограми, документи і голоси нікуди не надсилаються. В інтернет програма звертається лише по оновлення, моделі та календар за вашим посиланням, а звіти надсилає лише на підключений вами сервер звітів. Нарада Google Meet працює через Google, як у браузері."
           />
         </div>
       </div>
@@ -122,7 +123,7 @@ export function PrivacySettings() {
 
       <SettingsGroup
         title="Журнал роботи програми"
-        help="Журнал не надсилається сам. Його можна передати лише у звіті про проблему (Довідка → Повідомити про проблему…): звіт зберігається на робочому столі, перед цим видно кожен файл. Старі дні стискаються і зберігаються, доки всі разом не перевищать 300 МБ; тоді видаляються найстаріші."
+        help="Журнал не надсилається сам. Його можна передати лише у звіті (Довідка → Повідомити про проблему… або Звіт про роботу програми…): перед збереженням чи надсиланням видно кожен файл. Щотижневий звіт іде сам, лише якщо його увімкнено в розділі «Сервер звітів». Старі дні стискаються і зберігаються, доки всі разом не перевищать 300 МБ; тоді видаляються найстаріші."
       >
         <SettingsRow
           label={<Label title="Журнал роботи програми" sub={`Технічні записи без текстів, назв нарад, імен учасників і назв пристроїв${logSize != null ? ` · ${formatBytes(logSize)}` : ''}. Потрібен, щоб знайти причину проблеми`} />}
@@ -137,6 +138,8 @@ export function PrivacySettings() {
           </span>
         </SettingsRow>
       </SettingsGroup>
+
+      <ReportServerSettings />
 
       <LearningReport />
 

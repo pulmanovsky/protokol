@@ -968,6 +968,13 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
 /// «Зберегти звіт»: the person's words go in, the zip goes to the Desktop
 #[tauri::command]
 pub async fn api_report_save(code: String, doing: Option<String>, what: String, expected: String, meeting_id: Option<String>) -> Result<SavedReport, String> {
+    let desktop = dirs::desktop_dir().or_else(dirs::home_dir).ok_or("Немає робочого столу")?;
+    save_report(&code, doing.as_deref().unwrap_or(""), &what, &expected, meeting_id.as_deref(), &desktop).await
+}
+
+/// The prepared report with the person's words, zipped into `into`
+pub(crate) async fn save_report(code: &str, doing: &str, what: &str, expected: &str, meeting_id: Option<&str>, into: &Path) -> Result<SavedReport, String> {
+    let code = code.to_string();
     if !valid_code(&code) {
         return Err("Звіт уже закрито. Почніть знову".into());
     }
@@ -976,7 +983,7 @@ pub async fn api_report_save(code: String, doing: Option<String>, what: String, 
         return Err("Звіт уже закрито. Почніть знову".into());
     }
     let marks = logfile::marks_since(logfile::KEEP_DAYS);
-    let text = description(&code, doing.as_deref().unwrap_or(""), &what, &expected, meeting_id.as_deref(), &marks);
+    let text = description(&code, doing, what, expected, meeting_id, &marks);
     fs::write(dir.join("опис.txt"), &text).map_err(|e| e.to_string())?;
     let mut list = format!("{}\n\n", report_name(&code));
     for (rel, bytes) in file_list(&dir) {
@@ -985,8 +992,8 @@ pub async fn api_report_save(code: String, doing: Option<String>, what: String, 
     list.push_str(&format!("\n{NEVER}\n"));
     fs::write(dir.join("зміст.txt"), list).map_err(|e| e.to_string())?;
 
-    let desktop = dirs::desktop_dir().or_else(dirs::home_dir).ok_or("Немає робочого столу")?;
-    let out = free_path(&desktop, &report_name(&code));
+    fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    let out = free_path(into, &report_name(&code));
     let (d, o, root) = (dir.clone(), out.clone(), report_name(&code));
     tokio::task::spawn_blocking(move || zip_dir(&d, &root, &o)).await.map_err(|e| e.to_string())??;
     let bytes = fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
@@ -996,7 +1003,7 @@ pub async fn api_report_save(code: String, doing: Option<String>, what: String, 
     Ok(SavedReport { path: out.to_string_lossy().to_string(), code, bytes })
 }
 
-fn saved_report(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn saved_report(path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path);
     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     if name.starts_with("Звіт Протоколу ЗВ-") && name.ends_with(".zip") && p.is_file() {

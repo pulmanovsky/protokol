@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { FileText, FolderOpen, Share } from 'lucide-react';
+import { CheckCircle2, FileText, FolderOpen, Send, Share } from 'lucide-react';
 import { toast } from '@/lib/notice';
 import { readModels } from '@/lib/feedback';
 import { markTime, type JournalMark } from '@/lib/journal';
@@ -10,8 +10,10 @@ import { markTime, type JournalMark } from '@/lib/journal';
 /**
  * «Повідомити про проблему»: the report is put together on this Mac
  * (src-tauri/src/report.rs), every file can be opened before saving, and the
- * zip goes to the Desktop. Nothing is sent: the person passes the file on
- * themselves.
+ * zip goes to the Desktop. When a report server is connected in Settings →
+ * Конфіденційність (src-tauri/src/report_send.rs), «Надіслати» encrypts it
+ * and sends it there; otherwise nothing is sent and the person passes the
+ * file on themselves.
  */
 
 interface ReportFile {
@@ -30,6 +32,26 @@ interface Saved {
   path: string;
   code: string;
   bytes: number;
+}
+
+/** Settings → Конфіденційність → «Сервер звітів» (report_send.rs) */
+export interface Delivery {
+  connected: boolean;
+  server: string | null;
+  label: string | null;
+  weekly: boolean;
+  last_sent: string | null;
+  last_weekly: string | null;
+  last_error: string | null;
+}
+
+interface SavedAndSent extends Saved {
+  sent_at: string | null;
+  error: string | null;
+}
+
+export function serverName(d: Delivery | null): string {
+  return d?.label || d?.server || 'сервер звітів';
 }
 
 interface MeetingItem {
@@ -91,9 +113,18 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
   const [preparing, setPreparing] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
+  const [delivery, setDelivery] = useState<Delivery | null>(null);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<SavedAndSent | null>(null);
   const codeRef = useRef<string | null>(null);
   const savedRef = useRef(false);
   const shareRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    void invoke<Delivery>('api_report_delivery')
+      .then(setDelivery)
+      .catch(() => setDelivery(null));
+  }, []);
 
   useEffect(() => {
     void invoke<MeetingItem[]>('api_get_meetings')
@@ -162,11 +193,88 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
     }
   };
 
+  const send = async () => {
+    if (!prepared) return;
+    setSending(true);
+    try {
+      const s = await invoke<SavedAndSent>('api_report_save_and_send', { code: prepared.code, doing, what, expected, meetingId: meetingId || null, general });
+      savedRef.current = true;
+      setSent(s);
+    } catch (e) {
+      toast.error('Звіт не надіслано', { description: `${e}` });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const sendAgain = async () => {
+    if (!sent) return;
+    setSending(true);
+    try {
+      const r = await invoke<{ at: string; bytes: number }>('api_report_send', { path: sent.path, general });
+      setSent({ ...sent, sent_at: r.at, error: null });
+    } catch (e) {
+      setSent({ ...sent, error: `${e}` });
+    } finally {
+      setSending(false);
+    }
+  };
+
   const share = () => {
     if (!saved) return;
     const r = shareRef.current?.getBoundingClientRect();
     void invoke('api_report_share', { path: saved.path, x: r?.left ?? 0, y: r?.top ?? 0, width: r?.width ?? 1, height: r?.height ?? 1 }).catch((e) => toast.error(`${e}`));
   };
+
+  if (sent) {
+    const ok = !!sent.sent_at;
+    return (
+      <>
+        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1">
+          <div className="flex flex-col gap-3 text-[13px] leading-relaxed">
+            {ok ? (
+              <p className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="h-4 w-4 flex-none text-[color:var(--green,#34c759)]" aria-hidden="true" />
+                Звіт надіслано: {serverName(delivery)}
+              </p>
+            ) : (
+              <>
+                <p className="font-semibold">Звіт не надіслано</p>
+                <p>{sent.error}</p>
+              </>
+            )}
+            <div className="settings-list">
+              <div className="flex items-center gap-2.5 px-3 py-2.5">
+                <FileText className="h-4 w-4 flex-none text-[color:var(--muted-text)]" aria-hidden="true" />
+                <span className="min-w-0 flex-1 break-words">ЗВ-{sent.code}</span>
+                <span className="text-xs text-[color:var(--muted-text)]">{sizeText(sent.bytes)}</span>
+              </div>
+            </div>
+            <p className="text-[color:var(--muted-text)]">
+              {ok
+                ? 'Звіт зашифровано на цьому Mac перед надсиланням. Копія лишається серед надісланих звітів на цьому Mac.'
+                : 'Звіт збережено серед надісланих звітів на цьому Mac. Його можна надіслати ще раз або передати файлом.'}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" className="settings-button inline-flex items-center gap-1.5" onClick={() => void invoke('api_report_reveal', { path: sent.path }).catch((e) => toast.error(`${e}`))}>
+            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            Показати у Finder
+          </button>
+          <span className="flex-1" />
+          {!ok && (
+            <button type="button" className="settings-button disabled:opacity-60" onClick={() => void sendAgain()} disabled={sending}>
+              {sending ? 'Надсилання…' : 'Спробувати ще раз'}
+            </button>
+          )}
+          <button type="button" className="accent-button h-8 rounded-lg px-3 text-sm font-medium" onClick={onClose}>
+            Готово
+          </button>
+        </div>
+      </>
+    );
+  }
 
   if (saved) {
     const fileName = saved.path.split('/').pop() ?? '';
@@ -183,8 +291,9 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
               </div>
             </div>
             <p>
-              Надішліть цей файл тому, хто супроводжує Протокол, зручним способом: Signal, пошта або флешка. Програма нічого не надсилає
-              сама.
+              {delivery?.connected
+                ? 'Файл збережено лише на цьому Mac. Його можна надіслати на сервер звітів кнопкою нижче.'
+                : 'Надішліть цей файл тому, хто супроводжує Протокол, зручним способом: Signal, пошта або флешка. Програма нічого не надсилає сама.'}
             </p>
             <p className="text-[color:var(--muted-text)]">Код звіту ЗВ-{saved.code} записано в журнал: за ним звіт легко знайти.</p>
           </div>
@@ -199,6 +308,23 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
             Поділитися…
           </button>
           <span className="flex-1" />
+          {delivery?.connected && (
+            <button
+              type="button"
+              className="settings-button inline-flex items-center gap-1.5 disabled:opacity-60"
+              disabled={sending}
+              onClick={() => {
+                setSending(true);
+                void invoke<{ at: string; bytes: number }>('api_report_send', { path: saved.path, general })
+                  .then(() => toast.success('Звіт надіслано', { description: serverName(delivery) }))
+                  .catch((e) => toast.error('Звіт не надіслано', { description: `${e}` }))
+                  .finally(() => setSending(false));
+              }}
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              {sending ? 'Надсилання…' : 'Надіслати'}
+            </button>
+          )}
           <button type="button" className="accent-button h-8 rounded-lg px-3 text-sm font-medium" onClick={onClose}>
             Готово
           </button>
@@ -317,8 +443,11 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
               <span className="text-xs text-[color:var(--muted-text)]">(звичайно лише за 30 днів; числа у звіті завжди за весь час)</span>
             </label>
             <p className="text-xs text-[color:var(--muted-text)]">
-              Звіт зберігається на цьому Mac і нікуди не надсилається. Імена учасників замінено на «Учасник 1, 2…», назви пристроїв приховано. Звук,
-              тексти стенограм і документів, назви нарад та ім'я користувача Mac не додаються ніколи.
+              {delivery?.connected
+                ? `«Надіслати»: звіт буде зашифровано на цьому Mac і надіслано на сервер «${serverName(delivery)}». «Зберегти на робочий стіл»: нікуди не надсилається. `
+                : 'Звіт зберігається на цьому Mac і нікуди не надсилається. '}
+              Імена учасників замінено на «Учасник 1, 2…», назви пристроїв приховано. Звук, тексти стенограм і документів, назви нарад та ім'я
+              користувача Mac не додаються ніколи.
             </p>
           </div>
 
@@ -333,9 +462,26 @@ export function ProblemReport({ general, snapshot, doing, setDoing, what, setWha
         <button type="button" className="settings-button" onClick={onClose}>
           Скасувати
         </button>
-        <button type="button" className="accent-button h-8 rounded-lg px-3 text-sm font-medium disabled:opacity-60" onClick={() => void save()} disabled={!prepared || preparing || saving}>
-          {saving ? 'Збереження…' : 'Зберегти звіт'}
-        </button>
+        {delivery?.connected ? (
+          <>
+            <button type="button" className="settings-button disabled:opacity-60" onClick={() => void save()} disabled={!prepared || preparing || saving || sending}>
+              {saving ? 'Збереження…' : 'Зберегти на робочий стіл'}
+            </button>
+            <button
+              type="button"
+              className="accent-button inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium disabled:opacity-60"
+              onClick={() => void send()}
+              disabled={!prepared || preparing || saving || sending}
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              {sending ? 'Надсилання…' : 'Надіслати'}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="accent-button h-8 rounded-lg px-3 text-sm font-medium disabled:opacity-60" onClick={() => void save()} disabled={!prepared || preparing || saving}>
+            {saving ? 'Збереження…' : 'Зберегти звіт'}
+          </button>
+        )}
       </div>
     </>
   );

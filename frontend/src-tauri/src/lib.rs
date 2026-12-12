@@ -54,6 +54,7 @@ pub mod feedback;
 pub mod report;
 pub mod work;
 pub mod chronicle;
+pub mod report_send;
 pub mod identity;
 pub mod learned_events;
 pub mod waveform;
@@ -496,6 +497,8 @@ pub fn run() {
             test_hooks(_app.handle());
             // A newer version, looked for once a day when allowed in Settings
             updates::check_daily(_app.handle().clone());
+            // A report about the work once a week, when the person switched it on
+            report_send::start_weekly(_app.handle().clone());
             // Where the word aligner's model is, for work that has no app handle
             let _ = speakers::aligner::model_dir(_app.handle());
             #[cfg(target_os = "windows")]
@@ -906,6 +909,14 @@ pub fn run() {
             report::api_journal_page,
             report::api_journal_last_crash,
             chronicle::api_usage,
+            report_send::api_report_delivery,
+            report_send::api_report_delivery_connect,
+            report_send::api_report_delivery_check,
+            report_send::api_report_delivery_weekly,
+            report_send::api_report_delivery_disconnect,
+            report_send::api_report_send,
+            report_send::api_report_save_and_send,
+            report_send::api_report_sent_folder,
             // Summary commands
             summary::commands::api_process_transcript,
             summary::commands::api_get_summary,
