@@ -294,7 +294,7 @@ export function RecordingStateProvider({ children, quiet = false }: { children: 
           // Fires at recording start, before isRecording flips true, so this
           // is intentionally NOT gated by isRecordingRef.
           if (!quietRef.current) toast.error(
-            'Мікрофон недоступний. Запис триває лише зі звуку комп’ютера.',
+            'Мікрофон недоступний. Запис триває лише зі звуку Mac.',
             { duration: 8000 }
           );
         });

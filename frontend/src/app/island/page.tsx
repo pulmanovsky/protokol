@@ -226,13 +226,14 @@ export default function IslandPage() {
         setMinutesLeft(null);
         setPhase('processing');
       }),
-      listen<{ meeting_id: string; progress_percentage: number }>('speakers-progress', (e) => {
+      listen<{ meeting_id: string; progress_percentage: number; minutes_left?: number | null }>('speakers-progress', (e) => {
         if (meetingRef.current && meetingRef.current !== e.payload.meeting_id) return;
         meetingRef.current = e.payload.meeting_id;
         const pct = e.payload.progress_percentage;
         if (speakersStartRef.current === null) speakersStartRef.current = Date.now();
         const elapsed = (Date.now() - speakersStartRef.current) / 60000;
-        setMinutesLeft(pct >= 20 && pct < 100 ? Math.max(1, Math.round((elapsed * (100 - pct)) / pct)) : null);
+        const own = pct >= 20 && pct < 100 ? Math.max(1, Math.round((elapsed * (100 - pct)) / pct)) : null;
+        setMinutesLeft(e.payload.minutes_left ?? own);
       }),
       listen<{ meeting_id: string }>('speakers-done', (e) => {
         if (meetingRef.current && meetingRef.current !== e.payload.meeting_id) return;
@@ -506,14 +507,14 @@ export default function IslandPage() {
         ? 'Звук з мікрофона не надходить понад 10 с. Перевірте мікрофон у Параметрах.'
         : 'Мікрофон записується. Натисніть, щоб вимкнути (⇧⌘M)';
   const callTitle = callOff
-    ? 'Звук комп’ютера не записується: його вимкнено перед записом'
+    ? 'Звук Mac не записується: його вимкнено перед записом'
     : callIsMuted
-      ? 'Звук комп’ютера вимкнено. Натисніть, щоб увімкнути'
+      ? 'Звук Mac вимкнено. Натисніть, щоб увімкнути'
     : soundNotAllowed
-      ? 'Протокол не має доступу до звуку комп’ютера: голоси учасників дзвінка не записуються. Натисніть, щоб надати доступ.'
+      ? 'Протокол не має доступу до звуку Mac: голоси учасників дзвінка не записуються. Натисніть, щоб надати доступ.'
     : missing.system
-      ? 'Звук дзвінка Google Meet не надходить понад 10 с. Натисніть, щоб перевірити доступ до звуку комп’ютера.'
-      : 'Звук комп’ютера записується. Натисніть, щоб вимкнути';
+      ? 'Звук дзвінка Google Meet не надходить понад 10 с. Натисніть, щоб перевірити доступ до звуку Mac.'
+      : 'Звук Mac записується. Натисніть, щоб вимкнути';
 
   const dot = <span className={`isl-dot ${paused ? 'isl-dot-paused' : ''}`} aria-label={paused ? 'Пауза' : 'Іде запис'} data-tauri-drag-region />;
   const clock = (

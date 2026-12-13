@@ -177,8 +177,13 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     [windowLabel],
   );
 
-  // Load Ollama models (uses saved endpoint, re-runs when endpoint changes after config load)
+  // Load Ollama models (uses saved endpoint, re-runs when endpoint changes after config load).
+  // Only when Ollama is the chosen provider: the default before the saved
+  // config is read says «ollama» too, and asking a server that is not there
+  // on every start was for nothing
+  const usesOllama = !isModelConfigLoading && modelConfig.provider === 'ollama';
   useEffect(() => {
+    if (!usesOllama) return;
     const loadModels = async () => {
       try {
         const endpoint = modelConfig.ollamaEndpoint || null;
@@ -191,7 +196,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
       }
     };
     loadModels();
-  }, [modelConfig.ollamaEndpoint]);
+  }, [usesOllama, modelConfig.ollamaEndpoint]);
 
   // Load transcript configuration on mount
   useEffect(() => {

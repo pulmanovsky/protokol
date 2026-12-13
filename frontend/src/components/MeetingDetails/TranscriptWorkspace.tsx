@@ -109,6 +109,32 @@ interface QueueItem {
   name?: string;
 }
 
+
+/**
+ * The name column's width: the meeting's longest name on one line (13 pt
+ * semibold; an unnamed «Спікер 1 назвати» as its pill) plus the copy
+ * button's slot, 96–184 pt. A longer name ends with «…» and shows whole on hover.
+ */
+function nameColumnWidth(names: (string | null | undefined)[]): number {
+  if (typeof document === 'undefined') return 120;
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return 120;
+  const family = getComputedStyle(document.body).fontFamily || 'system-ui';
+  let widest = 0;
+  for (const name of new Set(names.map((n) => n ?? 'Хтось'))) {
+    if (isUnnamed(name) || name === 'Хтось') {
+      ctx.font = `600 12px ${family}`;
+      const own = ctx.measureText(name).width;
+      ctx.font = `400 12px ${family}`;
+      widest = Math.max(widest, own + 5 + ctx.measureText('назвати').width + 18);
+    } else {
+      ctx.font = `600 13px ${family}`;
+      widest = Math.max(widest, ctx.measureText(name).width);
+    }
+  }
+  return Math.round(Math.min(184, Math.max(96, Math.ceil(widest) + 26)));
+}
+
 export interface WorkspacePlayer {
   playing: boolean;
   current: number;
@@ -532,6 +558,8 @@ export function TranscriptWorkspace({
     }
   };
   const colors = useMemo(() => speakerColorMap(rows.map((r) => r.speaker)), [rows]);
+  // One name column for the whole meeting, as wide as its longest name
+  const whoWidth = useMemo(() => nameColumnWidth(rows.map((r) => r.speaker)), [rows]);
   const colorOf = (s?: string) => (s ? colors.get(s) : undefined) ?? 'var(--muted-text)';
   const refresh = useCallback(async () => {
     await onRefetchTranscripts?.();
@@ -1038,16 +1066,21 @@ export function TranscriptWorkspace({
     flush();
     const ia = rowIndex.get(c.from.rowId)!;
     const ib = rowIndex.get(c.to.rowId)!;
+    const parts: { segmentId: string; from: number; to: number; whole: boolean }[] = [];
+    for (let k = ia; k <= ib; k++) {
+      const r = rows[k];
+      const n = wordsOf(r.text).length;
+      const from = k === ia ? c.from.w : 0;
+      const to = k === ib ? c.to.w + 1 : n;
+      if (from < to) parts.push({ segmentId: r.id, from, to, whole: from === 0 && to === n });
+    }
+    if (parts.length === 0) return;
     try {
-      for (let k = ia; k <= ib; k++) {
-        const r = rows[k];
-        const n = wordsOf(r.text).length;
-        const from = k === ia ? c.from.w : 0;
-        const to = k === ib ? c.to.w + 1 : n;
-        if (from >= to) continue;
-        if (from === 0 && to === n) await invoke('reassign_line_speaker', { meetingId, segmentId: r.id, speaker: name, scope: 'line' });
-        else await invoke('assign_words_speaker', { meetingId, segmentId: r.id, from, to, speaker: name });
-      }
+      const [one] = parts;
+      // Words of several lines: one step of the history, so ⌘Z takes all of them back
+      if (parts.length > 1) await invoke('assign_chosen_words_speaker', { meetingId, parts: parts.map(({ segmentId, from, to }) => ({ segmentId, from, to })), speaker: name });
+      else if (one.whole) await invoke('reassign_line_speaker', { meetingId, segmentId: one.segmentId, speaker: name, scope: 'line' });
+      else await invoke('assign_words_speaker', { meetingId, segmentId: one.segmentId, from: one.from, to: one.to, speaker: name });
       setVoices((all) => all.filter((v) => v.segment_id !== c.from.rowId));
       await refresh();
       toast.success(`Слова тепер — ${name}`, { description: '⌘Z — скасувати' });
@@ -1787,7 +1820,7 @@ export function TranscriptWorkspace({
           До місця, що звучить
         </button>
       )}
-      <div className="tv-surface custom-scrollbar" ref={surfaceRef} onMouseDown={onSurfaceMouseDown} onMouseUp={onSurfaceMouseUp} onClick={onSurfaceClick}>
+      <div className="tv-surface custom-scrollbar" style={{ ['--tv-who' as string]: `${whoWidth}px` }} ref={surfaceRef} onMouseDown={onSurfaceMouseDown} onMouseUp={onSurfaceMouseUp} onClick={onSurfaceClick}>
         {rows.map((r, i) => (
           <Row
             key={r.id}

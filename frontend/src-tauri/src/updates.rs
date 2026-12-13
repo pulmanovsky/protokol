@@ -65,6 +65,9 @@ pub struct Available {
 
 /// The update found last, kept to install it
 static FOUND: Mutex<Option<tauri_plugin_updater::Update>> = Mutex::new(None);
+/// The version put in place of the app and not started yet (the restart was
+/// left for later, for example while the model is training)
+static INSTALLED: Mutex<Option<String>> = Mutex::new(None);
 /// The local server of an offline update (stops when the app quits)
 static LOCAL: Mutex<Option<(PathBuf, u16)>> = Mutex::new(None);
 
@@ -164,6 +167,7 @@ pub async fn api_update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), Str
         return Err("Іде запис — оновлення встановиться після нього".into());
     }
     let update = FOUND.lock().map_err(|e| e.to_string())?.take().ok_or("Спершу перевірте оновлення")?;
+    let version = update.version.clone();
     let mut downloaded = 0u64;
     let app2 = app.clone();
     update
@@ -180,7 +184,34 @@ pub async fn api_update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), Str
             format!("Оновлення не встановлено: {e}")
         })?;
     log::info!("Update installed; restart to use it");
+    if let Ok(mut installed) = INSTALLED.lock() {
+        *installed = Some(version);
+    }
     Ok(())
+}
+
+/// The version installed and waiting for a restart, if any
+pub fn installed_waiting() -> Option<String> {
+    INSTALLED.lock().ok()?.clone()
+}
+
+/// What a restart now would cut short
+#[derive(Clone, Serialize)]
+pub struct RestartState {
+    pub recording: bool,
+    pub training: bool,
+}
+
+#[tauri::command]
+pub fn api_restart_state() -> RestartState {
+    RestartState { recording: crate::audio::recording_commands::recording_now(), training: crate::learning::commands::running() }
+}
+
+/// The same for the window: Settings shows «Перезапустити» instead of
+/// «Встановити» once the new version is in place
+#[tauri::command]
+pub fn api_update_installed() -> Option<String> {
+    installed_waiting()
 }
 
 /// An update from a folder (a USB stick, a shared drive): the folder must hold

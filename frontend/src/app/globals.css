@@ -1882,7 +1882,8 @@ select.popup-28 {
 }
 .mcap-muted span { padding-right: 3px; }
 /* The camera: off is the quiet state; on is marked, since the secretary is seen */
-.mcap-cam { min-width: 32px; }
+/* A 28 pt circle, as the other icon buttons on the toolbar */
+.mcap-cam { min-width: 28px; padding: 0 6px; }
 .mcap-cam-off { color: var(--m-fg2); }
 .mcap-cam-on,
 .mcap-cam-on:hover {
@@ -1999,11 +2000,12 @@ select.popup-28 {
 }
 .mstart-join input {
   width: 100%;
-  height: 32px;
+  /* A text field on the 28 pt row, with the corner of the app's other fields */
+  height: 28px;
   box-sizing: border-box;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid var(--m-input-line);
-  border-radius: 10px;
+  border-radius: 6px;
   background: var(--m-input);
   color: var(--m-fg);
   font: inherit;
@@ -2763,7 +2765,7 @@ kbd {
   color: #1d1d1f;
 }
 /* The name and, in a slot kept for it inside the column, its copy button:
-   seen on hover or focus; a long name wraps before reaching the slot */
+   seen on hover or focus; a name longer than the column ends with «…» */
 .tv-name-line {
   position: relative;
   display: inline-flex;
@@ -2771,7 +2773,7 @@ kbd {
   min-width: 0;
 }
 .tv-name-line .tv-name {
-  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .tv-name-line .tv-name-pill {
   border-radius: 10px;
@@ -3794,47 +3796,14 @@ kbd {
   padding: 12px 16px 20px 4px;
 }
 .tv-row {
-  grid-template-columns: 120px minmax(0, 760px);
+  /* One layout at every width: the name column is as wide as the meeting's
+     longest name on one line (TranscriptWorkspace sets --tv-who, 96–184) */
+  grid-template-columns: var(--tv-who, 120px) minmax(0, 760px);
   column-gap: 16px;
 }
 .tv-name {
-  white-space: normal;
   text-align: right;
   line-height: 1.25;
-}
-@container (max-width: 600px) {
-  .tv-row {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 2px;
-  }
-  .tv-who {
-    flex-direction: row;
-    align-items: baseline;
-    justify-content: flex-start;
-    gap: 8px;
-    text-align: left;
-    padding-left: 0;
-  }
-  .tv-name {
-    text-align: left;
-  }
-  /* The name starts at the same edge as the text under it; the copy button
-     follows the name (hidden until hover, so it must not push the name in) */
-  .tv-name-line {
-    align-items: center;
-    gap: 4px;
-    max-width: 100%;
-  }
-  .tv-copy-speaker {
-    position: static;
-    transform: none;
-    margin-right: 0;
-    flex: none;
-    order: 1;
-  }
-  .tv-name-line .tv-name-pill {
-    text-align: left;
-  }
 }
 
 /* The meeting's top bar: steps centred while there is room; in a narrow
@@ -3897,12 +3866,20 @@ kbd {
 }
 /* The transcript's own toolbar (its panel is the container): «Копіювати» and
    «Експорт» keep only their icons when the panel is narrow */
+/* Without its word a button is a bare icon on the 28 pt row, as .tv-icon beside
+   it: a 28 pt circle, or a 42 pt capsule with the menu's chevron */
 @container (max-width: 600px) {
   .transcript-bar .tb-btn .tb-label {
     display: none;
   }
   .transcript-bar .tb-btn {
-    padding: 0 8px;
+    padding: 0 6px;
+    gap: 2px;
+    background: transparent;
+  }
+  .transcript-bar .tb-btn:hover:not(:disabled),
+  .transcript-bar .tb-btn[aria-expanded='true'] {
+    background: var(--selected);
   }
 }
 @container tvbar (max-width: 640px) {
@@ -3910,7 +3887,13 @@ kbd {
     display: none;
   }
   .tb-btn {
-    padding: 0 8px;
+    padding: 0 6px;
+    gap: 2px;
+    background: transparent;
+  }
+  .tb-btn:hover:not(:disabled),
+  .tb-btn[aria-expanded='true'] {
+    background: var(--selected);
   }
 }
 
@@ -4472,7 +4455,14 @@ kbd {
     display: none;
   }
   .tb-btn.tb-side {
-    padding: 0 8px;
+    padding: 0 6px;
+    gap: 2px;
+    background: transparent;
+  }
+  .tb-btn.tb-side:hover:not(:disabled),
+  .tb-btn.tb-side[aria-expanded='true'],
+  .tb-btn.tb-side[data-state='open'] {
+    background: var(--selected);
   }
 }
 @container tvbar (max-width: 660px) {
@@ -5022,7 +5012,7 @@ html[data-text-size="large"] {
 }
 .rs-line { color: var(--rs-fg); }
 .rs-action { --rs-bg: var(--blue-tint); --rs-fg: var(--blue-strong); }
-.rs-progress { --rs-bg: var(--control-fill); --rs-fg: var(--muted-text); }
+.rs-progress, .rs-quiet { --rs-bg: var(--control-fill); --rs-fg: var(--muted-text); }
 .rs-update { --rs-bg: rgba(255, 149, 0, 0.14); --rs-fg: #9a4600; }
 .rs-problem { --rs-bg: rgba(255, 59, 48, 0.12); --rs-fg: #b8261c; }
 .rs-done { --rs-bg: var(--green-tint); --rs-fg: var(--green-text); }
@@ -5277,3 +5267,7 @@ a.web-link,
 a[target="_blank"] {
   cursor: pointer;
 }
+
+/* «Записи»: every state chip has one width, icon and text start at the same x in each row
+   (the longest state, «Документ створюється», is 181 pt wide) */
+.rec-chip-cell .rs-chip { width: 100%; min-width: 0; justify-content: flex-start; }

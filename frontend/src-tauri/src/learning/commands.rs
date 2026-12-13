@@ -217,8 +217,18 @@ fn start_run(app: AppHandle, pool: sqlx::SqlitePool, p: Paths) -> bool {
         *STARTED.lock().unwrap() = None;
         *TRAINING_SINCE.lock().unwrap() = None;
         RUNNING.store(false, Ordering::SeqCst);
+        // An update installed during the run waited for it: now the window
+        // offers the restart (a restart in the middle would have cut it short)
+        if let Some(version) = crate::updates::installed_waiting() {
+            let _ = app.emit("update-restart-due", version);
+        }
     });
     true
+}
+
+/// A run is on now (a restart would cut it short)
+pub fn running() -> bool {
+    RUNNING.load(Ordering::SeqCst)
 }
 
 /// Started once at launch: stops what a crashed run left, then every few

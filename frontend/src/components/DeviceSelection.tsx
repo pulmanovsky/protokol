@@ -133,7 +133,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
       )}
       {row(
         'system-selection',
-        'Звук комп’ютера',
+        'Звук Mac',
         selectedDevices.systemDevice,
         systemAbsent,
         outputs,

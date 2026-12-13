@@ -19,6 +19,45 @@ pub(crate) const UK_LANGUAGE_RULES: &str = r#"МОВНІ ПРАВИЛА:
 7. Не додавай фактів, яких немає в стенограмі. Не вигадуй імен, посад, дат, строків і цифр. Якщо виконавця чи строк не названо, пиши «—».
 8. Не пиши міркувань, пояснень своїх дій чи коментарів. Виводь лише текст підсумку."#;
 
+/// Dictionary lines that bear on this text. Every line in the prompt is read
+/// again at every step of a document: with 2 846 lines (one Mac by 12.12,
+/// 679 a month before) a step took 50 s instead of 14 (measured 13.12, the
+/// same in 0.4.7 and 0.4.23). A line is kept when a word of its term (the
+/// part before « — ») is in the text in some ending: a word of the text
+/// begins with the term's word less its last two letters (at least five
+/// kept; a word of five letters keeps four, a shorter one stays whole) and
+/// is at most three letters longer («Іванові»). Words with a capital
+/// letter decide for a term that has them («Головне управління статистики»
+/// by «Головне», not by «управління»). Misheard spellings are not looked for here: the text has
+/// already had the dictionary's corrections applied.
+pub(crate) fn relevant_glossary(glossary: &[String], text: &str) -> Vec<String> {
+    fn words(s: &str) -> impl Iterator<Item = &str> {
+        s.split(|c: char| !(c.is_alphanumeric() || matches!(c, '\'' | '’' | 'ʼ'))).filter(|w| !w.is_empty())
+    }
+    let said: std::collections::BTreeSet<String> = words(text).map(str::to_lowercase).collect();
+    let in_text = |w: &str| {
+        let n = w.chars().count();
+        let keep = match n {
+            0..=4 => n,
+            5 => 4,
+            _ => (n - 2).max(5),
+        };
+        let stem: String = w.to_lowercase().chars().take(keep).collect();
+        said.range(stem.clone()..).take_while(|t| t.starts_with(&stem)).any(|t| t.chars().count() <= n + 3)
+    };
+    glossary
+        .iter()
+        .filter(|line| {
+            let term = crate::ukrainian::term_of(line);
+            let all: Vec<&str> = words(term).filter(|w| w.chars().count() >= 2).collect();
+            let capital: Vec<&str> = all.iter().copied().filter(|w| w.chars().next().is_some_and(char::is_uppercase)).collect();
+            let deciding = if capital.is_empty() { all } else { capital };
+            deciding.iter().any(|w| in_text(w))
+        })
+        .cloned()
+        .collect()
+}
+
 fn glossary_block(glossary: &[String]) -> String {
     if glossary.is_empty() {
         return String::new();
@@ -278,6 +317,32 @@ pub(crate) fn replace_decisions_tasks(summary: &str, extracted: &str) -> String 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod glossary_filter_tests {
+    use super::relevant_glossary;
+
+    #[test]
+    fn only_lines_whose_words_are_said_stay_in_any_ending() {
+        let glossary: Vec<String> = [
+            "Петренко Олена — відповідає за постачання",
+            "Коваль",
+            "НБУ",
+            "Головне управління статистики",
+            "Ярошенко",
+            "кошторис",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let text = "Олена · 08:01\nДоповідаю: з Ковалем погодили кошторисом, управління чекає.\nНБУ дав відповідь.";
+        assert_eq!(relevant_glossary(&glossary, text), vec!["Петренко Олена — відповідає за постачання", "Коваль", "НБУ", "кошторис"]);
+        // A longer word that only begins the same is not the term: «Петро»
+        // is not in «петрушками», «Коваль» not in «ковальством»
+        let glossary: Vec<String> = ["Петро", "Коваль", "Іван"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(relevant_glossary(&glossary, "з петрушками і ковальством, Іванові"), vec!["Іван"]);
+    }
 }
 
 #[cfg(test)]

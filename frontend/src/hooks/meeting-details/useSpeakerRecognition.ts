@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
-import { toast } from '@/lib/notice';
+import { offerOutsideDialogs, toast } from '@/lib/notice';
 import { OPEN_SPEAKERS_EVENT } from '@/lib/timeline';
 
 const MODELS_PROMPTED_KEY = 'speakerModelsPrompted';
@@ -36,13 +36,17 @@ export function useSpeakerRecognition(meetingId: string | undefined, onDone: () 
   useEffect(() => {
     if (!meetingId) return;
     const unlisteners: UnlistenFn[] = [];
-    listen<{ meeting_id: string; progress_percentage: number }>('speakers-progress', (e) => {
+    let stopOffer: (() => void) | undefined;
+    let alive = true;
+    listen<{ meeting_id: string; progress_percentage: number; minutes_left?: number | null }>('speakers-progress', (e) => {
       if (e.payload.meeting_id !== meetingId) return;
       const pct = e.payload.progress_percentage;
       setProgress(pct);
       if (startedRef.current === null) startedRef.current = Date.now();
       const elapsed = (Date.now() - startedRef.current) / 60000;
-      setMinutesLeft(pct >= 20 && pct < 100 ? Math.max(1, Math.round((elapsed * (100 - pct)) / pct)) : null);
+      // The core knows the wait from the first moment (this Mac's pace on earlier meetings)
+      const own = pct >= 20 && pct < 100 ? Math.max(1, Math.round((elapsed * (100 - pct)) / pct)) : null;
+      setMinutesLeft(e.payload.minutes_left ?? own);
     }).then((u) => unlisteners.push(u));
     listen<{ meeting_id: string; ok: boolean; error?: string; speakers: number; suggested: number }>('speakers-done', async (e) => {
       if (e.payload.meeting_id !== meetingId) return;
@@ -73,6 +77,7 @@ export function useSpeakerRecognition(meetingId: string | undefined, onDone: () 
       if (status === 'run') {
         await start();
       } else if (status === 'needs_models') {
+        if (!alive) return;
         let prompted = false;
         try {
           prompted = localStorage.getItem(MODELS_PROMPTED_KEY) === '1';
@@ -81,7 +86,9 @@ export function useSpeakerRecognition(meetingId: string | undefined, onDone: () 
           prompted = false;
         }
         if (!prompted) {
-          toast('Розрізняти спікерів за голосом?', {
+          // Not over a dialog: the report form's buttons were covered by it
+          stopOffer = offerOutsideDialogs('Розрізняти спікерів за голосом?', {
+            id: 'speaker-models-offer',
             description: 'Потрібні дві невеликі моделі (33 МБ), один раз. Далі все працює без інтернету.',
             duration: 20000,
             action: {
@@ -99,7 +106,11 @@ export function useSpeakerRecognition(meetingId: string | undefined, onDone: () 
         }
       }
     })();
-    return () => unlisteners.forEach((u) => u());
+    return () => {
+      alive = false;
+      unlisteners.forEach((u) => u());
+      stopOffer?.();
+    };
   }, [meetingId, start]);
 
   const stop = useCallback(async () => {

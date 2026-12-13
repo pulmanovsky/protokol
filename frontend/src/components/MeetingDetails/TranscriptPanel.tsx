@@ -770,7 +770,7 @@ export function TranscriptPanel({
             <span aria-hidden>→</span>
             <span className="font-semibold">
               2 Спікери {speakerProgress > 0 ? `${speakerProgress}%` : '…'}
-              {speakerMinutesLeft ? ` (~${speakerMinutesLeft} хв)` : ''}
+              {speakerMinutesLeft ? ` · ще ≈ ${speakerMinutesLeft} хв` : ''}
             </span>
             <span aria-hidden>→</span>
             <span className="text-[color:var(--muted-text)]">3 Готово</span>

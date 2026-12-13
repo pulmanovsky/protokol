@@ -36,7 +36,7 @@ export function TemplateMenu({ templates, variants, shown, fallback, minutes, di
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" className="tb-btn tb-side" title="Шаблон документа" aria-label={`Шаблон документа: ${label}`} disabled={disabled}>
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
             <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
             <path d="M2.5 6h11M6 6v7.5" />
           </svg>

@@ -83,6 +83,13 @@ pub struct Meeting {
     pub document_secs: Option<f64>,
     pub document_state: Option<String>,
     pub approved: bool,
+    /// Words of the lines checked by hand, and of them changed (as the
+    /// learning report counts them, for every meeting)
+    pub words: i64,
+    pub words_changed: i64,
+    /// From the recording's own journal (since 0.4.4; `None` without one):
+    /// times a document was started for it, and of them written to the end
+    pub document_runs: Option<(i64, i64)>,
 }
 
 impl Meeting {
@@ -114,14 +121,29 @@ fn hours_between(a: Option<DateTime<Utc>>, b: Option<DateTime<Utc>>) -> String {
     }
 }
 
+/// Documents started and written to the end, from a recording's own journal
+/// (the lines `summary::service` writes; each new document for the meeting
+/// is one more start)
+pub fn document_runs(journal: &str) -> (i64, i64) {
+    let started = journal.lines().filter(|l| l.contains("Starting background processing for meeting_id")).count();
+    let saved = journal.lines().filter(|l| l.contains("Summary saved successfully")).count();
+    (started as i64, saved as i64)
+}
+
+/// A share in per cent with one decimal and a decimal comma (as a table in
+/// Ukrainian opens it), empty for nothing to divide
+fn pct1(part: i64, whole: i64) -> String {
+    if whole > 0 { format!("{:.1}", part as f64 * 100.0 / whole as f64).replace('.', ",") } else { String::new() }
+}
+
 /// One line a meeting, separated by «;» so it opens as a table too
 pub fn table(meetings: &[Meeting]) -> String {
     let mut s = String::from(
-        "Нарада;Записано;Тривалість, хв;Meet;Рядків;Перевірено;прочитано;прослухано;виправлено;позначено;усі одразу;Змінено текст;Спікер вручну;Не включено;Розрізано;Злито;Голосів;Сидінь;Робота, хв;Хв на годину запису;Від запису до першої дії;Від запису до останньої дії;Документів;Документ, с;Документ, стан;Затверджено\n",
+        "Нарада;Записано;Тривалість, хв;Meet;Рядків;Перевірено;прочитано;прослухано;виправлено;позначено;усі одразу;Змінено текст;Спікер вручну;Не включено;Розрізано;Злито;Голосів;Сидінь;Робота, хв;Хв на годину запису;Від запису до першої дії;Від запису до останньої дії;Документів;Документ, с;Документ, стан;Затверджено;Слів у перевірених рядках;Змінено слів;Змінено слів, %;Документ починали, разів;Документ дописано, разів\n",
     );
     for m in meetings {
         s.push_str(&format!(
-            "Нарада {};{};{:.0};{};{};{};{};{};{};{};{};{};{};{};{};{};{};{};{:.0};{};{};{};{};{};{};{}\n",
+            "Нарада {};{};{:.0};{};{};{};{};{};{};{};{};{};{};{};{};{};{};{};{:.0};{};{};{};{};{};{};{};{};{};{};{};{}\n",
             m.n,
             local(m.recorded),
             m.secs / 60.0,
@@ -148,6 +170,11 @@ pub fn table(meetings: &[Meeting]) -> String {
             m.document_secs.map(|x| format!("{x:.0}")).unwrap_or_default(),
             m.document_state.clone().unwrap_or_default(),
             if m.approved { "так" } else { "ні" },
+            m.words,
+            m.words_changed,
+            pct1(m.words_changed, m.words),
+            m.document_runs.map(|r| r.0.to_string()).unwrap_or_default(),
+            m.document_runs.map(|r| r.1.to_string()).unwrap_or_default(),
         ));
     }
     s
@@ -188,7 +215,19 @@ pub fn totals(title: &str, meetings: &[&Meeting]) -> String {
             by_hand as f64 * 100.0 / lines as f64
         ));
     }
+    let words: i64 = meetings.iter().map(|m| m.words).sum();
+    let words_changed: i64 = meetings.iter().map(|m| m.words_changed).sum();
+    if words > 0 {
+        s.push_str(&format!("  Слів у перевірених рядках: {words}, змінено {}%\n", pct1(words_changed, words)));
+    }
     s.push_str(&format!("  З документом: {with_doc}, затверджено: {approved}\n"));
+    let runs: Vec<(i64, i64)> = meetings.iter().filter_map(|m| m.document_runs).filter(|r| r.0 > 0).collect();
+    if !runs.is_empty() {
+        let started: i64 = runs.iter().map(|r| r.0).sum();
+        let saved: i64 = runs.iter().map(|r| r.1).sum();
+        let again = runs.iter().filter(|r| r.0 > 1).count();
+        s.push_str(&format!("  Документ починали {started} разів для {} нарад, дописано {saved}; більше одного разу для {again} нарад\n", runs.len()));
+    }
     s
 }
 
@@ -236,6 +275,19 @@ pub async fn meetings(pool: &SqlitePool) -> Vec<Meeting> {
         if let Ok(Some((state, secs))) = sqlx::query_as::<_, (String, Option<f64>)>("SELECT status, processing_time FROM summary_processes WHERE meeting_id = ?").bind(&id).fetch_optional(pool).await {
             m.document_state = Some(state);
             m.document_secs = secs.filter(|s| *s > 0.0);
+        }
+        // Words as the learning report counts them, on the lines checked by
+        // hand and kept in the transcript
+        let checked = crate::speakers::lines::CHECKED_BY_HAND;
+        let left_out = crate::speakers::lines::excluded_ids(pool, &id).await.unwrap_or_default();
+        let rows: Vec<(String, Option<String>, Option<String>)> =
+            sqlx::query_as(&format!("SELECT id, transcript, original_transcript FROM transcripts WHERE meeting_id = ? AND {checked}")).bind(&id).fetch_all(pool).await.unwrap_or_default();
+        let lines: Vec<(String, Option<String>)> = rows.into_iter().filter(|(l, ..)| !left_out.contains(l)).map(|(_, now, heard)| (now.unwrap_or_default(), heard)).collect();
+        let (words, changed) = crate::learning::corrected::count(&lines);
+        (m.words, m.words_changed) = (words as i64, changed as i64);
+        if let Some(folder) = m.folder.clone() {
+            let journal = std::path::Path::new(&folder).join(crate::logfile::MEETING_FILE);
+            m.document_runs = tokio::task::spawn_blocking(move || std::fs::read(&journal).ok().map(|b| document_runs(&String::from_utf8_lossy(&b)))).await.ok().flatten();
         }
         out.push(m);
     }
@@ -349,6 +401,17 @@ mod tests {
         let h = hints(&[m], &[d]);
         assert!(h.iter().any(|x| x.contains("20% рядків")), "{h:?}");
         assert!(h.iter().any(|x| x.contains("«Спікери»")), "{h:?}");
+    }
+
+    #[test]
+    fn document_starts_and_ends_are_counted_from_the_journal() {
+        let j = "08:00 INFO Starting background processing for meeting_id: a\n08:12 INFO Summary saved successfully for meeting_id: a\n09:00 INFO Starting background processing for meeting_id: a\n";
+        assert_eq!(document_runs(j), (2, 1));
+        let m = Meeting { n: 1, words: 1000, words_changed: 44, document_runs: Some((2, 1)), ..Default::default() };
+        let t = totals("Усього", &[&m]);
+        assert!(t.contains("змінено 4,4%"), "{t}");
+        assert!(t.contains("Документ починали 2 разів для 1 нарад, дописано 1; більше одного разу для 1 нарад"), "{t}");
+        assert!(table(&[m]).lines().nth(1).unwrap().ends_with(";1000;44;4,4;2;1"));
     }
 
     #[test]

@@ -44,7 +44,14 @@ export function useLiveAudioLevels(enabled: boolean): LiveAudioLevels {
   });
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // A finished recording sends no more levels: the bars fall to zero
+      // instead of standing at the last value while the transcript is finished
+      track.current.mic.holdValue = 0;
+      track.current.system.holdValue = 0;
+      setLevels((prev) => (prev.mic === EMPTY && prev.system === EMPTY ? prev : { mic: EMPTY, system: EMPTY, micMuted: prev.micMuted }));
+      return;
+    }
     const now = Date.now();
     track.current.mic.soundAt = now;
     track.current.system.soundAt = now;

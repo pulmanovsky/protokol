@@ -106,10 +106,54 @@ struct SpeakersProgress {
     meeting_id: String,
     stage: String,
     progress_percentage: u32,
+    /// Whole minutes still to wait, from the first event on: from this Mac's
+    /// pace on earlier meetings until a fifth is done, then from this run
+    minutes_left: Option<u32>,
+}
+
+/// Seconds of work per second of sound, until this Mac has done one meeting:
+/// the secretary's Mac mini M4 took about 27 min per hour of sound (12.12)
+const DEFAULT_PACE: f64 = 0.45;
+const PACE_FLAG: &str = "speakers_pace";
+
+/// Each running recognition: when it started and how long it is expected to take
+static ETA: once_cell::sync::Lazy<std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, f64)>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+/// Minutes still to wait: before a fifth is done the expected length is
+/// trusted, after it the pace of this run
+fn minutes_left(elapsed: f64, expected: f64, pct: u32) -> Option<u32> {
+    if pct >= 100 {
+        return None;
+    }
+    let left = if pct >= 20 { elapsed * f64::from(100 - pct) / f64::from(pct) } else { (expected - elapsed).max(0.0) };
+    Some(((left / 60.0).round() as u32).max(1))
+}
+
+/// The pace kept for the next meeting: half the old, half this run, so one
+/// odd run (the Mac asleep, another job) moves it only halfway
+fn next_pace(old: f64, measured: f64) -> f64 {
+    ((old + measured) / 2.0).clamp(0.05, 3.0)
 }
 
 fn emit<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, stage: &str, pct: u32) {
-    let _ = app.emit("speakers-progress", SpeakersProgress { meeting_id: meeting_id.into(), stage: stage.into(), progress_percentage: pct });
+    let minutes_left = ETA
+        .lock()
+        .ok()
+        .and_then(|eta| eta.get(meeting_id).copied())
+        .and_then(|(start, expected)| minutes_left(start.elapsed().as_secs_f64(), expected, pct));
+    let _ = app.emit("speakers-progress", SpeakersProgress { meeting_id: meeting_id.into(), stage: stage.into(), progress_percentage: pct, minutes_left });
+}
+
+/// Length of a meeting's sound, from the end of its last line (seconds)
+async fn sound_seconds(pool: &sqlx::SqlitePool, meeting_id: &str) -> f64 {
+    sqlx::query_scalar::<_, Option<f64>>("SELECT CAST(MAX(audio_end_time) AS REAL) FROM transcripts WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(0.0)
 }
 
 /// Folder with the two speaker models: bundled with the app, or put next to
@@ -1095,7 +1139,35 @@ pub async fn start_speaker_recognition<R: Runtime>(app: AppHandle<R>, meeting_id
         let _ = sqlx::query("DELETE FROM app_flags WHERE key = ?").bind(format!("speakers_auto_stopped:{meeting_id}")).execute(&pool).await;
     }
     tauri::async_runtime::spawn(async move {
+        let started = std::time::Instant::now();
+        let (sound, pace) = match pool(&app) {
+            Ok(pool) => {
+                let pace = crate::database::repositories::setting::SettingsRepository::get_flag(&pool, PACE_FLAG)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .filter(|p| p.is_finite() && *p > 0.0)
+                    .unwrap_or(DEFAULT_PACE);
+                (sound_seconds(&pool, &meeting_id).await, pace)
+            }
+            Err(_) => (0.0, DEFAULT_PACE),
+        };
+        if let Ok(mut eta) = ETA.lock() {
+            eta.insert(meeting_id.clone(), (started, sound * pace));
+        }
         let result = identify(&app, &meeting_id).await;
+        if let Ok(mut eta) = ETA.lock() {
+            eta.remove(&meeting_id);
+        }
+        // This Mac's pace, for the next meeting's estimate (meetings of a
+        // minute or more; a run cut short says nothing)
+        if result.is_ok() && sound >= 60.0 {
+            if let Ok(pool) = pool(&app) {
+                let measured = started.elapsed().as_secs_f64() / sound;
+                let _ = crate::database::repositories::setting::SettingsRepository::set_flag(&pool, PACE_FLAG, &format!("{:.3}", next_pace(pace, measured))).await;
+            }
+        }
         // Marked done only when it finished: a run cut short (the app was
         // closed) starts again next time the meeting is opened
         if result.is_ok() {
@@ -1775,5 +1847,24 @@ mod folder_wait_tests {
         let now = chrono::Utc::now();
         sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('stopped', 'Нарада', ?, ?)").bind(now).bind(now).execute(&pool).await.unwrap();
         assert!(super::recording_folder(&pool, "stopped", &|| true).await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod eta_tests {
+    use super::minutes_left;
+
+    #[test]
+    fn the_wait_is_known_from_the_start_and_follows_the_run_after_a_fifth() {
+        // 30 min of sound at 0.45 = 13.5 min expected; 1 min gone
+        assert_eq!(minutes_left(60.0, 810.0, 5), Some(13));
+        // After a fifth this run's own pace counts: 4 min for 25% → 12 min more
+        assert_eq!(minutes_left(240.0, 810.0, 25), Some(12));
+        // Never «0 хв» while it runs, nothing once done
+        assert_eq!(minutes_left(900.0, 810.0, 10), Some(1));
+        assert_eq!(minutes_left(900.0, 810.0, 100), None);
+        // One slow run moves the kept pace only halfway, and never past the bounds
+        assert!((super::next_pace(0.45, 0.85) - 0.65).abs() < 1e-9);
+        assert_eq!(super::next_pace(0.45, 100.0), 3.0);
     }
 }

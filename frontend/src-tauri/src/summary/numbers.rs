@@ -90,11 +90,13 @@ fn digit_numbers(chars: &[char]) -> Vec<Found> {
                 keys.push(format!("{}.{}", strip_zeros(a), b));
                 // A date written «07.11» (day.month) is the same day as «7.11»
                 if let (true, Ok(d), Ok(m)) = (text.contains('.'), a.parse::<u32>(), b.parse::<u32>()) {
-                    if (1..=31).contains(&d) && (1..=12).contains(&m) {
+                    let date = (1..=31).contains(&d) && (1..=12).contains(&m);
+                    if date {
                         keys.push(format!("date:{d}.{m}"));
                     }
-                    // A time heard as «9.30» is «09:30» of the document
-                    if d <= 23 && b.len() == 2 && m <= 59 {
+                    // A time heard as «9.30» is «09:30» of the document; «15.12»
+                    // can be a date, and a document's «15:12» is not let through by it
+                    if !date && d <= 23 && b.len() == 2 && m <= 59 {
                         keys.push(format!("t{d}:{b}"));
                     }
                 }
@@ -537,6 +539,8 @@ mod tests {
         assert!(check("Нарада о 09:30", &Said::of("збираємося о 9.30"), &nothing).is_empty());
         assert!(check("Почати о 10:00", &Said::of("о 10 годині"), &nothing).is_empty());
         assert_eq!(check("Почати о 10:30", &Said::of("о 10 годині"), &nothing).len(), 1);
+        // A date said with a dot does not pass for a time of the document
+        assert_eq!(check("Подати звіт о 15:12", &Said::of("до 15.12 подати звіт"), &nothing).len(), 1);
         // A year the model added is still shown
         let issues = check("Термін: 15.12.2024", &Said::of("до 15 грудня"), &nothing);
         assert_eq!(issues.len(), 1);

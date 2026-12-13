@@ -64,7 +64,7 @@ struct CodeBody {
 /// Tailscale addresses (100.64.0.0/10) and this Mac itself may be spoken to
 /// without TLS: the first are inside WireGuard already
 fn plain_http_allowed(host: &str) -> bool {
-    if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+    if host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" {
         return true;
     }
     match host.parse::<std::net::Ipv4Addr>() {
@@ -484,6 +484,16 @@ async fn send_weekly(app: &AppHandle, mut d: Delivery) {
         }
     };
     let at = now();
+    if saved.bytes > MAX_BYTES {
+        // It will not get smaller by itself within the week: this week's report
+        // is left out instead of being put together again every few hours
+        d.last_weekly = Some(at);
+        d.last_error = Some(too_big_text(saved.bytes));
+        log::warn!("REPORT-NOT-SENT weekly: too big, {} KB; next one in a week", saved.bytes / 1024);
+        prune_sent(&dir);
+        write_back(app, &d);
+        return;
+    }
     match upload(&|_, _| {}, &d, Path::new(&saved.path), "weekly").await {
         Ok(bytes) => {
             d.last_weekly = Some(at.clone());
@@ -498,22 +508,34 @@ async fn send_weekly(app: &AppHandle, mut d: Delivery) {
         }
     }
     prune_sent(&dir);
-    // Settings may have changed meanwhile: only the times and the error are written back
+    write_back(app, &d);
+}
+
+/// Settings may have changed meanwhile: only the times and the error are written back
+fn write_back(app: &AppHandle, d: &Delivery) {
     if let Some(mut now_d) = load(app) {
-        now_d.last_weekly = d.last_weekly;
-        now_d.last_sent = d.last_sent;
-        now_d.last_error = d.last_error;
+        now_d.last_weekly = d.last_weekly.clone();
+        now_d.last_sent = d.last_sent.clone();
+        now_d.last_error = d.last_error.clone();
         let _ = save(app, &now_d);
     }
 }
+
+/// After a weekly report that did not go (no network, server away), the next
+/// try waits this long, so a Mac offline for days does not put the whole
+/// report together every hour
+const WEEKLY_RETRY: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Looks every hour, from a few minutes after the start, never while recording
 pub fn start_weekly(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(5 * 60)).await;
+        let mut tried: Option<std::time::Instant> = None;
         loop {
             if let Some(d) = load(&app) {
-                if weekly_due(&d, chrono::Utc::now()) && !crate::audio::recording_commands::is_recording().await {
+                let waited = tried.map_or(true, |t| t.elapsed() >= WEEKLY_RETRY);
+                if waited && weekly_due(&d, chrono::Utc::now()) && !crate::audio::recording_commands::is_recording().await {
+                    tried = Some(std::time::Instant::now());
                     send_weekly(&app, d).await;
                 }
             }

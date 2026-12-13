@@ -296,6 +296,62 @@ pub fn stop_mic_preview() {
     PREVIEW_RUNNING.store(false, Ordering::SeqCst);
 }
 
+// ---------------------------------------------------------------------------
+// Mac sound preview before recording (only while the source picker is open)
+// ---------------------------------------------------------------------------
+
+pub const SYSTEM_PREVIEW_EVENT: &str = "system-preview-level";
+static SYSTEM_PREVIEW_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// A preview nobody stopped (the window closed with the list open) ends by itself
+const SYSTEM_PREVIEW_LIMIT: Duration = Duration::from_secs(120);
+
+/// Listens to the Mac's sound through the same Core Audio tap a recording uses
+/// and emits only its level, until `stop_system_preview`, a newer preview or
+/// `SYSTEM_PREVIEW_LIMIT`. No samples are kept or written anywhere.
+pub async fn start_system_preview() -> Result<(), String> {
+    let generation = SYSTEM_PREVIEW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let capture = crate::audio::capture::SystemAudioCapture::new().map_err(|e| e.to_string())?;
+    let stream = capture.start_system_audio_capture().map_err(|e| e.to_string())?;
+
+    tokio::spawn(async move {
+        use futures_util::StreamExt;
+        // Whatever samples are ready, at most 2048 at a time, so the stop flag
+        // is checked often without a timer per sample
+        let mut chunks = stream.ready_chunks(2048);
+        let started = Instant::now();
+        let mut acc = Accumulator::default();
+        let mut last_emit = Instant::now();
+        while preview_wanted(generation, started) {
+            match tokio::time::timeout(Duration::from_millis(200), chunks.next()).await {
+                Ok(Some(samples)) => {
+                    crate::audio::permissions::sound_heard(&DeviceType::System, &samples);
+                    acc.add(&samples);
+                }
+                Ok(None) => break,
+                Err(_) => {} // no sound buffers for a moment: look at the stop flag again
+            }
+            if last_emit.elapsed() >= EMIT_INTERVAL {
+                last_emit = Instant::now();
+                let (rms, peak, _) = acc.take();
+                if let Some(app) = APP.get() {
+                    let _ = app.emit(SYSTEM_PREVIEW_EVENT, MicPreviewLevel { rms, peak });
+                }
+            }
+        }
+        // Dropping the stream stops the tap
+        drop(chunks);
+    });
+    Ok(())
+}
+
+fn preview_wanted(generation: u64, started: Instant) -> bool {
+    SYSTEM_PREVIEW_GENERATION.load(Ordering::SeqCst) == generation && started.elapsed() < SYSTEM_PREVIEW_LIMIT
+}
+
+pub fn stop_system_preview() {
+    SYSTEM_PREVIEW_GENERATION.fetch_add(1, Ordering::SeqCst);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +365,20 @@ mod tests {
         assert_eq!(peak, 0.5);
         assert!(active);
         assert_eq!(acc.take(), (0.0, 0.0, false));
+    }
+
+    #[test]
+    fn system_preview_ends_when_stopped_or_replaced() {
+        let started = Instant::now();
+        let generation = SYSTEM_PREVIEW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        assert!(preview_wanted(generation, started));
+        stop_system_preview();
+        assert!(!preview_wanted(generation, started));
+        // A preview older than the limit ends even if nobody stopped it
+        if let Some(old) = Instant::now().checked_sub(SYSTEM_PREVIEW_LIMIT + Duration::from_secs(1)) {
+            let current = SYSTEM_PREVIEW_GENERATION.load(Ordering::SeqCst);
+            assert!(!preview_wanted(current, old));
+        }
     }
 
     /// One test for both flags: they are process-wide, and tests run in parallel

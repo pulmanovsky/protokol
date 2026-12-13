@@ -122,7 +122,7 @@ export function RecordingSettings({ onSave, part = 'recording' }: RecordingSetti
       const micDevice = prefs.preferred_mic_device || 'як у macOS';
       const systemDevice = prefs.preferred_system_device || 'як у macOS';
       toast.success("Пристрої збережено", {
-        description: `Мікрофон: ${micDevice}, звук комп’ютера: ${systemDevice}`
+        description: `Мікрофон: ${micDevice}, звук Mac: ${systemDevice}`
       });
     } catch (error) {
       console.error('Failed to save recording preferences:', error);
@@ -194,12 +194,12 @@ export function RecordingSettings({ onSave, part = 'recording' }: RecordingSetti
             aria-label="Записувати мікрофон"
           />
         </SettingsRow>
-        <SettingsRow label="Записувати звук комп’ютера" sub="Увесь звук Mac: Meet, Zoom, Teams">
+        <SettingsRow label="Записувати звук Mac" sub="Голоси співрозмовників у Zoom, Meet, Teams і все, що звучить на Mac">
           <Switch
             checked={audioSources.systemEnabled}
             disabled={isRecording || !audioSources.micEnabled}
             onCheckedChange={(checked) => setAudioSources({ ...audioSources, systemEnabled: checked })}
-            aria-label="Записувати звук комп’ютера"
+            aria-label="Записувати звук Mac"
           />
         </SettingsRow>
       </SettingsGroup>

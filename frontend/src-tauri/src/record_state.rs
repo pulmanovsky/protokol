@@ -34,6 +34,8 @@ pub struct RecordState {
     pub document: DocumentState,
     /// The recording's folder holds no sound at all
     pub sound_missing: bool,
+    /// Not one line with words in it (nothing was recognised, or every line was deleted)
+    pub no_text: bool,
 }
 
 /// The document being made: whose it is, the generator's stage and, on the
@@ -145,6 +147,8 @@ pub(crate) async fn record_states(pool: &SqlitePool, keep_sound: bool) -> Result
     .fetch_all(pool)
     .await?;
     let read: HashMap<String, f64> = read.into_iter().filter(|r| r.2 > 0.0).map(|(id, done, all)| (id, (done / all).clamp(0.0, 1.0))).collect();
+    let with_text: HashSet<String> =
+        sqlx::query_scalar("SELECT DISTINCT meeting_id FROM transcripts WHERE TRIM(COALESCE(transcript, '')) <> ''").fetch_all(pool).await?.into_iter().collect();
     let documents: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT p.meeting_id, p.status, p.result, v.source_hash FROM summary_processes p
          LEFT JOIN document_variants v ON v.meeting_id = p.meeting_id AND v.template_id = p.template_id",
@@ -177,7 +181,8 @@ pub(crate) async fn record_states(pool: &SqlitePool, keep_sound: bool) -> Result
         };
         let has_lines = read.contains_key(&id);
         let missing = keep_sound && has_lines && !approved && folder.as_deref().filter(|f| !f.trim().is_empty()).is_some_and(|f| sound_missing(Path::new(f)));
-        states.insert(id.clone(), RecordState { approved, read: read.get(&id).copied(), document, sound_missing: missing });
+        let no_text = !with_text.contains(&id);
+        states.insert(id.clone(), RecordState { approved, read: read.get(&id).copied(), document, sound_missing: missing, no_text });
     }
     Ok(states)
 }
@@ -262,7 +267,7 @@ mod tests {
     async fn each_record_gets_its_state() {
         let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
         sqlx::migrate!("./migrations").run(&pool).await.unwrap();
-        for (id, status) in [("m1", "draft"), ("m2", "draft"), ("m3", "approved"), ("m4", "draft")] {
+        for (id, status) in [("m1", "draft"), ("m2", "draft"), ("m3", "approved"), ("m4", "draft"), ("m5", "draft")] {
             sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, status) VALUES (?, 'Нарада', '2026-11-10T08:00:00Z', '2026-11-10T08:00:00Z', ?)")
                 .bind(id)
                 .bind(status)
@@ -301,11 +306,18 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        // m4: one blank line only; m5: words without timing
+        sqlx::query("INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time) VALUES ('l4', 'm4', '  ', 't', NULL, NULL), ('l5', 'm5', 'Слова', 't', NULL, NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
         let states = record_states(&pool, true).await.unwrap();
-        assert_eq!(states["m1"], RecordState { approved: false, read: Some(0.5), document: DocumentState::Ready, sound_missing: false });
+        assert_eq!(states["m1"], RecordState { approved: false, read: Some(0.5), document: DocumentState::Ready, sound_missing: false, no_text: false });
         assert_eq!(states["m2"].document, DocumentState::Stale);
         assert_eq!(states["m2"].read, Some(0.0));
         assert!(states["m3"].approved);
-        assert_eq!(states["m4"], RecordState { approved: false, read: None, document: DocumentState::None, sound_missing: false });
+        assert_eq!(states["m4"], RecordState { approved: false, read: None, document: DocumentState::None, sound_missing: false, no_text: true });
+        assert!(!states["m5"].no_text, "a line without timing still has words");
+        assert_eq!(states["m5"].read, None);
     }
 }

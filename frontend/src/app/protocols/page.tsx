@@ -246,7 +246,7 @@ export default function ProtocolsPage() {
                               if (!shown) openMenu(m, x, y);
                             });
                           }}
-                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_auto_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
+                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_188px_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
                         >
                           {(() => {
                             const status = statusOf(m);
@@ -259,7 +259,7 @@ export default function ProtocolsPage() {
                                   <span className="text-[13px] font-semibold text-gray-900 truncate">{m.title}</span>
                                   <span className="text-[12px] text-[color:var(--muted-text)] truncate">{[whenAndLength, status?.note].filter(Boolean).join(' · ')}</span>
                                 </span>
-                                <span className="inline-flex justify-self-end">{status ? <RecordStatusChip status={status} /> : null}</span>
+                                <span className="rec-chip-cell flex min-w-0">{status ? <RecordStatusChip status={status} /> : null}</span>
                                 <span aria-hidden="true" />
                               </>
                             );

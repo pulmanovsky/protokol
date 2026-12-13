@@ -42,6 +42,8 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, query: &str) -> tauri::Result<()> {
         .resizable(true)
         .maximizable(false)
         .center()
+        // The app's theme from the first frame (macOS's could be the other one)
+        .theme(crate::window_theme::saved(app))
         // Shown during screen sharing only if the main window is
         .content_protected(crate::island::main_protected());
     #[cfg(target_os = "macos")]

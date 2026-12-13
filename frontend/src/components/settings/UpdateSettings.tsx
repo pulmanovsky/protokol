@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@/lib/settingsInvoke';
 import { listen } from '@tauri-apps/api/event';
 import { relaunch } from '@tauri-apps/plugin-process';
+import { restartForUpdate, restartState } from '@/lib/updateRestart';
 import { toast } from '@/lib/notice';
 import { Switch } from '@/components/ui/switch';
 import { SettingsGroup, SettingsRow } from './SettingsGroup';
@@ -31,6 +32,8 @@ export function UpdateSettings({ checkNow = false }: { checkNow?: boolean }) {
   const [busy, setBusy] = useState<'' | 'check' | 'install'>('');
   const [found, setFound] = useState<Available | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
+  // Installed, waiting for a restart (left for later or for the training to end)
+  const [installed, setInstalled] = useState<string | null>(null);
 
   useEffect(() => {
     invoke<{ url: string; auto: boolean; lastCheck?: string | null }>('api_update_settings')
@@ -44,6 +47,9 @@ export function UpdateSettings({ checkNow = false }: { checkNow?: boolean }) {
     // Found by the daily check: shown at once, ready to install
     invoke<Available | null>('api_update_found')
       .then((f) => f && setFound(f))
+      .catch(() => {});
+    invoke<string | null>('api_update_installed')
+      .then((v) => v && setInstalled(v))
       .catch(() => {});
     let unlisten: (() => void) | undefined;
     void listen<{ downloaded: number; total?: number | null }>('update-progress', (e) => {
@@ -97,7 +103,18 @@ export function UpdateSettings({ checkNow = false }: { checkNow?: boolean }) {
     try {
       await invoke('api_update_install');
       setProgress(null);
-      if (await confirmNative('Оновлення встановлено', `Версія ${found.version} готова. Перезапустити «Протокол» зараз?`, 'Перезапустити', 'Пізніше')) await relaunch();
+      setFound(null);
+      setInstalled(found.version);
+      // A restart in the middle of the model's training would cut it short:
+      // the restart is offered once the training ends
+      if ((await restartState()).training) {
+        toast.info(`Версію ${found.version} встановлено`, {
+          description: 'Зараз триває навчання моделі розпізнавання. Щойно воно завершиться, з’явиться кнопка «Перезапустити».',
+          duration: 15000,
+        });
+      } else if (await confirmNative('Оновлення встановлено', `Версія ${found.version} готова. Перезапустити «Протокол» зараз?`, 'Перезапустити', 'Пізніше')) {
+        await relaunch();
+      }
     } catch (e) {
       // Kept on screen: a refused update (for example a wrong signature) must be seen
       toast.error(`${e}`, { duration: 30000 });
@@ -117,14 +134,24 @@ export function UpdateSettings({ checkNow = false }: { checkNow?: boolean }) {
       <SettingsRow
         label={
           <span className="flex flex-col min-w-0">
-            <span>{found ? `Доступна версія ${found.version}` : 'Перевірити оновлення'}</span>
+            <span>{installed && !found ? `Версію ${installed} встановлено` : found ? `Доступна версія ${found.version}` : 'Перевірити оновлення'}</span>
             <span className="text-xs text-[color:var(--muted-text)]">
-              {progress !== null ? `Завантаження… ${progress}%` : found?.notes ? found.notes.slice(0, 140) : lastText}
+              {progress !== null
+                ? `Завантаження… ${progress}%`
+                : installed && !found
+                  ? 'Нова версія запрацює після перезапуску'
+                  : found?.notes
+                    ? found.notes.slice(0, 140)
+                    : lastText}
             </span>
           </span>
         }
       >
-        {found ? (
+        {installed && !found ? (
+          <button type="button" className="settings-button" onClick={() => void restartForUpdate()}>
+            Перезапустити
+          </button>
+        ) : found ? (
           <button type="button" className="accent-button ctl-28" disabled={busy !== ''} onClick={() => void install()}>
             {busy === 'install' ? 'Встановлення…' : 'Встановити'}
           </button>

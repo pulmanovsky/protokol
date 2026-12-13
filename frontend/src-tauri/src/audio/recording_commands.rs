@@ -83,11 +83,19 @@ fn session_live(s: &Arc<super::RecordingState>) -> bool {
 /// and the stuck-flag failure mode returns — add a start-time reset then.
 struct StoppingGuard;
 impl StoppingGuard {
-    fn new() -> Self {
-        IS_RECORDING_STOPPING.store(true, Ordering::SeqCst);
-        StoppingGuard
+    /// The stop tail for this call, or None when another stop holds it: a
+    /// second «Завершити» (menu bar, island, window, a key) a moment after the
+    /// first must not save the meeting a second time before its sound is in
+    /// place, which left meetings without speakers
+    fn claim() -> Option<Self> {
+        (!IS_RECORDING_STOPPING.swap(true, Ordering::SeqCst)).then_some(StoppingGuard)
     }
 }
+
+/// What a stop says when another stop of the same recording is still running.
+/// It starts like the «no recording» error, which every caller already takes
+/// as nothing to do
+pub const STOP_ALREADY_RUNNING: &str = "No recording in progress: the recording is already being finished";
 impl Drop for StoppingGuard {
     fn drop(&mut self) {
         IS_RECORDING_STOPPING.store(false, Ordering::SeqCst);
@@ -717,6 +725,16 @@ pub async fn stop_recording<R: Runtime>(
         return Ok(());
     }
 
+    // Mark the stop tail as in progress so a mic-disconnect fallback that was
+    // queued before Stop short-circuits instead of retrying against the taken
+    // manager. IS_RECORDING itself stays true until the tail completes — the
+    // frontend polls it to keep the stop UI up. RAII so a panic in the tail
+    // below can't leave the flag stuck true.
+    let Some(_stopping_guard) = StoppingGuard::claim() else {
+        info!("STOP-AGAIN: the recording is already being finished; this stop is left out");
+        return Err(STOP_ALREADY_RUNNING.into());
+    };
+
     // Emit shutdown progress to frontend
     let _ = app.emit(
         "recording-shutdown-progress",
@@ -732,13 +750,6 @@ pub async fn stop_recording<R: Runtime>(
         let mut global_manager = RECORDING_MANAGER.lock().unwrap();
         global_manager.take()
     };
-
-    // Mark the stop tail as in progress so a mic-disconnect fallback that was
-    // queued before Stop short-circuits instead of retrying against the taken
-    // manager. IS_RECORDING itself stays true until the tail completes — the
-    // frontend polls it to keep the stop UI up. RAII so a panic in the tail
-    // below can't leave the flag stuck true.
-    let _stopping_guard = StoppingGuard::new();
 
     let stop_result = if let Some(mut manager) = manager_for_cleanup {
         // Use FORCE FLUSH to immediately process all accumulated audio - eliminates 30s delay!
@@ -1734,4 +1745,32 @@ pub async fn start_mic_preview(device_name: Option<String>) -> Result<(), String
 #[tauri::command]
 pub async fn stop_mic_preview() {
     super::live_levels::stop_mic_preview();
+}
+
+/// Live level of the Mac's sound while the source picker is open (not during recording)
+#[tauri::command]
+pub async fn start_system_preview() -> Result<(), String> {
+    if IS_RECORDING.load(Ordering::SeqCst) {
+        return Ok(()); // levels already come from the recording
+    }
+    super::live_levels::start_system_preview().await
+}
+
+#[tauri::command]
+pub async fn stop_system_preview() {
+    super::live_levels::stop_system_preview();
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+
+    #[test]
+    fn a_second_stop_while_the_first_is_finishing_is_left_out() {
+        let first = StoppingGuard::claim().expect("the first stop takes the tail");
+        assert!(StoppingGuard::claim().is_none(), "a second stop must not run the tail again");
+        assert!(STOP_ALREADY_RUNNING.starts_with("No recording in progress"));
+        drop(first);
+        assert!(StoppingGuard::claim().is_some(), "the next recording can be stopped");
+    }
 }

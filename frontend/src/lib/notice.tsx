@@ -156,6 +156,66 @@ export const toast: ToastFn = Object.assign(
   },
 );
 
+const DIALOG_OPEN = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+
+/**
+ * An offer that waits for its moment: never over an open dialog, whose
+ * buttons sit where notices appear (the report form's did). Shown while no
+ * dialog is open, taken away when one opens and shown again once it closes,
+ * until it is answered, closed or runs out. Returns a stop for the caller's
+ * cleanup.
+ */
+export function offerOutsideDialogs(title: React.ReactNode, options: NoticeOptions & { id: Id }): () => void {
+  let shown = false;
+  let over = false;
+  let hiding = false;
+  let frame = 0;
+  const stop = () => {
+    over = true;
+    observer.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+  };
+  const opts: NoticeOptions = {
+    ...options,
+    // Closed or answered by the person, or run out: not shown again
+    onDismiss: (n) => {
+      if (!hiding) stop();
+      options.onDismiss?.(n);
+    },
+    onAutoClose: (n) => {
+      stop();
+      options.onAutoClose?.(n);
+    },
+  };
+  const update = () => {
+    frame = 0;
+    if (over) return;
+    // Another notice took its place: gone, as any notice would be
+    if (shown && current?.id !== options.id) {
+      stop();
+      return;
+    }
+    if (document.querySelector(DIALOG_OPEN)) {
+      if (shown) {
+        hiding = true;
+        dismiss(options.id);
+        hiding = false;
+        shown = false;
+      }
+    } else if (!shown) {
+      show('plain', title, opts);
+      shown = true;
+    }
+  };
+  // Looked at once a frame at most: the page changes often (level bars)
+  const observer = new MutationObserver(() => {
+    if (!frame && !over) frame = requestAnimationFrame(update);
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state'] });
+  update();
+  return stop;
+}
+
 /* ------------------------------------------------------------------ */
 /* Wording: a plain sentence on top, technical text behind «Подробиці» */
 

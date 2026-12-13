@@ -34,6 +34,7 @@ use std::fs::{self, File, OpenOptions};
 use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -363,6 +364,44 @@ pub fn recent_files(days: i64) -> Vec<PathBuf> {
     legacy.into_iter().chain(days_found.into_iter().map(|(_, p)| p)).collect()
 }
 
+/// One packing at a time
+static PRUNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Days before yesterday compressed; the oldest go past ARCHIVE_LIMIT;
+/// the files of 0.4.3 and earlier after 7 days. `today` is the day being written
+fn prune_dir(dir: &Path, today: &str) {
+    let dir = dir.to_path_buf();
+    let raw_since = chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d")
+        .map(|d| (d - chrono::Duration::days(RAW_DAYS - 1)).format("%Y-%m-%d").to_string())
+        .unwrap_or_default();
+    let mut sizes: std::collections::BTreeMap<String, u64> = Default::default();
+    let limit = std::time::SystemTime::now() - Duration::from_secs(7 * 24 * 3600);
+    for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if let Some(d) = day_of(&name) {
+            let mut size = e.metadata().map(|m| m.len()).unwrap_or(0);
+            if !name.ends_with(".gz") && d < raw_since.as_str() && d != today {
+                if let Ok(packed) = pack(&e.path(), &dir.join(packed_name(d))) {
+                    let _ = fs::remove_file(e.path());
+                    size = packed;
+                }
+            }
+            *sizes.entry(d.to_string()).or_insert(0) += size;
+        } else if LEGACY_FILES.contains(&name.as_str()) {
+            let old = e.metadata().and_then(|m| m.modified()).map(|m| m < limit).unwrap_or(false);
+            if old {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    let files: Vec<(String, u64)> = sizes.into_iter().collect();
+    for date in to_delete(&files, &today, KEEP_DAYS, ARCHIVE_LIMIT) {
+        let _ = fs::remove_file(dir.join(day_name(&date)));
+        let _ = fs::remove_file(dir.join(packed_name(&date)));
+    }
+    prune_marks(&dir);
+}
+
 /// A day file compressed (gzip); the size written
 fn pack(src: &Path, dst: &Path) -> std::io::Result<u64> {
     let tmp = dst.with_extension("gz.tmp");
@@ -552,39 +591,22 @@ impl State {
         self.prune();
     }
 
-    /// Days before yesterday compressed; the oldest go past ARCHIVE_LIMIT;
-    /// the files of 0.4.3 and earlier after 7 days
+    /// Old days are compressed and the oldest dropped on a thread of their
+    /// own: every line of every thread waits for this lock, and packing a
+    /// 20 MB day takes long enough to hold up a recording at midnight
     fn prune(&mut self) {
         let Some(dir) = self.dir.clone() else { return };
-        let raw_since = chrono::NaiveDate::parse_from_str(&self.date, "%Y-%m-%d")
-            .map(|d| (d - chrono::Duration::days(RAW_DAYS - 1)).format("%Y-%m-%d").to_string())
-            .unwrap_or_default();
-        let mut sizes: std::collections::BTreeMap<String, u64> = Default::default();
-        let limit = std::time::SystemTime::now() - Duration::from_secs(7 * 24 * 3600);
-        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if let Some(d) = day_of(&name) {
-                let mut size = e.metadata().map(|m| m.len()).unwrap_or(0);
-                if !name.ends_with(".gz") && d < raw_since.as_str() && d != self.date.as_str() {
-                    if let Ok(packed) = pack(&e.path(), &dir.join(packed_name(d))) {
-                        let _ = fs::remove_file(e.path());
-                        size = packed;
-                    }
-                }
-                *sizes.entry(d.to_string()).or_insert(0) += size;
-            } else if LEGACY_FILES.contains(&name.as_str()) {
-                let old = e.metadata().and_then(|m| m.modified()).map(|m| m < limit).unwrap_or(false);
-                if old {
-                    let _ = fs::remove_file(e.path());
-                }
-            }
+        let date = self.date.clone();
+        if PRUNING.swap(true, Ordering::SeqCst) {
+            return;
         }
-        let files: Vec<(String, u64)> = sizes.into_iter().collect();
-        for date in to_delete(&files, &self.date, KEEP_DAYS, ARCHIVE_LIMIT) {
-            let _ = fs::remove_file(dir.join(day_name(&date)));
-            let _ = fs::remove_file(dir.join(packed_name(&date)));
+        let spawned = std::thread::Builder::new().name("journal-pack".into()).spawn(move || {
+            prune_dir(&dir, &date);
+            PRUNING.store(false, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            PRUNING.store(false, Ordering::SeqCst);
         }
-        prune_marks(&dir);
     }
 
     fn to_file(&mut self, line: &str, level: Level) {
@@ -1200,8 +1222,7 @@ mod tests {
         for d in ["2026-10-01", "2026-12-10", "2026-12-11"] {
             fs::write(dir.join(day_name(d)), &line).unwrap();
         }
-        let mut st = State { dir: Some(dir.clone()), date: "2026-12-11".into(), ..Default::default() };
-        st.prune();
+        prune_dir(&dir, "2026-12-11");
         // Today and yesterday stay as text; the old day is packed, not gone
         assert!(dir.join(day_name("2026-12-11")).exists() && dir.join(day_name("2026-12-10")).exists());
         assert!(!dir.join(day_name("2026-10-01")).exists());

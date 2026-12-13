@@ -1025,6 +1025,26 @@ pub async fn assign_words_speaker<R: tauri::Runtime>(app: tauri::AppHandle<R>, m
     .await
 }
 
+/// «Хто це сказав?» for words chosen across several lines: every part is cut
+/// out first, then all of them are given to `speaker`. One step of the
+/// history, so ⌘Z takes back all the lines at once. The ids of the lines
+#[tauri::command]
+pub async fn assign_chosen_words_speaker<R: tauri::Runtime>(app: tauri::AppHandle<R>, meeting_id: String, parts: Vec<ChosenWords>, speaker: String) -> Result<Vec<String>, String> {
+    let pool = super::commands::pool(&app).map_err(|e| e.to_string())?;
+    let label = format!("слова → {}", speaker.trim());
+    crate::speakers::journal::journaled(&pool, &meeting_id, &label, || async {
+        let mut ids = Vec::new();
+        for p in &parts {
+            ids.push(cut_out(&pool, &meeting_id, &p.segment_id, p.from, p.to).await.map_err(|e| e.to_string())?);
+        }
+        for id in &ids {
+            super::overrides::reassign_and_learn(&app, &pool, &meeting_id, id, &speaker, super::overrides::Scope::Line).await?;
+        }
+        Ok(ids)
+    })
+    .await
+}
+
 /// Cuts words `from..to` of a line out into a line of their own; its id
 pub async fn cut_out(pool: &SqlitePool, meeting_id: &str, segment_id: &str, from: usize, to: usize) -> Result<String> {
     let n = rows_of(pool, meeting_id).await?.into_iter().find(|r| r.0 == segment_id).map(|r| r.1.split_whitespace().count()).ok_or_else(|| anyhow!("Рядок не знайдено"))?;

@@ -845,6 +845,10 @@ pub(crate) async fn generate_ukrainian_document(
     glossary: &[String],
     token_threshold: usize,
 ) -> Result<GeneratedMeetingSummary, String> {
+    // Only the dictionary lines this meeting needs: each line is read again
+    // at every step, and the whole dictionary grows with every meeting
+    let glossary = &ukrainian_prompts::relevant_glossary(glossary, text);
+    info!("DOC-DICTIONARY {} of the dictionary's lines are in this meeting", glossary.len());
     if template.meeting.is_some() || template.name == "Матеріали наради" {
         return generate_materials(llm, text, custom_prompt, template, glossary, token_threshold).await;
     }

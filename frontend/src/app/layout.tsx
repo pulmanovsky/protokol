@@ -269,6 +269,21 @@ function MainLayout({
     )
     return () => unlisten?.()
   }, [])
+  // An update installed during the model's training: the restart is offered
+  // once the training has ended, and stays on screen until answered
+  useEffect(() => {
+    let unlisten: (() => void) | undefined
+    void import('@tauri-apps/api/event').then(({ listen }) =>
+      listen<string>('update-restart-due', (e) => {
+        toast.info(`Версія ${e.payload} готова до запуску`, {
+          description: 'Навчання моделі завершено. Нова версія запрацює після перезапуску.',
+          duration: Infinity,
+          action: { label: 'Перезапустити', onClick: () => void import('@/lib/updateRestart').then((m) => m.restartForUpdate()) },
+        })
+      }).then((u) => (unlisten = u)),
+    )
+    return () => unlisten?.()
+  }, [])
   // Файл → Імпортувати аудіо… (⌘O) in the menu bar
   useEffect(() => {
     const open = () => handleOpenImportDialog(null);

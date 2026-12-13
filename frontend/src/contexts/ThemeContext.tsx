@@ -44,9 +44,12 @@ function systemPrefersDark(): boolean {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>('system');
   const [systemDark, setSystemDark] = useState(false);
+  // The saved choice is read: before that, 'system' is only a placeholder
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setModeState(readStoredMode());
+    setLoaded(true);
     setSystemDark(systemPrefersDark());
 
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -77,14 +80,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.style.colorScheme = resolved;
   }, [resolved]);
 
-  // Keep the native macOS vibrancy behind the webview in step with the chosen theme
+  // Keep the native macOS vibrancy behind the webview in step with the chosen theme.
+  // Not with the placeholder: the window took the saved theme at start (window_theme.rs),
+  // and «system» for a moment would turn a light window dark on a dark Mac
   useEffect(() => {
+    if (!loaded) return;
     getCurrentWindow()
       .setTheme(mode === 'system' ? null : mode)
       .catch((error) => console.warn('[Theme] Failed to set native window theme:', error));
     // The Google Meet window's frame follows the app too
     invoke('meet_set_theme', { theme: mode === 'system' ? null : mode }).catch(() => {});
-  }, [mode]);
+    // Kept for the next start, before any page runs
+    invoke('api_remember_theme', { mode }).catch(() => {});
+  }, [mode, loaded]);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);

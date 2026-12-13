@@ -97,6 +97,9 @@ fn toggle_recording_handler<R: Runtime>(app: &AppHandle<R>) {
                         log::error!("Tray toggle: Failed to emit recording-stop-complete event: {}", e);
                     }
                 }
+                Err(e) if e == crate::audio::recording_commands::STOP_ALREADY_RUNNING => {
+                    log::info!("Tray toggle: the recording is already being finished");
+                }
                 Err(e) => {
                     log::error!("Tray toggle: Failed to stop recording: {}", e);
                     // Revert tray state on error
@@ -193,6 +196,9 @@ fn stop_recording_handler<R: Runtime>(app: &AppHandle<R>) {
                 if let Err(e) = app_clone.emit("recording-stop-complete", true) {
                     log::error!("Tray: Failed to emit recording-stop-complete event: {}", e);
                 }
+            }
+            Err(e) if e == crate::audio::recording_commands::STOP_ALREADY_RUNNING => {
+                log::info!("Tray: the recording is already being finished");
             }
             Err(e) => {
                 log::error!("Tray: Failed to stop recording: {}", e);

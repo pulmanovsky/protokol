@@ -37,6 +37,10 @@ pub fn from_source(text: &str, out: &mut Vec<String>) {
             i = j + 1;
         } else if c == '>' {
             let mut j = i + 1;
+            // JSX text often starts on the line after its tag
+            while j < b.len() && b[j].is_whitespace() {
+                j += 1;
+            }
             let mut s = String::new();
             while j < b.len() && b[j] != '<' && b[j] != '{' && b[j] != '\n' && b[j] != '>' {
                 s.push(b[j]);

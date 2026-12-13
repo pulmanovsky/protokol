@@ -131,20 +131,20 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
     },
     {
       key: 'system',
-      kind: 'Звук комп’ютера',
+      kind: 'Звук Mac',
       label: audioSources.systemEnabled ? 'весь звук Mac' : 'вимкнено',
       enabled: audioSources.systemEnabled,
       level: levels.system,
       dimmed: !audioSources.systemEnabled,
       hint: soundNotAllowed ? (
         <span className="flex flex-col items-start gap-1.5 font-semibold text-[#B3261E] dark:text-[#FF8A80]">
-          Протокол не має доступу до звуку комп’ютера: голоси учасників дзвінка не записуються
+          Протокол не має доступу до звуку Mac: голоси учасників дзвінка не записуються
           <button type="button" className="sheet-btn" onClick={openAccessGuide}>
             Надати доступ
           </button>
         </span>
       ) : audioSources.systemEnabled && live && levels.system.silentFor > SILENCE_HINT_S ? (
-        'Звуку комп’ютера немає. Якщо співрозмовники говорять, перевірте доступ до звуку комп’ютера'
+        'Звуку Mac немає. Якщо співрозмовники говорять, перевірте доступ до звуку Mac'
       ) : null,
     },
   ];
@@ -181,7 +181,9 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
         </div>
       </header>
 
-      <div className="flex-1 min-h-0 grid gap-4 grid-cols-1 @[760px]:grid-cols-[minmax(0,1fr)_minmax(240px,300px)]">
+      {/* Narrow: the live transcript keeps at least 340 pt on top, «Звук» and
+          «Після запису» follow under it and the page scrolls; wide: two columns */}
+      <div className="flex-1 min-h-0 grid gap-4 overflow-y-auto grid-cols-1 grid-rows-[minmax(340px,1fr)_auto] @[760px]:grid-cols-[minmax(0,1fr)_minmax(240px,300px)] @[760px]:grid-rows-[minmax(0,1fr)]">
         <section aria-label="Стенограма" className="card flex flex-col min-h-0 overflow-hidden">
           <div className="flex items-baseline justify-between gap-3 px-7 pt-6 pb-2">
             <h2 className="text-[17px] font-bold text-gray-900">Стенограма наживо</h2>
@@ -234,7 +236,7 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
 
         <aside className="flex flex-col gap-4 min-w-0">
           <section aria-label="Звук" className="card p-5 flex flex-col gap-3.5">
-            <h2 className="text-[15px] font-bold text-gray-900">Звук</h2>
+            <h2 className="text-[13px] font-semibold text-gray-900">Звук</h2>
             {sources.map((source) => (
               <div key={source.key} className="flex flex-col gap-1.5">
                 <span
@@ -254,15 +256,12 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
                 )}
               </div>
             ))}
-            {audioSources.micEnabled && (
-              <MuteButton muted={micMuted} onToggle={toggleMute} disabled={!isRecording} compact />
-            )}
           </section>
 
           <section aria-label="Після запису" className="card p-5 flex flex-col gap-2.5">
-            <h2 className="text-[15px] font-bold text-gray-900">Після запису</h2>
-            <span className="text-sm text-gray-900">Формат: стенограма по доповідачах</span>
-            <span className="text-sm text-gray-900">
+            <h2 className="text-[13px] font-semibold text-gray-900">Після запису</h2>
+            <span className="text-[13px] text-gray-900">Формат: стенограма по доповідачах</span>
+            <span className="text-[13px] text-gray-900">
               Словник: {glossaryCount == null ? '—' : `${glossaryCount} ${termsWord(glossaryCount)}`}
             </span>
             <span className="flex gap-2 items-start text-[13px] leading-[1.45] text-[color:var(--muted-text)]">

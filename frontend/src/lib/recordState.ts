@@ -15,6 +15,8 @@ export interface RecordState {
   document: DocumentState;
   /** The recording's folder holds no sound */
   soundMissing: boolean;
+  /** Not one line with words in it */
+  noText?: boolean;
 }
 
 export interface PlanStep {
@@ -38,9 +40,9 @@ export interface DocumentProgress {
   waiting?: string[];
 }
 
-/** action: the next step is the secretary's; progress: it passes by itself */
-export type Tone = 'action' | 'progress' | 'update' | 'problem' | 'done';
-export type StatusIcon = 'read' | 'clock' | 'refresh' | 'approve' | 'create' | 'check' | 'alert';
+/** action: the next step is the secretary's; progress: it passes by itself; quiet: nothing to do */
+export type Tone = 'action' | 'progress' | 'update' | 'problem' | 'done' | 'quiet';
+export type StatusIcon = 'read' | 'clock' | 'refresh' | 'approve' | 'create' | 'check' | 'alert' | 'empty';
 /** Where the record opens for its next step; `update` also refreshes the document there */
 export type NextStep = 'transcript' | 'document' | 'update';
 
@@ -79,6 +81,10 @@ export function recordStatus(meetingId: string, state: RecordState | undefined, 
   if (state.approved) {
     return { tone: 'done', icon: 'check', chip: 'Затверджено', line: 'Затверджено.', needsAttention: false };
   }
+  if (state.noText) {
+    // Silence or speech too quiet to recognise: a state of its own, not «nothing», so the column has no gaps
+    return { tone: 'quiet', icon: 'empty', chip: 'Без тексту', line: 'У записі не розпізнано жодного слова.', needsAttention: false };
+  }
   const creating = state.document === 'creating';
   const doc = documentProgressText(creating ? progress : null, creating && queued);
   if (state.soundMissing) {
@@ -109,7 +115,9 @@ export function recordStatus(meetingId: string, state: RecordState | undefined, 
       return {
         tone: 'progress',
         icon: 'clock',
-        chip: doc.short,
+        // The chip keeps one width in «Записи»: the minutes go to the grey line under the title
+        chip: queued ? doc.short : 'Документ створюється',
+        note: !queued && progress?.plan?.minutesLeft ? `ще ≈ ${progress.plan.minutesLeft} хв` : undefined,
         line: `${doc.long} Коли документ буде готовий, з’явиться сповіщення.`,
         needsAttention: false,
       };

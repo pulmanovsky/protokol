@@ -67,6 +67,7 @@ pub mod power;
 pub mod island;
 pub mod settings_window;
 pub mod window_shape;
+pub mod window_theme;
 pub mod meet;
 pub mod quality;
 pub mod learning;
@@ -250,6 +251,8 @@ async fn stop_recording<R: Runtime>(app: AppHandle<R>, args: RecordingArgs) -> R
 
             Ok(())
         }
+        // Another stop of this recording is finishing it: nothing to do here
+        Err(e) if e == audio::recording_commands::STOP_ALREADY_RUNNING => Err(e),
         Err(e) => {
             log_error!("Failed to stop audio recording: {}", e);
             // Still update the flag even if stopping failed
@@ -484,6 +487,8 @@ pub fn run() {
         )) as NotificationManagerState<tauri::Wry>)
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .setup(|_app| {
+            // First: the window's material in the app's own theme, not macOS's, before the page draws
+            window_theme::apply_at_start(_app.handle());
             learned_events::init(_app.handle());
             // Words the secretary left as right in checked lines: a rule for such a word is only offered
             ukrainian::commands::start_checked_words_loop(_app.handle().clone());
@@ -795,6 +800,8 @@ pub fn run() {
             audio::recording_commands::set_audio_sources,
             audio::recording_commands::start_mic_preview,
             audio::recording_commands::stop_mic_preview,
+            audio::recording_commands::start_system_preview,
+            audio::recording_commands::stop_system_preview,
             // Recording pause/resume commands
             audio::recording_commands::pause_recording,
             audio::recording_commands::resume_recording,
@@ -890,6 +897,7 @@ pub fn run() {
             speakers::lines::split_segment,
             speakers::lines::merge_segments,
             speakers::lines::assign_words_speaker,
+            speakers::lines::assign_chosen_words_speaker,
             speakers::lines::set_segments_reviewed,
             speakers::lines::set_segments_excluded,
             speakers::lines::set_words_excluded,
@@ -909,6 +917,8 @@ pub fn run() {
             updates::api_update_check,
             updates::api_update_install,
             updates::api_update_found,
+            updates::api_update_installed,
+            updates::api_restart_state,
             updates::api_update_from_folder,
             summary::numbers::api_check_document_numbers,
             speakers::aligner::api_perf_enabled,
@@ -940,6 +950,7 @@ pub fn run() {
             settings_window::open_settings_window,
             settings_window::show_main_window,
             window_shape::window_shape,
+            window_theme::api_remember_theme,
             report::api_report_dropped_image,
             report::api_report_save,
             report::api_report_reveal,

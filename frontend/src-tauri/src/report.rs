@@ -579,7 +579,7 @@ fn overview(meetings: &[crate::work::Meeting], learning: &str, versions: &str, d
     s.push_str(&crate::work::totals("За весь час", &all));
     s.push('\n');
     s.push_str(&crate::work::totals("За останні 30 днів", &month));
-    s.push_str(&format!("\nЧас роботи знайдено з моментів перевірки й правок; паузу понад {} хв вважаємо перервою.\n", crate::work::GAP_MIN));
+    s.push_str(&format!("\nЧас роботи знайдено з моментів перевірки й правок; пауза понад {} хв вважається перервою.\n", crate::work::GAP_MIN));
     if versions.lines().count() > 1 {
         s.push_str("\nВерсії (облік ведеться з 0.4.16)\n");
         for l in versions.lines() {
@@ -741,10 +741,21 @@ async fn settings_text(app: &AppHandle, pool: &sqlx::SqlitePool, meetings: &[cra
 
 // ===== Commands =====
 
-fn clear_old_staging(keep: Option<&str>) {
+/// A report folder left from a form that never closed (the app quit or
+/// fell) goes after a day. A younger one may belong to a form that is open
+/// now, or to the weekly report being put together, and stays
+const STAGING_STALE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+fn clear_old_staging() {
+    let now = std::time::SystemTime::now();
     for e in fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        if name.starts_with(STAGING_PREFIX) && keep.map_or(true, |k| !name.ends_with(k)) {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| now.duration_since(t).map_or(false, |age| age > STAGING_STALE))
+            .unwrap_or(true);
+        if name.starts_with(STAGING_PREFIX) && old {
             let _ = fs::remove_dir_all(e.path());
         }
     }
@@ -774,7 +785,7 @@ const NEVER: &str = "Ніколи не додається: звук, текст�
 #[tauri::command]
 pub async fn api_report_prepare(app: AppHandle, state: tauri::State<'_, crate::state::AppState>, meeting_id: Option<String>, models: Option<String>, whole_journal: Option<bool>, window: Option<Value>) -> Result<PreparedReport, String> {
     let code = new_code();
-    clear_old_staging(None);
+    clear_old_staging();
     let dir = staging(&code);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     logfile::set_recordings_folder(&crate::audio::recording_preferences::recordings_folder());

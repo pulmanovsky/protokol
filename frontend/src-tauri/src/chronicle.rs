@@ -76,7 +76,13 @@ static UI_LABELS: once_cell::sync::Lazy<std::collections::HashSet<&'static str>>
 fn shortcut(l: &str) -> bool {
     let mods = l.chars().take_while(|c| "⌘⌥⇧⌃".contains(*c)).count();
     let rest: Vec<char> = l.chars().skip(mods).collect();
-    mods > 0 && rest.len() <= 6 && !rest.is_empty() && rest.iter().all(|c| c.is_ascii_uppercase() || "↑↓←→⏎⌫␣".contains(*c) || c.is_ascii_punctuation())
+    mods > 0 && rest.len() <= 6 && !rest.is_empty() && rest.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || "↑↓←→⏎⌫␣".contains(*c) || c.is_ascii_punctuation())
+}
+
+/// A label as the list of the interface's words has it: «Зберегти як…» is
+/// there as «Зберегти як»
+fn bare_label(p: &str) -> &str {
+    p.trim().trim_end_matches(['…', ':', '.', ',']).trim()
 }
 
 /// A label from the window is kept only if every part of it («Нарада ·
@@ -84,7 +90,7 @@ fn shortcut(l: &str) -> bool {
 /// keyboard shortcut: so a meeting's title or a person's name never is
 pub fn label_ok(l: &str) -> bool {
     let n = l.chars().count();
-    (2..=160).contains(&n) && (shortcut(l) || l.split(" · ").all(|p| UI_LABELS.contains(p)))
+    (2..=160).contains(&n) && (shortcut(l) || l.split(" · ").all(|p| UI_LABELS.contains(bare_label(p))))
 }
 
 fn add(map: &mut BTreeMap<String, u32>, key: &str, n: u32, keys: usize) {
@@ -497,6 +503,8 @@ mod tests {
         assert!(label_ok("Стенограма"));
         assert!(label_ok("Документ · Стенограма"));
         assert!(label_ok("⌘Z") && label_ok("⇧⌘P"));
+        assert!(label_ok("⌘2"), "a shortcut with a digit is kept");
+        assert!(label_ok("Інша людина…"), "a label that ends in «…» is found");
         assert!(!label_ok("Ранкова нарада відділу"));
         assert!(!label_ok("Стенограма · Ранкова нарада відділу"));
         assert!(!label_ok("⌘"));

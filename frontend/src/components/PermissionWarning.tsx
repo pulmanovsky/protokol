@@ -34,10 +34,10 @@ export function PermissionWarning({
   const isMacOS = navigator.userAgent.includes('Mac');
 
   const title = !hasMicrophone && !hasSystemAudio
-    ? 'Немає доступу до мікрофона і до звуку комп\'ютера'
+    ? 'Немає доступу до мікрофона і до звуку Mac'
     : !hasMicrophone
       ? 'Немає доступу до мікрофона'
-      : 'Звук комп’ютера не записуватиметься';
+      : 'Звук Mac не записуватиметься';
 
   return (
     <section aria-label="Дозволи" className="card px-5 py-4 flex flex-col gap-3">
@@ -48,7 +48,7 @@ export function PermissionWarning({
           <p className="text-sm leading-[1.5] text-[color:var(--muted-text)]">
             {!hasMicrophone
               ? 'Без мікрофона запис не вийде. Перевірте, що мікрофон підключений і що Протокол має до нього доступ.'
-              : 'Мікрофон працює, але Протокол не має доступу до звуку комп\'ютера: голоси учасників дзвінка не потраплять у запис.'}
+              : 'Мікрофон працює, але Протокол не має доступу до звуку Mac: голоси учасників дзвінка не потраплять у запис.'}
           </p>
         </div>
       </div>

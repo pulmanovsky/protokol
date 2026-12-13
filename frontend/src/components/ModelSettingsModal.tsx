@@ -1,11 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSidebar } from './Sidebar/SidebarProvider';
 import { invoke } from '@/lib/settingsInvoke';
-import { Button } from '@/components/ui/button';
 import { useOllamaDownload } from '@/contexts/OllamaDownloadContext';
 import { BuiltInModelManager } from '@/components/BuiltInModelManager';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useConfig } from '@/contexts/ConfigContext';
 import {
   Select,
@@ -15,22 +12,19 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { isLocalEndpoint } from '@/lib/localEndpoint';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Switch } from '@/components/ui/switch';
-import { RefreshCw, CheckCircle2, XCircle, ChevronDown, ChevronUp, Download, ExternalLink, Check, ChevronsUpDown } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
-import { cn, isOllamaNotInstalledError } from '@/lib/utils';
+import { isOllamaNotInstalledError } from '@/lib/utils';
 import { toast } from '@/lib/notice';
 import { SettingsRow } from '@/components/settings/SettingsGroup';
+import { ModelRow, sizeText } from '@/components/settings/ModelRow';
+
+/** Ollama's «5.2 GB» the way the other model rows write sizes: «5,2 ГБ» */
+function ollamaSizeText(size: string): string {
+  const m = /([\d.,]+)\s*(GB|MB|KB)/i.exec(size);
+  if (!m) return size;
+  const n = parseFloat(m[1].replace(',', '.'));
+  const mb = m[2].toUpperCase() === 'GB' ? n * 1000 : m[2].toUpperCase() === 'MB' ? n : n / 1000;
+  return sizeText(mb);
+}
 
 export interface ModelConfig {
   provider: 'ollama' | 'builtin-ai';
@@ -77,12 +71,7 @@ export function ModelSettingsModal({
   const [hasAutoFetched, setHasAutoFetched] = useState<boolean>(false);
   const hasSyncedFromParent = useRef<boolean>(false);
   const hasLoadedInitialConfig = useRef<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isEndpointSectionCollapsed, setIsEndpointSectionCollapsed] = useState<boolean>(true); // Collapsed by default
   const [ollamaNotInstalled, setOllamaNotInstalled] = useState<boolean>(false); // Track if Ollama is not installed
-
-  // Combobox state
-  const [modelComboboxOpen, setModelComboboxOpen] = useState<boolean>(false);
 
   // Use global download context instead of local state
   const { isDownloading, getProgress, downloadingModels } = useOllamaDownload();
@@ -475,21 +464,6 @@ export function ModelSettingsModal({
     previousDownloadingRef.current = new Set(current);
   }, [downloadingModels]);
 
-  // Filter Ollama models based on search query
-  const filteredModels = models.filter((model) => {
-    if (!searchQuery.trim()) return true;
-
-    const query = searchQuery.toLowerCase();
-    const isLoaded = modelConfig.model === model.name;
-    const loadedText = isLoaded ? 'loaded' : '';
-
-    return (
-      model.name.toLowerCase().includes(query) ||
-      model.size.toLowerCase().includes(query) ||
-      loadedText.includes(query)
-    );
-  });
-
   return (
     // In Settings these are rows of the «Модель для документа» group; in the
     // meeting's window the same rows stand as a list of their own
@@ -510,298 +484,86 @@ export function ModelSettingsModal({
               </SelectContent>
             </Select>
 
-            {modelConfig.provider !== 'builtin-ai' && (
-              <Popover open={modelComboboxOpen} onOpenChange={setModelComboboxOpen} modal={true}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={modelComboboxOpen}
-                    className="flex-1 max-w-[200px] justify-between font-normal"
-                  >
-                    <span className="truncate">
-                      {modelConfig.model || "Виберіть модель…"}
-                    </span>
-                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-[250px] p-0" align="start">
-                  <Command>
-                    <CommandInput placeholder="Пошук моделей…" />
-                    <CommandList className="max-h-[300px]">
-                        <>
-                          <CommandEmpty>Моделей не знайдено.</CommandEmpty>
-                          <CommandGroup>
-                            {modelOptions[modelConfig.provider]?.map((model) => (
-                              <CommandItem
-                                key={model}
-                                value={model}
-                                onSelect={(currentValue) => {
-                                  setModelConfig((prev: ModelConfig) => ({ ...prev, model: currentValue }));
-                                  setModelComboboxOpen(false);
-                                }}
-                              >
-                                <Check
-                                  className={cn(
-                                    "mr-2 h-4 w-4",
-                                    modelConfig.model === model ? "opacity-100" : "opacity-0"
-                                  )}
-                                />
-                                <span className="truncate">{model}</span>
-                              </CommandItem>
-                            ))}
-                          </CommandGroup>
-                        </>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
-            )}
         </SettingsRow>
 
+        {/* Ollama in the same rows as the built-in models: its address, then one row per model */}
         {modelConfig.provider === 'ollama' && (
-          <div className="settings-block">
-            <div
-              className="flex items-center justify-between py-2"
-              onClick={() => setIsEndpointSectionCollapsed(!isEndpointSectionCollapsed)}
-            >
-              <Label className="">Власна адреса (необов’язково)</Label>
-              {isEndpointSectionCollapsed ? (
-                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          <SettingsRow
+            label="Адреса Ollama"
+            htmlFor="ollama-endpoint"
+            sub={
+              endpointValidationState === 'invalid' ? (
+                <span className="model-problem">Адреса має починатися з http:// або https://</span>
               ) : (
-                <ChevronUp className="h-4 w-4 text-muted-foreground" />
-              )}
-            </div>
-
-            {!isEndpointSectionCollapsed && (
-              <>
-                <p className="settings-sub mt-1 mb-2">
-                  Порожнє поле означає звичайну адресу Ollama на цьому Mac: http://localhost:11434
-                </p>
-                <div className="flex gap-2 mt-1">
-                  <div className="relative flex-1">
-                    <Input
-                      type="url"
-                      value={ollamaEndpoint}
-                      onChange={(e) => {
-                        setOllamaEndpoint(e.target.value);
-                        // Clear models and errors when endpoint changes to avoid showing stale data
-                        if (e.target.value.trim() !== lastFetchedEndpoint.trim()) {
-                          setModels([]);
-                          setError(''); // Clear error state
-                        }
-                      }}
-                      placeholder="http://localhost:11434"
-                      className={cn(
-                        "pr-10",
-                        endpointValidationState === 'invalid' && "border-red-500"
-                      )}
-                    />
-                    {endpointValidationState === 'valid' && (
-                      <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-green-500" />
-                    )}
-                    {endpointValidationState === 'invalid' && (
-                      <XCircle className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-red-500" />
-                    )}
-                  </div>
-                  <Button
-                    type="button"
-                    size={'sm'}
-                    onClick={() => fetchOllamaModels()}
-                    disabled={isLoadingOllama}
-                    variant="outline"
-                    className="whitespace-nowrap"
-                  >
-                    {isLoadingOllama ? (
-                      <>
-                        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                        Оновлення…
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="mr-2 h-4 w-4" />
-                        Отримати моделі
-                      </>
-                    )}
-                  </Button>
-                </div>
-                {ollamaEndpointChanged && !error && (
-                  <Alert className="mt-3 border-yellow-500 bg-yellow-50">
-                    <AlertDescription className="text-yellow-800">
-                      Адресу змінено. Натисніть «Отримати моделі», щоб завантажити моделі з нової адреси перед збереженням.
-                    </AlertDescription>
-                  </Alert>
-                )}
-              </>
-            )}
-          </div>
+                'Порожнє поле: звичайна адреса на цьому Mac'
+              )
+            }
+          >
+            <input
+              id="ollama-endpoint"
+              type="text"
+              className="w-[220px]"
+              value={ollamaEndpoint}
+              placeholder="http://localhost:11434"
+              spellCheck={false}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              onChange={(e) => {
+                setOllamaEndpoint(e.target.value);
+                // The list of another address is not this one's
+                if (e.target.value.trim() !== lastFetchedEndpoint.trim()) {
+                  setModels([]);
+                  setError('');
+                }
+              }}
+            />
+            <button type="button" className="settings-button disabled:opacity-60" onClick={() => fetchOllamaModels()} disabled={isLoadingOllama}>
+              {isLoadingOllama ? 'Оновлення…' : 'Оновити список'}
+            </button>
+          </SettingsRow>
         )}
 
-        {modelConfig.provider === 'ollama' && (
-          <div className="settings-block">
-            <div className="flex items-center justify-between mb-4">
-              <h4 className="text-sm font-semibold">Моделі Ollama</h4>
-              {lastFetchedEndpoint && models.length > 0 && (
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="text-muted-foreground">Зараз:</span>
-                  <code className="px-2 py-1 bg-muted rounded text-xs">
-                    {lastFetchedEndpoint || 'http://localhost:11434'}
-                  </code>
-                </div>
-              )}
-            </div>
-            {models.length > 0 && (
-              <div className="mb-4">
-                <Input
-                  placeholder="Пошук моделей…"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full"
+        {modelConfig.provider === 'ollama' &&
+          (isLoadingOllama ? (
+            <SettingsRow label={<span className="settings-sub">Отримання списку моделей…</span>} />
+          ) : ollamaEndpointChanged ? (
+            <SettingsRow label="Адресу змінено" sub="Натисніть «Оновити список», щоб побачити моделі за новою адресою" />
+          ) : models.length > 0 ? (
+            models.map((model) => {
+              const chosen = modelConfig.model === model.name;
+              const downloading = isDownloading(model.name);
+              return (
+                <ModelRow
+                  key={model.id || model.name}
+                  name={model.name}
+                  note={ollamaSizeText(model.size)}
+                  state={downloading ? 'downloading' : chosen ? 'used' : 'ready'}
+                  progress={getProgress(model.name)}
+                  onUse={() => {
+                    // In Settings a choice takes effect at once; the meeting's window saves on «Зберегти»
+                    if (layout === 'inline') void handleSave({ ...modelConfig, provider: 'ollama', model: model.name });
+                    else setModelConfig((prev: ModelConfig) => ({ ...prev, model: model.name }));
+                  }}
                 />
-              </div>
-            )}
-            {isLoadingOllama ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <RefreshCw className="mx-auto h-8 w-8 animate-spin mb-2" />
-                Завантаження моделей…
-              </div>
-            ) : models.length === 0 ? (
-              <div className="space-y-3">
-                {ollamaNotInstalled ? (
-                  /* Show Ollama download link when not installed */
-                  <div className="space-y-4">
-                    <Alert className="border-orange-500 bg-orange-50">
-                      <AlertDescription className="text-orange-800">
-                        Ollama не встановлено або не запущено. Встановіть Ollama, щоб користуватися її моделями.
-                      </AlertDescription>
-                    </Alert>
-                    <Button
-                      variant="default"
-                      size="sm"
-                      onClick={() => invoke('open_external_url', { url: 'https://ollama.com/download' })}
-                      className="w-full bg-blue-600 hover:opacity-90"
-                    >
-                      <ExternalLink className="mr-2 h-4 w-4" />
-                      Завантажити Ollama
-                    </Button>
-                    <div className="text-sm text-muted-foreground text-center">
-                      Після встановлення Ollama перезапустіть застосунок і натисніть «Отримати моделі».
-                    </div>
-                  </div>
-                ) : (
-                  /* Show model download option when Ollama is installed but no models */
-                  <>
-                    <Alert className="mb-4">
-                      <AlertDescription>
-                        {ollamaEndpointChanged
-                          ? 'Адресу змінено. Натисніть «Отримати моделі».'
-                          : 'Моделей не знайдено. Завантажте рекомендовану або натисніть «Отримати моделі».'}
-                      </AlertDescription>
-                    </Alert>
-                    {!ollamaEndpointChanged && (
-                      <div className="space-y-3">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={downloadRecommendedModel}
-                          disabled={isDownloading('gemma3:12b')}
-                          className="w-full"
-                        >
-                          {isDownloading('gemma3:12b') ? (
-                            <>
-                              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                              Завантаження gemma3:12b…
-                            </>
-                          ) : (
-                            <>
-                              <Download className="mr-2 h-4 w-4" />
-                              Завантажити gemma3:12b (рекомендовано, ~8 ГБ)
-                            </>
-                          )}
-                        </Button>
-
-                        {/* Show progress for gemma3:1b download */}
-                        {isDownloading('gemma3:12b') && getProgress('gemma3:12b') !== undefined && (
-                          <div className="bg-white rounded-md border p-3">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-sm font-medium text-blue-600">Завантаження gemma3:12b</span>
-                              <span className="text-sm font-semibold text-blue-600">
-                                {Math.round(getProgress('gemma3:12b')!)}%
-                              </span>
-                            </div>
-                            <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-300"
-                                style={{ width: `${getProgress('gemma3:12b')}%` }}
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            ) : !ollamaEndpointChanged && (
-              <ScrollArea className="max-h-[calc(100vh-450px)] overflow-y-auto pr-4">
-                {filteredModels.length === 0 ? (
-                  <Alert>
-                    <AlertDescription>
-                      No models found matching "{searchQuery}". Try a different search term.
-                    </AlertDescription>
-                  </Alert>
-                ) : (
-                  <div className="grid gap-4">
-                    {filteredModels.map((model) => {
-                      const progress = getProgress(model.name);
-                      const modelIsDownloading = isDownloading(model.name);
-
-                      return (
-                        <div
-                          key={model.id}
-                          className={cn(
-                            'bg-card p-2 m-0 rounded-md border transition-colors',
-                            modelConfig.model === model.name
-                              ? 'ring-1 ring-blue-500 border-blue-500 background-blue-100'
-                              : 'hover:bg-muted/50',
-                            !modelIsDownloading && ''
-                          )}
-                          onClick={() => {
-                            if (!modelIsDownloading) {
-                              setModelConfig((prev: ModelConfig) => ({ ...prev, model: model.name }))
-                            }
-                          }}
-                        >
-                          <div>
-                            <b className="font-bold">{model.name}&nbsp;</b>
-                            <span className="text-muted-foreground">розмір </span>
-                            <span className="font-mono font-bold text-sm">{model.size}</span>
-                          </div>
-
-                          {/* Progress bar for downloading models */}
-                          {modelIsDownloading && progress !== undefined && (
-                            <div className="mt-3 pt-3 border-t border-gray-200">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-sm font-medium text-blue-600">Завантаження…</span>
-                                <span className="text-sm font-semibold text-blue-600">{Math.round(progress)}%</span>
-                              </div>
-                              <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-300"
-                                  style={{ width: `${progress}%` }}
-                                />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </ScrollArea>
-            )}
-          </div>
-        )}
+              );
+            })
+          ) : ollamaNotInstalled ? (
+            <SettingsRow label="Ollama не запущено" sub="Встановіть або запустіть Ollama на цьому Mac, потім натисніть «Оновити список»">
+              <button type="button" className="settings-button" onClick={() => invoke('open_external_url', { url: 'https://ollama.com/download' })}>
+                Сторінка Ollama
+              </button>
+            </SettingsRow>
+          ) : (
+            <ModelRow
+              name="gemma3:12b"
+              recommended
+              note="Моделей Ollama на цьому Mac ще немає · ≈ 8 ГБ"
+              state={isDownloading('gemma3:12b') ? 'downloading' : 'missing'}
+              progress={getProgress('gemma3:12b')}
+              onDownload={() => void downloadRecommendedModel()}
+            />
+          ))}
 
         {/* Built-in AI Models Section */}
         {modelConfig.provider === 'builtin-ai' && (

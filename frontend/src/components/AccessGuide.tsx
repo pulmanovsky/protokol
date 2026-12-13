@@ -117,7 +117,7 @@ export function AccessGuide() {
     toast.dismiss(NOTICE_ID);
     if (open) {
       setOpen(false);
-      toast.success('Доступ надано', { description: 'Протокол записуватиме і мікрофон, і звук комп\'ютера.' });
+      toast.success('Доступ надано', { description: 'Протокол записуватиме і мікрофон, і звук Mac.' });
     }
   }, [missing, open]);
 
@@ -126,9 +126,9 @@ export function AccessGuide() {
   sourcesRef.current = sources;
   const warn = useCallback((now: AccessState | null) => {
     if (!now || !sourcesRef.current.systemEnabled || !lacks(now.system_sound)) return;
-    toast.error('Звук комп’ютера не записується', {
+    toast.error('Звук Mac не записується', {
       id: NOTICE_ID,
-      description: 'Протокол не має доступу до звуку комп\'ютера: голосів учасників у записі не буде.',
+      description: 'Протокол не має доступу до звуку Mac: голосів учасників у записі не буде.',
       duration: Infinity,
       action: { label: 'Надати доступ', onClick: () => openAccessGuide() },
     });
@@ -197,7 +197,7 @@ export function AccessGuide() {
             </Row>
           )}
           {sources.systemEnabled && (
-            <Row icon={<Volume2 className="h-[18px] w-[18px]" />} title="Звук комп'ютера" what="Голоси учасників дзвінка" access={access.system_sound}>
+            <Row icon={<Volume2 className="h-[18px] w-[18px]" />} title="Звук Mac" what="Голоси учасників дзвінка" access={access.system_sound}>
               {access.system_sound === 'not_asked' && (
                 <button type="button" className="sheet-btn" disabled={asking} onClick={askSound}>
                   Дозволити
@@ -221,8 +221,8 @@ export function AccessGuide() {
         )}
 
         {soundDenied && (
-          <section aria-label="Як надати доступ до звуку комп'ютера" className="flex flex-col gap-2.5 rounded-2xl bg-[var(--system-fill)] px-4 py-3.5">
-            <h3 className="text-[13.5px] font-bold text-gray-900">Як надати доступ до звуку комп&apos;ютера</h3>
+          <section aria-label="Як надати доступ до звуку Mac" className="flex flex-col gap-2.5 rounded-2xl bg-[var(--system-fill)] px-4 py-3.5">
+            <h3 className="text-[13.5px] font-bold text-gray-900">Як надати доступ до звуку Mac</h3>
             <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-[13px] leading-[1.45] text-gray-700">
               <li>
                 Натисніть «Відкрити параметри». Відкриється розділ «{SETTINGS_NAMES.screenAndSound}».

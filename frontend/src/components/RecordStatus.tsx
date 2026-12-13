@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FilePlus, ListChecks, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, FileCheck2, FilePlus, FileX2, ListChecks, RefreshCw } from 'lucide-react';
 import type { RecordStatus, StatusIcon } from '@/lib/recordState';
 
 const ICONS: Record<StatusIcon, typeof Clock> = {
@@ -11,6 +11,7 @@ const ICONS: Record<StatusIcon, typeof Clock> = {
   create: FilePlus,
   check: CheckCircle2,
   alert: AlertTriangle,
+  empty: FileX2,
 };
 
 export function StatusIconOf({ status, className, strokeWidth = 2.4 }: { status: RecordStatus; className?: string; strokeWidth?: number }) {
@@ -21,9 +22,9 @@ export function StatusIconOf({ status, className, strokeWidth = 2.4 }: { status:
 /** The record's state as a chip: «Прочитано 40%», «Затверджено» (short enough for the 212 pt sidebar) */
 export function RecordStatusChip({ status }: { status: RecordStatus }) {
   return (
-    <span className={`rs-chip rs-${status.tone}`}>
+    <span className={`rs-chip rs-${status.tone}`} title={status.chip}>
       <StatusIconOf status={status} />
-      {status.chip}
+      <span className="truncate">{status.chip}</span>
     </span>
   );
 }
