@@ -18,7 +18,16 @@ export interface CitadelStatus {
   checked_at: string | null;
   me: string | null;
   waiting: number;
+  /** The pinned key of the server, «AB:CD:…» */
+  fingerprint?: string | null;
+  /** The server answered with another key than the pinned one: its fingerprint */
+  cert_changed?: string | null;
+  /** Saved as plain http, which this build does not speak */
+  http_refused?: boolean;
 }
+
+/** api_citadel_connect fails with this prefix + fingerprint when no authority vouches for the server */
+export const CITADEL_UNTRUSTED_PREFIX = 'citadel-untrusted-certificate:';
 
 interface Block {
   name: string;

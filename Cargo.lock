@@ -5245,7 +5245,7 @@ dependencies = [
 
 [[package]]
 name = "protokol"
-version = "0.4.26"
+version = "0.4.27"
 dependencies = [
  "age",
  "anyhow",
@@ -5292,9 +5292,13 @@ dependencies = [
  "realfft",
  "regex",
  "reqwest 0.11.27",
+ "reqwest 0.13.3",
  "ringbuf",
  "rrule",
  "rubato 0.15.0",
+ "rustls",
+ "rustls-platform-verifier",
+ "rustls-webpki",
  "serde",
  "serde_json",
  "sha2 0.10.9",

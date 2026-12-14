@@ -1,6 +1,6 @@
 [package]
 name = "protokol"
-version = "0.4.26"
+version = "0.4.27"
 description = "A Tauri App for meeting minutes"
 authors = ["Sujith S"]
 license = "MIT"
@@ -52,6 +52,9 @@ openmp = ["whisper-rs/openmp"]     # OpenMP parallel processing
 
 # Test runs only: PROTOKOL_TEST_ROUTE/THEME/JS/IMPORT hooks (never in the release dmg)
 test-hooks = []
+
+# Test copies only: Citadel over plain http inside the local network (never in the release dmg)
+citadel-http = []
 
 [build-dependencies]
 tauri-build = { version = "2.3.0", features = [] }
@@ -140,6 +143,11 @@ lazy_static = { version = "1.4.0" }
 realfft = "3.4.0"
 sha2 = "0.10"         # checks downloaded speaker models
 hmac = "0.12"          # signs requests to Citadel (citadel.rs)
+# Citadel's own TLS client: the server's key is pinned (citadel.rs, mod tls)
+citadel-reqwest = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-platform-verifier = "0.7"
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
 regex = "1.11.0"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }  # read sample protocols (DOCX)
 ndarray = "0.16"

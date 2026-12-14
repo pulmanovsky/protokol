@@ -1,13 +1,20 @@
-//! «Надіслати в Citadel»: a held meeting filed into the organisation's Citadel, with
+//! «Надіслати в Citadel»: a held meeting filed into the unit's Citadel, with
 //! what each person said (Citadel Integration API 1.0).
 //!
 //! Nothing goes until the address, the key id and the secret are entered in
 //! Settings → Дані → Citadel, and then only when the secretary
 //! presses «Надіслати» on a meeting after seeing who and what goes. The
 //! secret lives only in the Keychain. Only https is spoken (a plain http
-//! address is turned into https), redirects are not followed, and the
+//! address is turned into https; test copies built with `citadel-http` may
+//! speak http inside the local network), redirects are not followed, and the
 //! server's answer is read for its status and a few known fields alone:
 //! nothing it says is run, and its text is never shown as it is.
+//!
+//! The server's key is pinned (see [`tls`]): on connecting, the SHA-256 of
+//! its public key is kept, and afterwards only a server holding that key is
+//! spoken to, whatever certificates macOS trusts. A server whose certificate
+//! no authority vouches for (a self-signed one in the local network) is
+//! pinned only when the secretary confirms its fingerprint.
 //!
 //! Every request is signed: HMAC-SHA256 over the time, a fresh nonce, the
 //! method, the path and the SHA-256 of the exact body bytes sent. A meeting
@@ -25,6 +32,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+use citadel_reqwest as web;
 
 const FILE: &str = "citadel.json";
 /// Keychain account of the secret (service «Protokol», as the other secrets)
@@ -72,8 +81,35 @@ struct Conn {
     /// The secretary's own login in Citadel: «Я» in the document goes under it
     #[serde(default)]
     me: Option<String>,
+    /// SHA-256 of the server's public key (SPKI), «AB:CD:…»: only this key is accepted
+    #[serde(default)]
+    pin: Option<String>,
 }
 
+impl Conn {
+    /// What a waiting meeting is tied to: the server and the key it was signed with
+    fn id(&self) -> String {
+        format!("{} {}", self.url, self.key_id)
+    }
+}
+
+/// Plain http to a server in the local network: test copies only
+pub const HTTP_ALLOWED: bool = cfg!(feature = "citadel-http");
+
+/// Marks a test copy that speaks plain http: docs/RELEASING.md checks a
+/// release binary for this text
+#[cfg(feature = "citadel-http")]
+#[used]
+static TEST_BUILD_MARK: [u8; 23] = *b"citadel-http-test-build";
+
+/// A connection this build may use. A plain http one saved by an earlier
+/// test copy is refused in a release build
+fn usable(c: &Conn) -> Result<(), String> {
+    if c.url.starts_with("http://") && !HTTP_ALLOWED {
+        return Err("Citadel підключено без шифрування (http). Ця версія надсилає лише захищеним з’єднанням https: підключіть Citadel знову з адресою https у Налаштуваннях → Дані → Citadel".into());
+    }
+    Ok(())
+}
 fn is_local(host: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]")
 }
@@ -105,7 +141,7 @@ fn check_url(raw: &str) -> Result<String, String> {
     }
     match url.scheme() {
         "https" => {}
-        "http" if is_local(&host) || is_lan(&host) => {}
+        "http" if HTTP_ALLOWED && (is_local(&host) || is_lan(&host)) => {}
         "http" => {
             url.set_scheme("https").map_err(|_| wrong())?;
             if url.port() == Some(80) {
@@ -191,6 +227,12 @@ pub struct ConnView {
     pub waiting: i64,
     /// Plain http (a test server in the local network): texts go unencrypted
     pub unencrypted: bool,
+    /// The pinned key of the server, «AB:CD:…»
+    pub fingerprint: Option<String>,
+    /// The server answered with another key than the pinned one: its fingerprint
+    pub cert_changed: Option<String>,
+    /// Saved as plain http, which this build does not speak
+    pub http_refused: bool,
 }
 
 fn view(c: Option<&Conn>, waiting: i64) -> ConnView {
@@ -204,7 +246,185 @@ fn view(c: Option<&Conn>, waiting: i64) -> ConnView {
             me: c.me.clone(),
             waiting,
             unencrypted: c.url.starts_with("http://"),
+            fingerprint: c.pin.clone(),
+            cert_changed: tls::changed(c),
+            http_refused: usable(c).is_err(),
         },
+    }
+}
+
+// ===== The server's key =====
+
+/// Citadel's TLS: the server's public key is pinned.
+///
+/// On connecting nothing is pinned yet: a certificate macOS trusts is taken
+/// and its key's fingerprint kept; one no authority vouches for is refused
+/// with its fingerprint, which the secretary may confirm (after comparing
+/// it with what Citadel's administrator gives). From then on only that key is
+/// accepted, whatever certificates macOS trusts; another key is refused
+/// before a byte of the meeting goes, and Settings shows the new fingerprint.
+pub(crate) mod tls {
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    use rustls::{DigitallySignedStruct, SignatureScheme};
+    use sha2::{Digest, Sha256};
+    use std::sync::{Arc, Mutex};
+
+    /// The key a server showed and whether macOS trusts its certificate
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Seen {
+        pub fingerprint: String,
+        pub trusted: bool,
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum Problem {
+        /// Nothing pinned yet, and no authority vouches for the certificate
+        Untrusted(String),
+        /// Another key than the pinned one
+        Changed(String),
+    }
+
+    impl Problem {
+        pub fn kind(&self) -> &'static str {
+            match self {
+                Problem::Untrusted(_) => "untrusted",
+                Problem::Changed(_) => "changed",
+            }
+        }
+
+        pub fn text(&self) -> String {
+            match self {
+                Problem::Untrusted(_) => "Сертифікат сервера Citadel не підтверджено жодним центром сертифікації. Нараду не надіслано: підключіть Citadel знову в Налаштуваннях → Дані → Citadel".into(),
+                Problem::Changed(_) => "Сертифікат сервера Citadel змінився. Нараду не надіслано: перевірте Налаштування → Дані → Citadel".into(),
+            }
+        }
+    }
+
+    /// «AB:CD:…»: SHA-256 of the certificate's SubjectPublicKeyInfo, as
+    /// `openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256` gives it
+    pub fn fingerprint(cert: &CertificateDer<'_>) -> Option<String> {
+        let ee = webpki::EndEntityCert::try_from(cert).ok()?;
+        Some(colons(&Sha256::digest(ee.subject_public_key_info().as_ref())))
+    }
+
+    pub fn colons(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
+    }
+
+    /// A fingerprint as typed or pasted: any case, with or without colons or spaces
+    pub fn normalise(raw: &str) -> Option<String> {
+        let hex: String = raw.chars().filter(|c| !matches!(c, ':' | ' ' | '-')).collect();
+        if hex.len() != 64 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let bytes: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0)).collect();
+        Some(colons(&bytes))
+    }
+
+    #[derive(Debug, Default)]
+    struct State {
+        seen: Option<Seen>,
+        problem: Option<Problem>,
+    }
+
+    #[derive(Debug)]
+    struct Verifier {
+        pin: Option<String>,
+        platform: Arc<dyn ServerCertVerifier>,
+        provider: Arc<rustls::crypto::CryptoProvider>,
+        state: Arc<Mutex<State>>,
+    }
+
+    /// Decides on one certificate; `platform` is whether macOS trusts it
+    pub(crate) fn decide(pin: Option<&str>, fingerprint: &str, trusted: bool) -> Result<(), Problem> {
+        match pin {
+            Some(p) if p == fingerprint => Ok(()),
+            Some(_) => Err(Problem::Changed(fingerprint.to_string())),
+            None if trusted => Ok(()),
+            None => Err(Problem::Untrusted(fingerprint.to_string())),
+        }
+    }
+
+    impl ServerCertVerifier for Verifier {
+        fn verify_server_cert(
+            &self,
+            end_entity: &CertificateDer<'_>,
+            intermediates: &[CertificateDer<'_>],
+            server_name: &ServerName<'_>,
+            ocsp_response: &[u8],
+            now: UnixTime,
+        ) -> Result<ServerCertVerified, rustls::Error> {
+            let fp = fingerprint(end_entity).ok_or(rustls::Error::InvalidCertificate(rustls::CertificateError::BadEncoding))?;
+            let trusted = self.platform.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now).is_ok();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.seen = Some(Seen { fingerprint: fp.clone(), trusted });
+            match decide(self.pin.as_deref(), &fp, trusted) {
+                Ok(()) => Ok(ServerCertVerified::assertion()),
+                Err(p) => {
+                    st.problem = Some(p);
+                    Err(rustls::Error::General("Citadel certificate refused".into()))
+                }
+            }
+        }
+
+        fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+            rustls::crypto::verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        }
+
+        fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+            rustls::crypto::verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.provider.signature_verification_algorithms.supported_schemes()
+        }
+    }
+
+    /// One request's check: what the server showed and why it was refused
+    pub struct Check {
+        pin: Option<String>,
+        state: Arc<Mutex<State>>,
+    }
+
+    impl Check {
+        pub fn new(pin: Option<String>) -> Self {
+            Check { pin, state: Arc::default() }
+        }
+
+        pub fn config(&self) -> Result<rustls::ClientConfig, String> {
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let platform = Arc::new(rustls_platform_verifier::Verifier::new(provider.clone()).map_err(|e| e.to_string())?);
+            let verifier = Verifier { pin: self.pin.clone(), platform, provider: provider.clone(), state: self.state.clone() };
+            Ok(rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .map_err(|e| e.to_string())?
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(verifier))
+                .with_no_client_auth())
+        }
+
+        pub fn seen(&self) -> Option<Seen> {
+            self.state.lock().ok()?.seen.clone()
+        }
+
+        pub fn problem(&self) -> Option<Problem> {
+            self.state.lock().ok()?.problem.clone()
+        }
+    }
+
+    /// The last key seen that differs from the pinned one, per connection
+    static CHANGED: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+    pub(super) fn note_changed(c: &super::Conn, fingerprint: Option<&str>) {
+        if let Ok(mut g) = CHANGED.lock() {
+            *g = fingerprint.map(|f| (c.id(), f.to_string()));
+        }
+    }
+
+    pub(super) fn changed(c: &super::Conn) -> Option<String> {
+        let g = CHANGED.lock().ok()?;
+        g.as_ref().filter(|(id, f)| *id == c.id() && Some(f) != c.pin.as_ref()).map(|(_, f)| f.clone())
     }
 }
 
@@ -222,9 +442,10 @@ fn signature(secret: &str, ts: &str, nonce: &str, method: &str, path: &str, body
     format!("sha256={}", hex(&mac.finalize().into_bytes()))
 }
 
-fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+fn client(check: &tls::Check) -> Result<web::Client, String> {
+    web::Client::builder()
+        .tls_backend_preconfigured(check.config()?)
+        .redirect(web::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(120))
         .user_agent(concat!("Protokol/", env!("CARGO_PKG_VERSION")))
@@ -253,32 +474,41 @@ enum Net {
     Answered(Answer),
     /// No answer at all: the network, a timeout
     NoAnswer(String),
+    /// The server's certificate was refused before anything was sent
+    Cert(tls::Problem),
 }
 
-async fn request(c: &Conn, secret: &str, method: reqwest::Method, endpoint: &str, body: Vec<u8>) -> Result<Net, String> {
+/// One signed request. Returns also the fingerprint of the key the server
+/// showed (none for plain http)
+async fn request(c: &Conn, secret: &str, method: web::Method, endpoint: &str, body: Vec<u8>) -> Result<(Net, Option<tls::Seen>), String> {
     let url = format!("{}{}", c.url, endpoint);
     let path = url::Url::parse(&url).map_err(|e| e.to_string())?.path().to_string();
     let ts = chrono::Utc::now().timestamp().to_string();
     let nonce = uuid::Uuid::new_v4().to_string();
     let sig = signature(secret, &ts, &nonce, method.as_str(), &path, &body);
-    let mut req = client()?
+    let check = tls::Check::new(c.pin.clone());
+    let mut req = client(&check)?
         .request(method, &url)
         .header("X-Citadel-Key", &c.key_id)
         .header("X-Citadel-Timestamp", &ts)
         .header("X-Citadel-Nonce", &nonce)
         .header("X-Citadel-Signature", sig);
     if !body.is_empty() {
-        req = req.header(reqwest::header::CONTENT_TYPE, "application/json").body(body);
+        req = req.header(web::header::CONTENT_TYPE, "application/json").body(body);
     }
     let res = match req.send().await {
         Ok(r) => r,
         Err(e) => {
+            if let Some(problem) = check.problem() {
+                log::warn!("CITADEL certificate refused: {}", problem.kind());
+                return Ok((Net::Cert(problem), check.seen()));
+            }
             log::warn!("CITADEL network: {}", if e.is_timeout() { "timeout" } else if e.is_connect() { "connect" } else { "other" });
-            return Ok(Net::NoAnswer(if e.is_timeout() { "Citadel не відповів вчасно".into() } else { "Немає зв’язку з Citadel".into() }));
+            return Ok((Net::NoAnswer(if e.is_timeout() { "Citadel не відповів вчасно".into() } else { "Немає зв’язку з Citadel".into() }), check.seen()));
         }
     };
     let status = res.status().as_u16();
-    let retry_after = res.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+    let retry_after = res.headers().get(web::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
     let mut bytes = Vec::new();
     let mut res = res;
     while let Ok(Some(chunk)) = res.chunk().await {
@@ -290,7 +520,7 @@ async fn request(c: &Conn, secret: &str, method: reqwest::Method, endpoint: &str
     let mut a: Answer = serde_json::from_slice(&bytes).unwrap_or_default();
     a.status = status;
     a.retry_after = retry_after;
-    Ok(Net::Answered(a))
+    Ok((Net::Answered(a), check.seen()))
 }
 
 /// The meaning of an error code, in words for the secretary
@@ -678,8 +908,17 @@ async fn deliver(pool: &SqlitePool, c: &Conn, meeting_id: &str, body: Vec<u8>, t
     let secret = secret()?;
     let names = names_of(&body);
     let people = names.len();
-    let net = request(c, &secret, reqwest::Method::POST, "/v1/meetings", body.clone()).await?;
+    usable(c)?;
+    let (net, _) = request(c, &secret, web::Method::POST, "/v1/meetings", body.clone()).await?;
     let result = match net {
+        Net::Cert(problem) => {
+            let why = problem.text();
+            if let tls::Problem::Changed(fp) = &problem {
+                tls::note_changed(c, Some(fp));
+            }
+            set_row(pool, meeting_id, "waiting", Some(&body), Some(next_try(tries, None)), Some(&why), None).await;
+            SendResult { state: "waiting".into(), message: why, kept_as_edited: None }
+        }
         Net::NoAnswer(why) => {
             let when = next_try(tries, None);
             set_row(pool, meeting_id, "waiting", Some(&body), Some(when), Some(&why), None).await;
@@ -708,7 +947,38 @@ async fn deliver(pool: &SqlitePool, c: &Conn, meeting_id: &str, body: Vec<u8>, t
             SendResult { state: "refused".into(), message: why, kept_as_edited: None }
         }
     };
+    if result.state == "waiting" {
+        // The kept request belongs to this server and key only
+        let _ = sqlx::query("UPDATE citadel_sends SET conn = ? WHERE meeting_id = ?").bind(c.id()).bind(meeting_id).execute(pool).await;
+    }
     Ok(result)
+}
+
+/// A connection saved before keys were pinned (0.4.26) gets its pin from a
+/// certificate macOS trusts, the first time it is used
+async fn ensure_pin<R: Runtime>(app: &AppHandle<R>, c: &mut Conn) -> Result<(), String> {
+    usable(c)?;
+    if c.pin.is_some() || !c.url.starts_with("https://") {
+        return Ok(());
+    }
+    ping(c, &secret()?).await?;
+    save_to(&path(app)?, c)?;
+    log::info!("CITADEL key pinned");
+    Ok(())
+}
+
+/// Meetings waiting for another server or key than `c` are not sent there:
+/// they are marked refused, to be sent again by hand
+async fn refuse_others(pool: &SqlitePool, c: &Conn) {
+    let _ = sqlx::query(
+        "UPDATE citadel_sends SET state = 'refused', body = NULL, next_try_at = NULL,
+         last_error = 'Citadel підключено до іншого сервера або з іншим ключем: нараду не надіслано. Надішліть її знову', updated_at = ?
+         WHERE state = 'waiting' AND (conn IS NULL OR conn <> ?)",
+    )
+    .bind(now())
+    .bind(c.id())
+    .execute(pool)
+    .await;
 }
 
 async fn external_id(pool: &SqlitePool, meeting_id: &str) -> Result<String, String> {
@@ -736,14 +1006,24 @@ async fn waiting_count(pool: &SqlitePool) -> i64 {
 
 /// Repeats the meetings whose time has come
 async fn run_queue<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, c: &Conn) {
-    let due: Vec<(String, String, i64)> = match sqlx::query_as("SELECT meeting_id, body, tries FROM citadel_sends WHERE state = 'waiting' AND body IS NOT NULL AND (next_try_at IS NULL OR next_try_at <= ?)")
+    let due: Vec<(String, String, i64)> = match sqlx::query_as("SELECT meeting_id, body, tries FROM citadel_sends WHERE state = 'waiting' AND body IS NOT NULL AND (next_try_at IS NULL OR next_try_at <= ?) AND (conn IS NULL OR conn = ?)")
         .bind(now())
+        .bind(c.id())
         .fetch_all(pool)
         .await
     {
         Ok(d) => d,
         Err(_) => return,
     };
+    if due.is_empty() {
+        return;
+    }
+    let mut c = c.clone();
+    if let Err(e) = ensure_pin(app, &mut c).await {
+        log::warn!("CITADEL queue held: {}", if e.starts_with(UNTRUSTED_PREFIX) { "untrusted certificate" } else { "no connection or pin" });
+        return;
+    }
+    let c = &c;
     for (meeting_id, body, tries) in due {
         let _one = SENDING.lock().await;
         match deliver(pool, c, &meeting_id, body.into_bytes(), tries).await {
@@ -797,12 +1077,25 @@ pub async fn api_citadel_status<R: Runtime>(app: AppHandle<R>) -> ConnView {
     view(load(&app).as_ref(), waiting)
 }
 
+/// Marks a certificate no authority vouches for, so the window can offer its fingerprint
+pub const UNTRUSTED_PREFIX: &str = "citadel-untrusted-certificate:";
+
 async fn ping(c: &mut Conn, secret: &str) -> Result<(), String> {
-    match request(c, secret, reqwest::Method::GET, "/v1/ping", Vec::new()).await? {
+    let (net, seen) = request(c, secret, web::Method::GET, "/v1/ping", Vec::new()).await?;
+    match net {
         Net::NoAnswer(why) => Err(why),
+        Net::Cert(tls::Problem::Untrusted(fp)) => Err(format!("{UNTRUSTED_PREFIX}{fp}")),
+        Net::Cert(tls::Problem::Changed(fp)) => {
+            tls::note_changed(c, Some(&fp));
+            Err("Сертифікат сервера Citadel змінився. Довіряйте новому лише після звірки відбитка з адміністратором Citadel".into())
+        }
         Net::Answered(a) if a.status == 200 => {
             c.expires_at = a.expires_at.map(|e| clip(&e, 40));
             c.checked_at = Some(now());
+            if c.pin.is_none() {
+                c.pin = seen.filter(|s| s.trusted).map(|s| s.fingerprint);
+            }
+            tls::note_changed(c, None);
             Ok(())
         }
         Net::Answered(a) if a.status == 401 => Err("Citadel не прийняв ключ. Перевірте ідентифікатор і секрет, а також що годинник цього Mac точний".into()),
@@ -813,10 +1106,18 @@ async fn ping(c: &mut Conn, secret: &str) -> Result<(), String> {
 
 /// «Підключити»: the key is checked with Citadel before anything is kept
 #[tauri::command]
-pub async fn api_citadel_connect<R: Runtime>(app: AppHandle<R>, url: String, key_id: String, secret: String) -> Result<ConnView, String> {
-    let mut c = Conn { url: check_url(&url)?, key_id: check_key_id(&key_id)?, me: load(&app).and_then(|o| o.me), ..Default::default() };
+pub async fn api_citadel_connect<R: Runtime>(app: AppHandle<R>, url: String, key_id: String, secret: String, trust: Option<String>) -> Result<ConnView, String> {
+    let old = load(&app);
+    let trust = match trust.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => Some(tls::normalise(t).ok_or("Відбиток сертифіката неправильний")?),
+        None => None,
+    };
+    let mut c = Conn { url: check_url(&url)?, key_id: check_key_id(&key_id)?, me: old.as_ref().and_then(|o| o.me.clone()), pin: trust, ..Default::default() };
     let secret = check_secret(&secret)?;
     ping(&mut c, &secret).await?;
+    if let Ok(pool) = db(&app) {
+        refuse_others(&pool, &c).await;
+    }
     crate::database::secrets::set_secret(SECRET_ACCOUNT, &secret)?;
     save_to(&path(&app)?, &c)?;
     log::info!("CITADEL connected");
@@ -825,8 +1126,13 @@ pub async fn api_citadel_connect<R: Runtime>(app: AppHandle<R>, url: String, key
 
 /// «Перевірити зв’язок»
 #[tauri::command]
-pub async fn api_citadel_check<R: Runtime>(app: AppHandle<R>) -> Result<ConnView, String> {
+pub async fn api_citadel_check<R: Runtime>(app: AppHandle<R>, accept: Option<String>) -> Result<ConnView, String> {
     let mut c = load(&app).ok_or("Citadel не підключено")?;
+    usable(&c)?;
+    // The secretary confirmed the new key Settings showed
+    if let Some(fp) = accept.as_deref().and_then(tls::normalise) {
+        c.pin = Some(fp);
+    }
     ping(&mut c, &secret()?).await?;
     save_to(&path(&app)?, &c)?;
     Ok(api_citadel_status(app).await)
@@ -870,7 +1176,8 @@ pub async fn api_citadel_preview<R: Runtime>(app: AppHandle<R>, meeting_id: Stri
 /// «Надіслати»: the meeting as the sheet showed it goes to Citadel
 #[tauri::command]
 pub async fn api_citadel_send<R: Runtime>(app: AppHandle<R>, meeting_id: String, blocks: Vec<Block>) -> Result<SendResult, String> {
-    let c = load(&app).ok_or("Citadel не підключено. Підключіть його в Налаштуваннях → Дані")?;
+    let mut c = load(&app).ok_or("Citadel не підключено. Підключіть його в Налаштуваннях → Дані")?;
+    ensure_pin(&app, &mut c).await?;
     let pool = db(&app)?;
     let _one = SENDING.lock().await;
     let p = preview(&pool, &meeting_id, &blocks, c.me.as_deref()).await?;
@@ -915,17 +1222,69 @@ mod tests {
         assert_eq!(check_url("http://api.example.com/").unwrap(), "https://api.example.com");
         assert_eq!(check_url("api.example.com").unwrap(), "https://api.example.com");
         assert_eq!(check_url("https://example.com/citadel/").unwrap(), "https://example.com/citadel");
-        assert_eq!(check_url("http://localhost:8000").unwrap(), "http://localhost:8000");
         assert!(check_url("https://u:p@example.com").is_err());
         assert!(check_url("https://example.com/?a=1").is_err());
         assert!(check_url("ftp://example.com").is_err());
-        // Local network: http kept, the API path copied with the address dropped
-        assert_eq!(check_url("http://192.168.1.20:8080/v1/meetings").unwrap(), "http://192.168.1.20:8080");
-        assert_eq!(check_url("http://10.0.0.5/v1/ping").unwrap(), "http://10.0.0.5");
-        assert_eq!(check_url("http://citadel.local:8000/").unwrap(), "http://citadel.local:8000");
         assert_eq!(check_url("https://example.com/api/v1").unwrap(), "https://example.com/api");
+        // Local network: http kept only in a test copy (`citadel-http`), the API path dropped
+        let lan = |u: &str| if HTTP_ALLOWED { u.to_string() } else { u.replacen("http://", "https://", 1) };
+        assert_eq!(check_url("http://192.168.1.20:8080/v1/meetings").unwrap(), lan("http://192.168.1.20:8080"));
+        assert_eq!(check_url("http://10.0.0.5/v1/ping").unwrap(), lan("http://10.0.0.5"));
+        assert_eq!(check_url("http://citadel.local:8000/").unwrap(), lan("http://citadel.local:8000"));
+        assert_eq!(check_url("http://localhost:8000").unwrap(), lan("http://localhost:8000"));
         // A public address never stays on http
         assert_eq!(check_url("http://8.8.8.8:8010/v1/meetings").unwrap(), "https://8.8.8.8:8010");
+    }
+
+    #[test]
+    fn a_saved_http_connection_is_refused_by_a_release_build() {
+        let c = Conn { url: "http://192.168.1.20:8010".into(), key_id: "k".into(), ..Default::default() };
+        assert_eq!(usable(&c).is_ok(), HTTP_ALLOWED);
+        assert_eq!(view(Some(&c), 0).http_refused, !HTTP_ALLOWED);
+        let c = Conn { url: "https://citadel.example.com".into(), key_id: "k".into(), ..Default::default() };
+        assert!(usable(&c).is_ok());
+    }
+
+    #[test]
+    fn only_the_pinned_key_is_accepted() {
+        let a = "AA:".repeat(31) + "AA";
+        let b = "BB:".repeat(31) + "BB";
+        // Nothing pinned: a certificate macOS trusts passes, another is refused with its fingerprint
+        assert_eq!(tls::decide(None, &a, true), Ok(()));
+        assert_eq!(tls::decide(None, &a, false), Err(tls::Problem::Untrusted(a.clone())));
+        // Pinned: only that key, trusted by macOS or not
+        assert_eq!(tls::decide(Some(&a), &a, false), Ok(()));
+        assert_eq!(tls::decide(Some(&a), &b, true), Err(tls::Problem::Changed(b.clone())));
+    }
+
+    #[test]
+    fn fingerprints_are_read_in_any_spelling() {
+        let canon = "0A:".repeat(31) + "0A";
+        assert_eq!(tls::normalise(&"0a".repeat(32)).as_deref(), Some(canon.as_str()));
+        assert_eq!(tls::normalise(&canon.to_lowercase().replace(':', " ")).as_deref(), Some(canon.as_str()));
+        assert_eq!(tls::normalise("0A:0B"), None);
+        assert_eq!(tls::normalise(&"zz".repeat(32)), None);
+    }
+
+    #[test]
+    fn a_waiting_meeting_belongs_to_its_server_and_key() {
+        let a = Conn { url: "https://a.example.com".into(), key_id: "k1".into(), ..Default::default() };
+        let b = Conn { url: "https://a.example.com".into(), key_id: "k2".into(), ..Default::default() };
+        assert_ne!(a.id(), b.id());
+        // The pin and the name are not part of it
+        let a2 = Conn { pin: Some("x".into()), me: Some("Олена".into()), ..a.clone() };
+        assert_eq!(a.id(), a2.id());
+    }
+
+    #[test]
+    fn a_changed_key_is_shown_for_its_connection_only() {
+        let c = Conn { url: "https://changed.example.com".into(), key_id: "k".into(), pin: Some("P".into()), ..Default::default() };
+        let other = Conn { url: "https://other.example.com".into(), ..c.clone() };
+        tls::note_changed(&c, Some("N"));
+        assert_eq!(view(Some(&c), 0).cert_changed.as_deref(), Some("N"));
+        assert_eq!(view(Some(&other), 0).cert_changed, None);
+        tls::note_changed(&c, None);
+        assert_eq!(view(Some(&c), 0).cert_changed, None);
     }
 
     #[test]
@@ -1014,5 +1373,60 @@ mod tests {
         let at = parse_time(&next_try(0, Some(120))).unwrap();
         let d = at - chrono::Utc::now();
         assert!(d > chrono::Duration::seconds(100) && d <= chrono::Duration::seconds(121));
+    }
+
+    /// A real TLS handshake against a local self-signed server (openssl s_server):
+    /// refused without a pin, accepted with its pin, refused with another pin.
+    /// Needs the openssl tool, so it runs on request: cargo test --lib citadel -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn a_self_signed_server_is_accepted_only_by_its_pin() {
+        use std::process::{Command, Stdio};
+        let dir = tempfile::tempdir().unwrap();
+        let (key, cert) = (dir.path().join("k.pem"), dir.path().join("c.pem"));
+        let ok = Command::new("openssl")
+            .args(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"])
+            .arg("-keyout").arg(&key).arg("-out").arg(&cert)
+            .stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+        assert!(ok.success());
+        // The same fingerprint as `openssl x509 -pubkey | openssl pkey -pubin -outform der | openssl dgst -sha256`
+        let pem = std::fs::read(&cert).unwrap();
+        let der: rustls::pki_types::CertificateDer<'static> = rustls::pki_types::pem::PemObject::from_pem_slice(&pem).unwrap();
+        let fp = tls::fingerprint(&der).unwrap();
+        let spki = Command::new("sh")
+            .arg("-c")
+            .arg(format!("openssl x509 -in '{}' -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -r", cert.display()))
+            .output().unwrap();
+        let hexed = String::from_utf8_lossy(&spki.stdout).split_whitespace().next().unwrap().to_string();
+        assert_eq!(tls::normalise(&hexed).unwrap(), fp);
+
+        let port = 47000 + (std::process::id() % 1000) as u16;
+        let mut server = Command::new("openssl")
+            .args(["s_server", "-quiet", "-www", "-accept"]).arg(port.to_string())
+            .arg("-key").arg(&key).arg("-cert").arg(&cert)
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let url = format!("https://localhost:{port}/");
+        let get = |pin: Option<String>| {
+            let url = url.clone();
+            async move {
+                let check = tls::Check::new(pin);
+                let c = web::Client::builder().no_proxy().tls_backend_preconfigured(check.config().unwrap()).build().unwrap();
+                let r = c.get(&url).send().await.map(|r| r.status().as_u16());
+                (r, check.problem(), check.seen())
+            }
+        };
+        let (r, problem, seen) = get(None).await;
+        let (r2, problem2, _) = get(Some(fp.clone())).await;
+        let other = tls::normalise(&"ab".repeat(32)).unwrap();
+        let (r3, problem3, _) = get(Some(other)).await;
+        let _ = server.kill();
+        assert!(r.is_err());
+        assert_eq!(problem, Some(tls::Problem::Untrusted(fp.clone())));
+        assert_eq!(seen.map(|s| (s.fingerprint, s.trusted)), Some((fp.clone(), false)));
+        assert_eq!(r2.ok(), Some(200));
+        assert_eq!(problem2, None);
+        assert!(r3.is_err());
+        assert_eq!(problem3, Some(tls::Problem::Changed(fp)));
     }
 }
