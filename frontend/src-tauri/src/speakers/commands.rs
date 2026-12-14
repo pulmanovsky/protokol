@@ -1112,6 +1112,11 @@ pub async fn stop_speaker_recognition<R: Runtime>(app: AppHandle<R>, meeting_id:
 static RUNNING: once_cell::sync::Lazy<std::sync::Mutex<std::collections::HashSet<String>>> =
     once_cell::sync::Lazy::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
 
+/// A speaker recognition run is going on, for any meeting
+pub(crate) fn any_running() -> bool {
+    RUNNING.lock().map(|r| !r.is_empty()).unwrap_or(false)
+}
+
 #[derive(Debug, Clone, Serialize)]
 struct SpeakersDone {
     meeting_id: String,

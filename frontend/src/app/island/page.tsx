@@ -129,6 +129,14 @@ export default function IslandPage() {
   const callExpected = meet.open && meet.inCall && meet.participants >= 2;
   const speakersStartRef = useRef<number | null>(null);
   const meetingRef = useRef<string | null>(null);
+  // Meetings whose speaker step ran while a recording went on: an earlier
+  // meeting, not the one this island waits for. Back to back recordings
+  // (the second started while the first one's speakers were heard) bound the
+  // island to the first meeting, so the second one's progress and «done»
+  // were ignored and «Обробка запису» stayed after every switch to another app
+  const othersRef = useRef<Set<string>>(new Set());
+  const phaseRef = useRef<Phase>(phase);
+  phaseRef.current = phase;
 
   // Transparent page behind the capsule; native glass when the window has it
   useEffect(() => {
@@ -217,16 +225,28 @@ export default function IslandPage() {
         resetSeen();
         speakersStartRef.current = null;
         meetingRef.current = null;
+        othersRef.current = new Set();
         setMinutesLeft(null);
         setSeconds(0);
         setState({ is_recording: true, is_paused: false, active_duration: 0 });
+        phaseRef.current = 'recording';
         setPhase('recording');
       }),
       listen('recording-stopped', () => {
+        // The meeting of this recording is made after the stop: its speaker
+        // step is the first one to come that did not run during the recording
+        meetingRef.current = null;
+        speakersStartRef.current = null;
         setMinutesLeft(null);
+        phaseRef.current = 'processing';
         setPhase('processing');
       }),
       listen<{ meeting_id: string; progress_percentage: number; minutes_left?: number | null }>('speakers-progress', (e) => {
+        if (phaseRef.current !== 'processing') {
+          othersRef.current.add(e.payload.meeting_id);
+          return;
+        }
+        if (othersRef.current.has(e.payload.meeting_id)) return;
         if (meetingRef.current && meetingRef.current !== e.payload.meeting_id) return;
         meetingRef.current = e.payload.meeting_id;
         const pct = e.payload.progress_percentage;
@@ -236,6 +256,7 @@ export default function IslandPage() {
         setMinutesLeft(e.payload.minutes_left ?? own);
       }),
       listen<{ meeting_id: string }>('speakers-done', (e) => {
+        if (phaseRef.current !== 'processing' || othersRef.current.has(e.payload.meeting_id)) return;
         if (meetingRef.current && meetingRef.current !== e.payload.meeting_id) return;
         setPhase((p) => (p === 'processing' ? 'ready' : p));
       }),

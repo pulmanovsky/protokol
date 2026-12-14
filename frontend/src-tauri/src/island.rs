@@ -8,8 +8,9 @@
 //!   never shows up in a Zoom / Meet / Teams screen share.
 //! - Opens on `recording-started`. After `recording-stopped` it stays for the
 //!   processing («Обробка запису», then «Стенограма готова») and the page
-//!   closes it with `island_action("close")`. Hides while the main window or
-//!   the Meet window is in front.
+//!   closes it with `island_action("close")`; should the page not, the core
+//!   ends it once no speaker step runs (`watch_after_recording`). Hides while
+//!   the main window or the Meet window is in front.
 //! - The page measures its capsule and sets the window width with
 //!   `island_set_width`, keeping the edge the island is snapped to.
 
@@ -48,10 +49,21 @@ const PLACE_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 static SYNC_GENERATION: AtomicU64 = AtomicU64::new(0);
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// Counts the stops; a newer stop or start ends the watch of an older one
+static STOP_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// How long after «Завершити» the speaker step may take to begin (the
+/// recording is saved and its meeting made first)
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
+/// How long «Стенограма готова» may stay after the speaker step has ended
+/// (the page itself closes it after 10 s)
+const READY_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Wires the island to the recording lifecycle. Call once from `setup`.
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     app.listen("recording-started", move |_| {
+        STOP_GENERATION.fetch_add(1, Ordering::SeqCst);
         RECORDING.store(true, Ordering::SeqCst);
         AFTER_RECORDING.store(false, Ordering::SeqCst);
         sync(&handle);
@@ -60,8 +72,50 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
     app.listen("recording-stopped", move |_| {
         RECORDING.store(false, Ordering::SeqCst);
         AFTER_RECORDING.store(true, Ordering::SeqCst);
+        let generation = STOP_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         sync(&handle);
+        let app = handle.clone();
+        tauri::async_runtime::spawn(watch_after_recording(app, generation));
     });
+}
+
+/// The processing after a recording ends here as well, not only when the
+/// page says so: a page that missed its meeting's «done» (or whose timers a
+/// hidden window held back) kept «Обробка запису» on every switch to another
+/// app for hours. Once no speaker step runs, and none began within
+/// START_WAIT of the stop, the state ends READY_GRACE later.
+async fn watch_after_recording<R: Runtime>(app: AppHandle<R>, generation: u64) {
+    let stopped = std::time::Instant::now();
+    let mut idle_since: Option<std::time::Instant> = None;
+    loop {
+        tokio::time::sleep(WATCH_EVERY).await;
+        if STOP_GENERATION.load(Ordering::SeqCst) != generation
+            || RECORDING.load(Ordering::SeqCst)
+            || !AFTER_RECORDING.load(Ordering::SeqCst)
+        {
+            return;
+        }
+        if crate::speakers::commands::any_running() {
+            idle_since = None;
+            continue;
+        }
+        let idle = *idle_since.get_or_insert_with(std::time::Instant::now);
+        if stopped.elapsed() >= START_WAIT && idle.elapsed() >= READY_GRACE {
+            log::info!("Recording island: the processing after the recording is over, the island closes");
+            end_after_recording(&app);
+            return;
+        }
+    }
+}
+
+/// «Обробка запису» / «Стенограма готова» is over
+fn end_after_recording<R: Runtime>(app: &AppHandle<R>) {
+    AFTER_RECORDING.store(false, Ordering::SeqCst);
+    if !RECORDING.load(Ordering::SeqCst) && !PROMPT.load(Ordering::SeqCst) {
+        close(app);
+    } else {
+        sync(app);
+    }
 }
 
 /// Main window focus changed (from `on_window_event`)
@@ -334,10 +388,7 @@ pub fn island_action<R: Runtime>(app: AppHandle<R>, action: String) -> Result<()
         return Ok(());
     }
     if action == "close" {
-        AFTER_RECORDING.store(false, Ordering::SeqCst);
-        if !RECORDING.load(Ordering::SeqCst) && !PROMPT.load(Ordering::SeqCst) {
-            close(&app);
-        }
+        end_after_recording(&app);
         return Ok(());
     }
     let id = match action.as_str() {
