@@ -8,7 +8,7 @@
  * and one or two plain sentences; the most useful change first.
  */
 
-export type WhatsNewIcon = 'speakers' | 'document' | 'mic' | 'settings' | 'privacy' | 'news' | 'report' | 'flag' | 'server' | 'lock';
+export type WhatsNewIcon = 'speakers' | 'document' | 'mic' | 'settings' | 'privacy' | 'news' | 'report' | 'flag' | 'server' | 'lock' | 'citadel';
 
 export interface WhatsNewItem {
   icon: WhatsNewIcon;
@@ -25,6 +25,22 @@ export interface WhatsNewRelease {
 
 /** Newest first */
 export const RELEASES: WhatsNewRelease[] = [
+  {
+    version: '0.4.26',
+    date: '2026-12-14',
+    items: [
+      {
+        icon: 'citadel',
+        title: 'Інтеграція з Citadel',
+        text: 'Затверджений документ надсилається в Citadel однією кнопкою: кожна людина отримує свій блок документа під своїм ім’ям. Щоб підключити, відкрийте Налаштування → «Дані» → Citadel, введіть адресу, ідентифікатор ключа і секрет, видані в Citadel, і натисніть «Підключити». Потім укажіть «Ваше ім’я в Citadel». Далі на сторінці документа натисніть «Затвердити», а потім кнопку «Citadel». Без підключення нічого не надсилається.',
+      },
+      {
+        icon: 'settings',
+        title: 'Рівна складена бічна панель',
+        text: 'Коли бічну панель складено до значків, кожен значок лишається на тому самому рядку, як у відкритій панелі. Замість поля пошуку стоїть кнопка з лупою: вона відкриває панель і ставить курсор у пошук. У «Записах» поле пошуку тягнеться до фільтра, тож проміжок між ними завжди однаковий.',
+      },
+    ],
+  },
   {
     version: '0.4.25',
     date: '2026-12-14',

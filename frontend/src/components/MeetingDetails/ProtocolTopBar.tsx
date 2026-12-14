@@ -4,6 +4,7 @@ import { confirmNative } from '@/lib/confirm';
 import { ArrowRight, Check, ChevronDown, Copy, Download, ListChecks, Loader2, RefreshCw, Undo2, Users } from 'lucide-react';
 import { OPEN_SPEAKERS_EVENT } from '@/lib/timeline';
 import { ToolbarMenu } from './ToolbarMenu';
+import { CitadelMark, useCitadelSending } from './CitadelSendSheet';
 import { CollapsedSidebarToggle } from '@/components/PageHeader';
 
 export type ProtocolStatus = 'draft' | 'approved';
@@ -41,7 +42,8 @@ function duration(durationSeconds: number | null): string | null {
 
 /**
  * The right of the document's toolbar, in the same order and look as on the
- * transcript: people, create again, «Копіювати», «Експорт ⌄» (DOCX, PDF).
+ * transcript: people, create again, «Копіювати», «Citadel» (when connected),
+ * «Експорт ⌄» (DOCX, PDF).
  */
 export function DocumentActions({
   hasProtocol,
@@ -51,7 +53,16 @@ export function DocumentActions({
   onExportDocx,
   onExportPdf,
   onCopy,
-}: Pick<ProtocolTopBarProps, 'hasProtocol' | 'isGenerating' | 'isExporting' | 'onRegenerate' | 'onExportDocx' | 'onExportPdf'> & { onCopy: () => void }) {
+  onSendCitadel,
+  approved,
+}: Pick<ProtocolTopBarProps, 'hasProtocol' | 'isGenerating' | 'isExporting' | 'onRegenerate' | 'onExportDocx' | 'onExportPdf'> & {
+  onCopy: () => void;
+  /** The «Citadel» button, only when Citadel is connected in Settings */
+  onSendCitadel?: () => void;
+  /** The document is approved: only then does «Citadel» send */
+  approved?: boolean;
+}) {
+  const citadelSending = useCitadelSending();
   return (
     <>
       <button type="button" className="tv-icon" onClick={() => window.dispatchEvent(new Event(OPEN_SPEAKERS_EVENT))} aria-label="Спікери" title="Спікери: голоси, імена, ролі">
@@ -76,11 +87,29 @@ export function DocumentActions({
         <Copy className="h-4 w-4" />
         <span className="tb-label">Копіювати</span>
       </button>
+      {onSendCitadel && (
+        <button
+          type="button"
+          className="tb-btn"
+          onClick={() => !citadelSending && onSendCitadel()}
+          disabled={!hasProtocol || !approved}
+          aria-busy={citadelSending}
+          title={
+            citadelSending ? 'Надсилання в Citadel…' : !hasProtocol ? 'Документа ще немає' : !approved ? 'Спершу затвердіть документ' : 'Надіслати документ у Citadel'
+          }
+        >
+          <CitadelMark className="h-4 w-4" moving={citadelSending} />
+          <span className="tb-label">Citadel</span>
+        </button>
+      )}
       <ToolbarMenu
         label="Експорт"
         icon={isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
         disabled={!hasProtocol || isExporting}
-        items={[{ label: 'Документ у DOCX…', run: onExportDocx }, ...(onExportPdf ? [{ label: 'Документ у PDF…', run: onExportPdf }] : [])]}
+        items={[
+          { label: 'Документ у DOCX…', run: onExportDocx },
+          ...(onExportPdf ? [{ label: 'Документ у PDF…', run: onExportPdf }] : []),
+        ]}
       />
     </>
   );

@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { AudioLines, FileText, Flag, Lock, Mic, Send, Settings2, Shield, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { CitadelMark } from '@/components/MeetingDetails/CitadelSendSheet';
 import { OPEN_EVENT, RELEASES, markSeen, releaseDate, releasesToShow, seenVersion, type WhatsNewIcon, type WhatsNewRelease } from '@/lib/whatsNew';
 
-const ICONS: Record<WhatsNewIcon, LucideIcon> = {
+const ICONS: Record<WhatsNewIcon, LucideIcon | ComponentType<{ className?: string }>> = {
   speakers: Users,
   document: FileText,
   mic: Mic,
@@ -18,6 +19,7 @@ const ICONS: Record<WhatsNewIcon, LucideIcon> = {
   flag: Flag,
   server: Send,
   lock: Lock,
+  citadel: CitadelMark,
 };
 
 /** A little after launch, so the window is drawn first; then again while another window is in the way */
@@ -45,7 +47,7 @@ function Release({ release, head }: { release: WhatsNewRelease; head: boolean })
           return (
             <li key={item.title} className="flex items-start gap-3.5">
               <span className="flex size-9 flex-none items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--blue)_14%,transparent)] text-[color:var(--blue)]">
-                <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                <Icon className={item.icon === 'citadel' ? 'h-4 w-4' : 'h-[18px] w-[18px]'} />
               </span>
               <span className="min-w-0">
                 <span className="block text-[13px] font-semibold leading-[1.3] text-gray-900">{item.title}</span>

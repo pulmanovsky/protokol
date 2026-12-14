@@ -254,7 +254,7 @@ impl MeetingsRepository {
 /// A meeting's rows in tables without a foreign key to `meetings`
 /// (migrations/20261206000000_remove_rows_of_deleted_meetings.sql clears
 /// those left by earlier versions)
-const LEFT_WITHOUT_KEYS: [&str; 6] = ["edit_journal", "segment_edits", "segment_exclusions", "segment_reviews", "speaker_overrides", "voice_profile_exclusions"];
+const LEFT_WITHOUT_KEYS: [&str; 7] = ["citadel_sends", "edit_journal", "segment_edits", "segment_exclusions", "segment_reviews", "speaker_overrides", "voice_profile_exclusions"];
 
 async fn delete_meeting_with_transaction(
     transaction: &mut SqliteConnection,

@@ -5245,7 +5245,7 @@ dependencies = [
 
 [[package]]
 name = "protokol"
-version = "0.4.25"
+version = "0.4.26"
 dependencies = [
  "age",
  "anyhow",
@@ -5274,6 +5274,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "genpdf",
+ "hmac",
  "infer 0.15.0",
  "keyring",
  "lazy_static",

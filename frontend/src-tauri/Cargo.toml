@@ -1,6 +1,6 @@
 [package]
 name = "protokol"
-version = "0.4.25"
+version = "0.4.26"
 description = "A Tauri App for meeting minutes"
 authors = ["Sujith S"]
 license = "MIT"
@@ -139,6 +139,7 @@ sysinfo = "0.32"
 lazy_static = { version = "1.4.0" }
 realfft = "3.4.0"
 sha2 = "0.10"         # checks downloaded speaker models
+hmac = "0.12"          # signs requests to Citadel (citadel.rs)
 regex = "1.11.0"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }  # read sample protocols (DOCX)
 ndarray = "0.16"

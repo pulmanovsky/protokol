@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Settings, Home, Trash2, Pencil, SearchIcon, X, FileText, CalendarDays, BookText, PanelLeft, Flag, Pause } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
@@ -597,14 +597,23 @@ const Sidebar: React.FC = () => {
   const showRecordingCapsule = SIDEBAR_RECORDING && isRecording && pathname !== '/';
   const renderNewRecord = () => (showRecordingCapsule ? renderRecordingCapsule() : null);
 
+  // Narrowed to its icons, the panel keeps the open panel's rows: the search
+  // field becomes a 28 pt capsule with its glass on the same row, so every
+  // icon stays at the height it has with the labels (only the labels go)
+  const focusSearchOnOpen = useRef(false);
+  const openSearch = () => {
+    focusSearchOnOpen.current = true;
+    toggleCollapse();
+  };
+
   const renderCollapsed = () => (
     <TooltipProvider>
-      <div className="flex flex-col items-center gap-0.5 px-3 pb-3 flex-1 min-h-0">
+      <div className="flex flex-col items-center px-3 pb-3 pt-2 flex-1 min-h-0">
         {/* Its toggle is in the page's top row (PageHeader CollapsedSidebarToggle) */}
         {showRecordingCapsule && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <button type="button" onClick={() => router.push('/')} className="icon-btn" aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}>
+              <button type="button" onClick={() => router.push('/')} className="icon-btn mb-3" aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}>
                 {isPaused
                   ? <Pause className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                   : <span className="sidebar-rec-dot" aria-hidden="true" />}
@@ -615,23 +624,32 @@ const Sidebar: React.FC = () => {
             </TooltipContent>
           </Tooltip>
         )}
-        <div className="h-2" aria-hidden="true" />
-        {navItems.map(({ id, label, icon: Icon, active, onSelect }) => (
-          <Tooltip key={id}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                data-active={active}
-                onClick={onSelect}
-                className="icon-btn"
-                aria-label={label}
-              >
-                <Icon className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right"><p>{label}</p></TooltipContent>
-          </Tooltip>
-        ))}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button type="button" onClick={openSearch} className="sidebar-search rail-search no-drag mb-3" aria-label="Пошук у записах">
+              <SearchIcon className="sidebar-search-icon text-gray-500" strokeWidth={SIDEBAR_STROKE} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right"><p>Пошук у записах</p></TooltipContent>
+        </Tooltip>
+        <nav aria-label="Навігація" className="flex w-full flex-col items-center gap-0.5">
+          {navItems.map(({ id, label, icon: Icon, active, onSelect }) => (
+            <Tooltip key={id}>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-active={active}
+                  onClick={onSelect}
+                  className="icon-btn"
+                  aria-label={label}
+                >
+                  <Icon className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right"><p>{label}</p></TooltipContent>
+            </Tooltip>
+          ))}
+        </nav>
         <div className="mt-auto flex w-full flex-col items-center gap-0.5">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -661,6 +679,13 @@ const Sidebar: React.FC = () => {
       <label className="sidebar-search no-drag flex items-center mb-3">
         <SearchIcon className="sidebar-search-icon text-gray-500 flex-shrink-0" strokeWidth={SIDEBAR_STROKE} />
         <input
+          ref={(el) => {
+            // Opened from the narrowed panel's search capsule: the field takes the typing
+            if (el && focusSearchOnOpen.current) {
+              focusSearchOnOpen.current = false;
+              el.focus();
+            }
+          }}
           type="search"
           value={searchQuery}
           onChange={(e) => handleSearchChange(e.target.value)}

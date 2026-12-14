@@ -55,6 +55,7 @@ pub mod report;
 pub mod work;
 pub mod chronicle;
 pub mod report_send;
+pub mod citadel;
 pub mod identity;
 pub mod learned_events;
 pub mod waveform;
@@ -535,6 +536,8 @@ pub fn run() {
             updates::check_daily(_app.handle().clone());
             // A report about the work once a week, when the person switched it on
             report_send::start_weekly(_app.handle().clone());
+            // Meetings that wait for the network go to Citadel by themselves
+            citadel::start_queue(_app.handle().clone());
             // Where the word aligner's model is, for work that has no app handle
             let _ = speakers::aligner::model_dir(_app.handle());
             #[cfg(target_os = "windows")]
@@ -969,6 +972,13 @@ pub fn run() {
             report_send::api_report_send,
             report_send::api_report_save_and_send,
             report_send::api_report_sent_folder,
+            citadel::api_citadel_status,
+            citadel::api_citadel_connect,
+            citadel::api_citadel_check,
+            citadel::api_citadel_disconnect,
+            citadel::api_citadel_set_me,
+            citadel::api_citadel_preview,
+            citadel::api_citadel_send,
             // Summary commands
             summary::commands::api_process_transcript,
             summary::commands::api_get_summary,

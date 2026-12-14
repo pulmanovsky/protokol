@@ -11,6 +11,7 @@ import { GeneralSettings } from '@/components/settings/GeneralSettings';
 import { StorageSettings } from '@/components/settings/StorageSettings';
 import { MemorySettings } from '@/components/settings/MemorySettings';
 import { PrivacySettings } from '@/components/settings/PrivacySettings';
+import { CitadelSettings } from '@/components/settings/CitadelSettings';
 import { MeetSettings } from '@/components/settings/MeetSettings';
 import { SummaryModelSettings } from '@/components/SummaryModelSettings';
 import { ClickWordRow, WordHighlightRow } from '@/components/PreferenceSettings';
@@ -273,6 +274,7 @@ function SettingsContent() {
               <PrivacySettings part="note" />
               <StorageSettings />
               <PrivacySettings part="data" />
+              <CitadelSettings />
             </>
           )}
           {!view && active === 'about' && <About checkNow={checkNow} />}

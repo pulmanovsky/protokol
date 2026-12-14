@@ -25,6 +25,7 @@ import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { MenuBridge } from '@/components/MenuBridge'
 import { FeedbackDialog } from '@/components/FeedbackDialog'
 import { JournalBridge, WindowErrors } from '@/components/JournalBridge'
+import { CitadelQueueNotices } from '@/components/MeetingDetails/CitadelSendSheet'
 import { CalendarReminder } from '@/components/CalendarReminder'
 import { LearningPrompts } from '@/components/learning/LearningPrompts'
 import { AccessGuide } from '@/components/AccessGuide'
@@ -335,6 +336,7 @@ function MainLayout({
                               <NoticeLayer onboarding={showOnboarding} />
                               <MenuBridge />
                               <JournalBridge />
+                              <CitadelQueueNotices />
                               <FeedbackDialog />
 
                               {/* Show onboarding or main app */}

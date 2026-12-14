@@ -137,11 +137,12 @@ export default function ProtocolsPage() {
           </section>
         ) : (
           <>
-            {/* One row at every width: the search field on the left gives way, the
-                filter keeps its size on the right edge, under «Почати запис», and
-                moves with it when the window changes width */}
+            {/* One row at every width: the filter keeps its size on the right edge,
+                under «Почати запис», and the search field fills the rest up to 12 pt
+                before it, so opening or narrowing the sidebar changes only the
+                field's length, never the gap */}
             <div className="flex items-center justify-between gap-3">
-              <label className="sidebar-search flex flex-1 min-w-[120px] max-w-[360px] items-center gap-2 h-7 px-2.5">
+              <label className="sidebar-search flex flex-1 min-w-[120px] items-center gap-2 h-7 px-2.5">
                 <SearchIcon className="w-3.5 h-3.5 text-[color:var(--muted-text)] flex-shrink-0" />
                 <input
                   type="search"

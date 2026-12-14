@@ -12,6 +12,8 @@
     <string>When a Google Meet call is open in your browser and you choose to open it in this application's window, the address of the meeting's tab is read from the browser. Nothing else is read or changed.</string>
     <key>NSCameraUsageDescription</key>
     <string>This application needs camera access only when you turn on your camera in a Google Meet call opened in its window.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Only for a Citadel server in your local network that you entered in Settings: an approved document is sent there when you press «Citadel».</string>
     <key>com.apple.security.device.audio-input</key>
     <true/>
 </dict>

@@ -5600,6 +5600,20 @@ a:focus-visible,
   height: 32px;
   border-radius: 8px;
 }
+/* Its search: the open panel's 28 pt search capsule with only the glass, on
+   the same row, so the rows under it keep their height */
+.rail-search {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 100%;
+  padding: 0;
+  transition: background-color 120ms ease;
+}
+.rail-search:hover {
+  background: var(--control-fill-hover);
+}
 
 /* A button in the same row as a text field takes the field's size: macOS pairs
    a regular text field with a regular push button, both 24 with corner 6
@@ -5608,4 +5622,27 @@ input:is([type='text'], [type='url'], [type='password'], [type='number'], :not([
   height: 24px;
   border-radius: 6px;
   padding: 0 12px;
+}
+
+/* Citadel's mark while a meeting is being sent: the two squares run round the
+   four corners, one after the other (CitadelMark, CitadelSendSheet.tsx) */
+@keyframes citadel-a {
+  0%, 15% { transform: translate(0, 0); }
+  25%, 40% { transform: translate(0, -74.3px); }
+  50%, 65% { transform: translate(74.3px, -74.3px); }
+  75%, 90% { transform: translate(74.3px, 0); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes citadel-b {
+  0%, 15% { transform: translate(0, 0); }
+  25%, 40% { transform: translate(0, 74.3px); }
+  50%, 65% { transform: translate(-74.3px, 74.3px); }
+  75%, 90% { transform: translate(-74.3px, 0); }
+  100% { transform: translate(0, 0); }
+}
+.citadel-mark-moving .citadel-sq-a { animation: citadel-a 1.6s ease-in-out infinite; }
+.citadel-mark-moving .citadel-sq-b { animation: citadel-b 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .citadel-mark-moving .citadel-sq-a,
+  .citadel-mark-moving .citadel-sq-b { animation-duration: 4s; }
 }

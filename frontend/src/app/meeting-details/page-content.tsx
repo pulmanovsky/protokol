@@ -1,6 +1,6 @@
 "use client";
 import { LowPowerNotice } from '@/components/LowPowerNotice';
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { MeetingSummary, SummaryProcessResponse, Transcript } from '@/types';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -22,6 +22,7 @@ import { toPlayer, toSound, type TimePoints } from '@/lib/playerTime';
 import { useNumberCheck } from '@/components/MeetingDetails/NumberCheck';
 import { perfCount } from '@/lib/perf';
 import { NO_SOURCE, countNoSource } from '@/lib/sourceMarks';
+import { CitadelSendSheet, useCitadelConnected } from '@/components/MeetingDetails/CitadelSendSheet';
 import { DocumentActions, ProtocolTopBar, type ProtocolStatus, type MeetingStep } from '@/components/MeetingDetails/ProtocolTopBar';
 import { hasVisibleSummaryContent } from '@/lib/summary-content';
 import { ModelConfig } from '@/components/ModelSettingsModal';
@@ -200,6 +201,10 @@ export default function PageContent({
   const [status, setStatus] = useState<ProtocolStatus>(meeting.status === 'approved' ? 'approved' : 'draft');
   const [isSavingStatus, setIsSavingStatus] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  // The «Citadel» button of the document, when Citadel is connected in Settings
+  const citadelConnected = useCitadelConnected();
+  const [citadelOpen, setCitadelOpen] = useState(false);
+  const citadelMarkdown = useCallback(async () => (await meetingData.blockNoteSummaryRef.current?.getMarkdown()) ?? '', [meetingData.blockNoteSummaryRef]);
   useEffect(() => {
     setStatus(meeting.status === 'approved' ? 'approved' : 'draft');
   }, [meeting.id, meeting.status]);
@@ -1073,15 +1078,20 @@ export default function PageContent({
                 ) : undefined
               }
               toolbarRight={
-                <DocumentActions
-                  hasProtocol={hasProtocol}
-                  isGenerating={isGenerating}
-                  isExporting={isExporting}
-                  onRegenerate={() => handleRegenerate('document-actions')}
-                  onExportDocx={handleExportDocx}
-                  onExportPdf={handleExportPdf}
-                  onCopy={() => void copyOperations.handleCopySummary()}
-                />
+                <>
+                  <DocumentActions
+                    hasProtocol={hasProtocol}
+                    isGenerating={isGenerating}
+                    isExporting={isExporting}
+                    onRegenerate={() => handleRegenerate('document-actions')}
+                    onExportDocx={handleExportDocx}
+                    onExportPdf={handleExportPdf}
+                    onCopy={() => void copyOperations.handleCopySummary()}
+                    onSendCitadel={citadelConnected ? () => setCitadelOpen(true) : undefined}
+                    approved={status === 'approved'}
+                  />
+                  <CitadelSendSheet meetingId={meeting.id} open={citadelOpen} onOpenChange={setCitadelOpen} getMarkdown={citadelMarkdown} />
+                </>
               }
               footer={
                 <Timeline
