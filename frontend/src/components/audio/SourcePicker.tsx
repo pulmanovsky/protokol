@@ -161,7 +161,7 @@ export function SourcePicker({ disabled = false, align = 'end', className = '', 
         </button>
       </PopoverTrigger>
       <PopoverContent align={align} className="w-[320px] card p-4 flex flex-col gap-4">
-        <h3 className="text-[15px] font-bold text-gray-900">Що записувати</h3>
+        <h3 className="text-[13px] font-bold text-gray-900">Що записувати</h3>
 
         <label className="flex flex-col gap-1.5">
           <span className="text-[13px] font-semibold text-gray-900">Мікрофон</span>

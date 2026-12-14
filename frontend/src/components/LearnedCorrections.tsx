@@ -46,7 +46,7 @@ export function LearnedCorrections({ version }: { version: number }) {
   return (
     <section className="card p-6 flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h2 className="text-[15px] font-bold text-gray-900">Вивчені виправлення</h2>
+        <h2 className="text-[13px] font-bold text-gray-900">Вивчені виправлення</h2>
         <p className="text-sm text-[color:var(--muted-text)]">
           Те, що ви виправили у стенограмі й попросили запам'ятати. Імена та скорочення в нових записах виправляються
           одразу після розпізнавання, інші слова підкреслюються з варіантом виправлення. Щоб виправити рядок, двічі

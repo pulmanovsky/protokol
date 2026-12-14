@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { plural } from '@/lib/plural';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from '@/lib/notice';
 
@@ -23,7 +24,7 @@ export function GlossarySettings() {
     try {
       const saved = await invoke<string[]>('api_set_glossary', { terms: glossaryText.split('\n') });
       setGlossaryText(saved.join('\n'));
-      toast.success('Словник збережено', { description: `${saved.length} термінів` });
+      toast.success('Словник збережено', { description: `${saved.length} ${plural(saved.length, 'термін', 'терміни', 'термінів')}` });
     } catch (error) {
       toast.error('Не вдалося зберегти словник', { description: String(error) });
     } finally {

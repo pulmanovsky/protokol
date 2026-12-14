@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { clockText } from '@/lib/recordingClock';
 
 /**
  * The parts of the recording capsule shared by the floating island and the
@@ -10,13 +11,8 @@ import { invoke } from '@tauri-apps/api/core';
 
 export const BAR_WEIGHTS = [0.55, 0.85, 1, 0.75, 0.5];
 
-export function formatClock(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const h = Math.floor(s / 3600);
-  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
-}
+/** The recording time as everywhere else in the app: 2:26, 1:02:26 */
+export const formatClock = clockText;
 
 // ---------------------------------------------------------------------------
 // Icons (16 px, stroke follows the text colour)

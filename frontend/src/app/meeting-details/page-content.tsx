@@ -35,6 +35,8 @@ import { FIRST_UNREAD_EVENT, JUMP_TO_TIME_EVENT, PLAY_FROM_EVENT, PLAY_RANGE_EVE
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
 import { useConfig } from '@/contexts/ConfigContext';
+import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { useAudioSources } from '@/lib/audioSources';
 import { takeNextStep } from '@/lib/recordState';
 import { SHOW_TRANSCRIPT_EVENT } from '@/components/MeetingDetails/DocumentProgress';
 import { UncheckedQuestion, readPercent } from '@/components/MeetingDetails/UncheckedQuestion';
@@ -613,6 +615,16 @@ export default function PageContent({
     });
     return audioLoading.current;
   };
+  // Playing an old meeting while the computer's sound is being recorded puts
+  // it into the new recording (the tap takes all the Mac's sound, and this
+  // page plays through the same web engine as Google Meet, so it cannot be
+  // left out): say so once per recording, with a way to stop
+  const { isRecording: recordingNow } = useRecordingState();
+  const [audioSources] = useAudioSources();
+  const macSoundRecording = useRef(false);
+  macSoundRecording.current = recordingNow && audioSources.systemEnabled;
+  const warnedDuringRecording = useRef(false);
+  if (!recordingNow) warnedDuringRecording.current = false;
   const loadAudio = async (): Promise<HTMLAudioElement | null> => {
     if (!audioRef.current) {
       const path = await invoke<string | null>('api_meeting_audio_path', { meetingId: meeting.id });
@@ -626,7 +638,17 @@ export default function PageContent({
       // Slower or faster without changing the voice
       (audio as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean }).preservesPitch = true;
       (audio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = true;
-      audio.addEventListener('play', () => setAudioPlaying(true));
+      audio.addEventListener('play', () => {
+        setAudioPlaying(true);
+        if (macSoundRecording.current && !warnedDuringRecording.current) {
+          warnedDuringRecording.current = true;
+          toast.warning('Іде запис звуку Mac', {
+            description: 'Те, що відтворюється тут, теж потрапить у новий запис, навіть у навушниках.',
+            action: { label: 'Зупинити', onClick: () => audio.pause() },
+            duration: 10000,
+          });
+        }
+      });
       audio.addEventListener('pause', () => setAudioPlaying(false));
       audio.addEventListener('ended', () => setAudioPlaying(false));
       // While playing the page is drawn again once a second (the clock and the
@@ -879,8 +901,10 @@ export default function PageContent({
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="flex flex-col h-screen min-w-0 gap-3 p-3"
+      className="@container flex flex-col h-screen min-w-0"
     >
+      {/* The meeting's top row in the row of the window buttons, as on every
+          page; the workspace under it keeps its 12 pt margins */}
       <ProtocolTopBar
         title={meetingData.meetingTitle || 'Без назви'}
         createdAt={meeting.created_at}
@@ -900,6 +924,7 @@ export default function PageContent({
         review={reviewProgress}
         onCheck={showFirstUnread}
       />
+      <div className="flex flex-1 min-h-0 min-w-0 flex-col gap-3 px-3 pb-3">
       {askUnchecked && reviewProgress && (
         <UncheckedQuestion
           percent={readPercent(reviewProgress)}
@@ -1109,6 +1134,7 @@ export default function PageContent({
             )}
           </div>
         </div>
+      </div>
       </div>
     </motion.div>
   );

@@ -49,7 +49,7 @@ export type NextStep = 'transcript' | 'document' | 'update';
 export interface RecordStatus {
   tone: Tone;
   icon: StatusIcon;
-  /** Short, for lists */
+  /** Short, for lists: a state, never an order («Чекає затвердження», not «Затвердьте») */
   chip: string;
   /** A sentence, for «Потребують уваги» */
   line: string;
@@ -103,8 +103,8 @@ export function recordStatus(meetingId: string, state: RecordState | undefined, 
     return {
       tone: 'action',
       icon: 'read',
-      chip: started ? `Прочитано ${percent(state.read)}` : 'Перевірте стенограму',
-      line: started ? `Прочитано ${percent(state.read)} стенограми.` : 'Стенограму ще не перевірено.',
+      chip: started ? `Перевірено ${percent(state.read)}` : 'Не перевірено',
+      line: started ? `Перевірено ${percent(state.read)} стенограми.` : 'Стенограму ще не перевірено.',
       note: creating ? (queued ? doc.short : progress?.plan?.minutesLeft ? `Документ створюється: ще ≈ ${progress.plan.minutesLeft} хв` : 'Документ створюється') : undefined,
       action: { label: started ? 'Продовжити перевірку' : 'Почати перевірку', step: 'transcript' },
       needsAttention: true,
@@ -125,7 +125,7 @@ export function recordStatus(meetingId: string, state: RecordState | undefined, 
       return {
         tone: 'update',
         icon: 'refresh',
-        chip: 'Оновіть документ',
+        chip: 'Документ застарів',
         line: 'Стенограму змінено після створення документа. Оновіть документ, щоб правки увійшли до нього.',
         action: { label: 'Оновити документ', step: 'update' },
         needsAttention: true,
@@ -143,7 +143,7 @@ export function recordStatus(meetingId: string, state: RecordState | undefined, 
       return {
         tone: 'action',
         icon: 'approve',
-        chip: 'Затвердьте документ',
+        chip: 'Чекає затвердження',
         line: 'Стенограму перевірено, документ створено. Перегляньте його та затвердьте.',
         action: { label: 'Відкрити документ', step: 'document' },
         needsAttention: true,
@@ -154,7 +154,7 @@ export function recordStatus(meetingId: string, state: RecordState | undefined, 
       return {
         tone: 'action',
         icon: 'create',
-        chip: 'Створіть документ',
+        chip: 'Без документа',
         line: 'Стенограму перевірено, документ ще не створено.',
         action: { label: 'Перейти до документа', step: 'document' },
         needsAttention: true,

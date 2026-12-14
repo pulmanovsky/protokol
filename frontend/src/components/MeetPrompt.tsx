@@ -110,10 +110,10 @@ export function MeetPrompt() {
 
   return (
     <Dialog open onOpenChange={(open) => !open && answerPrompt('no')}>
-      <DialogContent className="max-w-[420px] gap-3 rounded-[24px] p-[18px] pb-4">
+      <DialogContent className="max-w-[420px] gap-3 p-5">
         <DialogHeader className="text-left space-y-1 pr-6">
-          <DialogTitle className="text-[16px] font-bold text-gray-900">{t.title}</DialogTitle>
-          <DialogDescription className="text-[13.5px] leading-[1.45] text-gray-700">{t.body}</DialogDescription>
+          <DialogTitle>{t.title}</DialogTitle>
+          <DialogDescription className="text-[13px] leading-[1.45] text-gray-700">{t.body}</DialogDescription>
         </DialogHeader>
         <div className="flex justify-end gap-2">
           {t.no && (

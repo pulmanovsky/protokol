@@ -212,7 +212,7 @@ export function FeedbackDialog() {
         <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar -mx-1 px-1">
         {preview ? (
           <div className="flex flex-col gap-3">
-            <p className="text-[12.5px] text-[color:var(--muted-text)]">
+            <p className="text-[12px] text-[color:var(--muted-text)]">
               Саме цей текст буде вставлено у звернення. Його можна змінити на GitHub перед надсиланням.
             </p>
             <pre className="whitespace-pre-wrap break-words rounded-lg border border-[var(--hairline)] bg-[var(--surface-bg)] p-3 font-mono text-[12px] leading-relaxed max-h-[46vh] overflow-y-auto custom-scrollbar">
@@ -254,7 +254,7 @@ export function FeedbackDialog() {
               <p className="text-xs text-[color:var(--muted-text)]">Тексти стенограм і документів, аудіо, назви записів та імена не додаються ніколи.</p>
             </div>
 
-            <div className="flex items-start gap-2 rounded-lg bg-[rgba(255,159,10,0.14)] px-3 py-2 text-[12.5px] leading-relaxed text-[#9a5a00] dark:text-[#ffcf8a]">
+            <div className="flex items-start gap-2 rounded-lg bg-[rgba(255,159,10,0.14)] px-3 py-2 text-[12px] leading-relaxed text-[#9a5a00] dark:text-[#ffcf8a]">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-none" aria-hidden="true" />
               <span>Звернення на GitHub бачать усі. Не вказуйте службової інформації. Для надсилання потрібен обліковий запис GitHub.</span>
             </div>

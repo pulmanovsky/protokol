@@ -564,9 +564,9 @@ export function SpeakersDialog({ open, onOpenChange, meetingId, onChanged, onJum
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* One size for both tabs: switching moves nothing */}
-      <DialogContent className="flex w-[min(960px,calc(100vw-48px))] max-w-none flex-col gap-0 p-6 pb-2 sm:max-w-none [&>button.absolute]:hidden">
+      <DialogContent className="flex w-[min(960px,calc(100vw-48px))] max-w-none flex-col gap-0 p-5 pb-2 sm:max-w-none [&>button.absolute]:hidden">
         <div className="flex h-10 items-center gap-4">
-          <DialogTitle className="flex items-center gap-2 text-xl font-bold">
+          <DialogTitle className="flex items-center gap-2">
             <Users size={20} /> Спікери
           </DialogTitle>
           <span className="step-switch" role="tablist" aria-label="Які спікери">

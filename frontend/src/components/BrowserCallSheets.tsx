@@ -73,18 +73,18 @@ export function BrowserCallSheets() {
   return (
     <>
       <Dialog open={!!ask} onOpenChange={(open) => !open && answer('cancel')}>
-        <DialogContent className="max-w-[440px] gap-3 rounded-[24px] p-[18px] pb-4">
+        <DialogContent className="max-w-[440px] gap-3 p-5">
           <DialogHeader className="text-left space-y-1 pr-6">
-            <DialogTitle className="text-[16px] font-bold text-gray-900">
+            <DialogTitle>
               {known ? `Нарада Google Meet відкрита в ${browser}` : `${browser} використовує мікрофон`}
             </DialogTitle>
-            <DialogDescription className="text-[13.5px] leading-[1.45] text-gray-700">
+            <DialogDescription className="text-[13px] leading-[1.45] text-gray-700">
               {known ? '' : 'Якщо це нарада Google Meet, відкрийте її у вікні Протоколу. '}
               У вікні Протоколу запис має імена учасників і голос кожного окремо. Запис із браузера їх не має: спікерів буде
               розпізнано лише за голосом, і частину реплік доведеться виправляти.
             </DialogDescription>
           </DialogHeader>
-          <p className="text-[12.5px] leading-[1.45] text-[color:var(--muted-text)]">
+          <p className="text-[12px] leading-[1.45] text-[color:var(--muted-text)]">
             Після переходу закрийте нараду в {browser}, щоб не бути в ній двічі.
           </p>
           <div className="flex justify-end gap-2 flex-wrap">
@@ -102,10 +102,10 @@ export function BrowserCallSheets() {
       </Dialog>
 
       <Dialog open={paste !== null} onOpenChange={(open) => !open && setPaste(null)}>
-        <DialogContent className="max-w-[420px] gap-3 rounded-[24px] p-[18px] pb-4">
+        <DialogContent className="max-w-[420px] gap-3 p-5">
           <DialogHeader className="text-left space-y-1 pr-6">
-            <DialogTitle className="text-[16px] font-bold text-gray-900">Вставте посилання на нараду</DialogTitle>
-            <DialogDescription className="text-[13.5px] leading-[1.45] text-gray-700">
+            <DialogTitle>Вставте посилання на нараду</DialogTitle>
+            <DialogDescription className="text-[13px] leading-[1.45] text-gray-700">
               У {paste} клацніть адресний рядок наради, скопіюйте адресу (⌘C) і вставте її сюди (⌘V).
             </DialogDescription>
           </DialogHeader>
@@ -121,7 +121,7 @@ export function BrowserCallSheets() {
               placeholder="meet.google.com/abc-defg-hij"
               className="h-7 rounded-[6px] bg-[var(--card-bg)] px-2 text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
             />
-            {error && <p className="text-[12.5px] text-red-600 dark:text-red-400">{error}</p>}
+            {error && <p className="text-[12px] text-red-600 dark:text-red-400">{error}</p>}
             <div className="flex justify-end gap-2 mt-1">
               <button type="button" onClick={() => setPaste(null)} className="sheet-btn">
                 Скасувати

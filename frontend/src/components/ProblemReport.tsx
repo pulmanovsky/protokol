@@ -511,7 +511,7 @@ export function ProblemReport({ general, snapshot, what, setWhat, onClose, onPub
               Що сталося або що покращити? <span className="font-normal text-[color:var(--muted-text)]">Необов'язково</span>
             </span>
             <textarea
-              className="min-h-[84px] rounded-[6px] px-2 py-1.5 text-[13px] font-normal leading-relaxed"
+              className="field min-h-[84px] py-1.5 font-normal leading-relaxed"
               value={what}
               placeholder="Що робили, що мало статися і що сталося натомість. Або що зручно було б змінити."
               onChange={(e) => setWhat(e.target.value)}
@@ -680,7 +680,7 @@ export function ProblemReport({ general, snapshot, what, setWhat, onClose, onPub
           <div className="flex gap-2">
             <input
               aria-label="Код підключення"
-              className="h-7 min-w-0 flex-1 rounded-[6px] px-2 font-mono text-[13px]"
+              className="field min-w-0 flex-1 self-center font-mono"
               placeholder="prk1-…"
               value={code}
               onChange={(e) => setCode(e.target.value)}

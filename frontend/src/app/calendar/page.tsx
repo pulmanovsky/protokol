@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PageHeader } from '@/components/PageHeader';
 import Link from 'next/link';
 import { openSettings } from '@/lib/settingsWindow';
 import { invoke } from '@tauri-apps/api/core';
@@ -102,25 +103,23 @@ export default function CalendarPage() {
   };
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar">
-      <div className="flex flex-col gap-6 p-8">
-        <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex flex-col gap-0.5">
-            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Календар</h1>
-            <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">Зустрічі на сьогодні та наступні два дні</span>
+    <div className="@container h-full min-w-0 flex flex-col">
+      <PageHeader title="Календар" subtitle="Зустрічі на сьогодні та наступні два дні" />
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      <div className="page-pad under-toolbar flex flex-col gap-6">
+        {/* The calendar's own buttons, under the top row on the right (as the
+            filter on «Записи»): the top row is the same on every page */}
+        {configured && (
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" onClick={() => openSettings('section=meetings')} className="secondary-button ctl-28">
+              Налаштувати календар
+            </button>
+            <button type="button" onClick={refresh} disabled={busy} className="secondary-button disabled:opacity-50 ctl-28">
+              <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
+              Оновити
+            </button>
           </div>
-          {configured && (
-            <div className="flex items-center gap-2.5">
-              <button type="button" onClick={() => openSettings('section=meetings')} className="secondary-button ctl-28">
-                Налаштувати календар
-              </button>
-              <button type="button" onClick={refresh} disabled={busy} className="secondary-button disabled:opacity-50 ctl-28">
-                <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
-                Оновити
-              </button>
-            </div>
-          )}
-        </header>
+        )}
 
         {status && !configured ? (
           <section className="card px-6 py-12 flex flex-col items-center gap-3 text-center">
@@ -135,7 +134,7 @@ export default function CalendarPage() {
         ) : (
           days.map(({ offset, date, events }) => (
             <section key={offset} aria-label={dayTitle(offset, date)} className="flex flex-col gap-2">
-              <h2 className="text-[15px] font-bold text-gray-900">{dayTitle(offset, date)}</h2>
+              <h2 className="text-[13px] font-bold text-gray-900">{dayTitle(offset, date)}</h2>
               <div className="card py-2">
                 {events.length === 0 ? (
                   <p className="px-6 py-3 text-sm text-[color:var(--muted-text)]">Зустрічей немає</p>
@@ -151,7 +150,7 @@ export default function CalendarPage() {
                             {event.end ? `–${formatTime(event.end)}` : ''}
                           </span>
                           <span className="flex flex-col min-w-0">
-                            <span className={`text-[15px] truncate ${past ? 'text-[color:var(--muted-text)]' : 'font-semibold text-gray-900'}`}>{event.title}</span>
+                            <span className={`text-[13px] truncate ${past ? 'text-[color:var(--muted-text)]' : 'font-semibold text-gray-900'}`}>{event.title}</span>
                             {service && <span className="text-[13px] text-[color:var(--muted-text)] truncate">{service}</span>}
                           </span>
                           {past ? (
@@ -175,6 +174,7 @@ export default function CalendarPage() {
             </section>
           ))
         )}
+      </div>
       </div>
     </div>
   );

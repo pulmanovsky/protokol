@@ -8,6 +8,15 @@ module.exports = {
   ],
   theme: {
   	extend: {
+  		// macOS text styles only (measured on macOS 27): callout 12, body 13, title3 15, title2 17, title1 22, largeTitle 26
+  		fontSize: {
+  			xs: ['12px', '16px'],
+  			sm: ['13px', '18px'],
+  			base: ['15px', '20px'],
+  			lg: ['17px', '22px'],
+  			xl: ['22px', '28px'],
+  			'2xl': ['26px', '32px'],
+  		},
   		fontFamily: {
   			sans: [
   				'-apple-system',

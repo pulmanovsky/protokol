@@ -75,7 +75,7 @@ export function DocSourcePanel({ meetingId, seconds, unknown, transcripts, markd
   return (
     <aside className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-[var(--hairline,rgba(127,127,127,0.18))] px-4 py-4 custom-scrollbar" aria-label="Джерело пункту">
       <div className="flex items-center justify-between">
-        <span className="text-[14px] font-bold text-gray-900">Джерело пункту</span>
+        <span className="text-[13px] font-bold text-gray-900">Джерело пункту</span>
         <button type="button" className="row-icon" onClick={onClose} aria-label="Закрити">
           <X className="h-4 w-4" />
         </button>

@@ -9,12 +9,10 @@ import { PermissionWarning } from '@/components/PermissionWarning';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { lacks, useAccess } from '@/lib/access';
 import { useAudioSources } from '@/lib/audioSources';
-import { SourcePicker } from '@/components/audio/SourcePicker';
-import { Clock, Link2, Upload, Video } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
+import { Clock, Link2, Video } from 'lucide-react';
 import { isMeetUrl, openCallLink, openMeet, watchCalendarEnd } from '@/lib/meet';
 import { toast } from '@/lib/notice';
-import { useConfig } from '@/contexts/ConfigContext';
-import { useImportDialog } from '@/contexts/ImportDialogContext';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
 import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type NextStep } from '@/lib/recordState';
 import { RecordStatusLine, StatusIconOf } from '@/components/RecordStatus';
@@ -75,8 +73,6 @@ function meetingDate(iso: string | undefined, now: Date): string {
 }
 
 export function TodayHome() {
-  const { betaFeatures } = useConfig();
-  const { openImportDialog } = useImportDialog();
   const router = useRouter();
   const { meetings, handleRecordingToggle, setCurrentMeeting } = useSidebar();
   const devices = usePermissionCheck();
@@ -174,48 +170,10 @@ export function TodayHome() {
   const today = now.toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
-    // Narrower than 640 px: the buttons go under the title in one row,
-    // «Google Meet» as an icon and the sources button shorter
-    <div className="@container flex-1 min-w-0 h-full overflow-y-auto custom-scrollbar">
-      <div className="page-pad flex flex-col gap-6">
-        <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4">
-          <div className="flex flex-none flex-col gap-0.5">
-            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Сьогодні</h1>
-            <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">{today}</span>
-          </div>
-          {/* Always one row beside the title, as a toolbar: where the content is
-              narrower than 760 pt the sources button and «Google Meet» show only
-              their icons; nothing moves to a second line */}
-          <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
-            {betaFeatures.importAndRetranscribe && (
-              // A round icon (also Файл → Імпортувати аудіо… ⌘O): the row keeps room for «Google Meet»
-              <button
-                type="button"
-                onClick={() => openImportDialog()}
-                aria-label="Імпортувати аудіо"
-                title="Імпортувати аудіо (⌘O)"
-                className="secondary-button flex-none ctl-36 ctl-icon"
-              >
-                <Upload className="w-4 h-4" aria-hidden="true" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => joinInApp(null)}
-              title="Відкрити Google Meet (⇧⌘G)"
-              aria-label="Google Meet"
-              className="secondary-button ctl-36 w-9 px-0 @[760px]:w-auto @[760px]:px-[19px] flex-none"
-            >
-              <Video className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden @[760px]:inline">Google Meet</span>
-            </button>
-            <SourcePicker className="flex-none px-3 @[760px]:flex-initial @[760px]:px-[19px] min-w-0 max-w-[260px]" labelClassName="hidden @[760px]:block" />
-            <button type="button" onClick={handleRecordingToggle} className="record-button ctl-36 flex-none">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
-              Почати запис
-            </button>
-          </div>
-        </header>
+    <div className="@container flex-1 min-w-0 h-full flex flex-col">
+      <PageHeader title="Сьогодні" subtitle={today} />
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      <div className="page-pad under-toolbar flex flex-col gap-6">
 
         <form onSubmit={joinByLink} className="card flex items-center gap-2.5 py-2 pl-4 pr-2">
           <Link2 className="w-4 h-4 flex-none text-[color:var(--muted-text)]" aria-hidden="true" />
@@ -233,6 +191,18 @@ export function TodayHome() {
             spellCheck={false}
             className="flex-1 min-w-0 h-9 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
           />
+          {/* Google Meet without a link (its start screen), beside joining by one;
+              in a narrow page only its icon */}
+          <button
+            type="button"
+            onClick={() => joinInApp(null)}
+            title="Відкрити Google Meet (⇧⌘G)"
+            aria-label="Google Meet"
+            className="secondary-button ctl-28 flex-none w-7 px-0 @[640px]:w-auto @[640px]:px-[15px]"
+          >
+            <Video className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden @[640px]:inline">Google Meet</span>
+          </button>
           <button type="submit" disabled={!meetLink.trim() || joining} className="accent-button flex-none disabled:opacity-50 ctl-28">
             <span className="@[640px]:hidden">Приєднатися</span>
             <span className="hidden @[640px]:inline">Приєднатися в Протоколі</span>
@@ -261,7 +231,7 @@ export function TodayHome() {
               </div>
               <div className="flex flex-col gap-1 min-w-0">
                 <span className="text-[13px] font-semibold text-[color:var(--muted-text)]">Наступна зустріч</span>
-                <span className="text-2xl font-bold tracking-[-0.4px] text-gray-900 truncate">{next.title}</span>
+                <span className="text-xl font-bold tracking-[-0.3px] text-gray-900 truncate">{next.title}</span>
                 <span className="text-sm text-[color:var(--muted-text)] tabular-nums">
                   {formatTime(next.start)}
                   {next.end ? ` — ${formatTime(next.end)}` : ''}
@@ -293,7 +263,7 @@ export function TodayHome() {
         {waiting.length > 0 && (
           <section aria-labelledby="attention-title" className="card px-5 pt-4 pb-1 flex flex-col">
             <div className="flex items-baseline justify-between gap-3 mb-1">
-              <h2 id="attention-title" className="text-[15px] font-bold text-gray-900">Потребують уваги</h2>
+              <h2 id="attention-title" className="text-[13px] font-bold text-gray-900">Потребують уваги</h2>
               {waiting.length > ATTENTION_LIMIT && (
                 <button type="button" onClick={() => openAttentionRecords(router)} className="text-[13px] font-semibold text-[color:var(--blue)] hover:underline">
                   Усі записи, що потребують уваги
@@ -323,7 +293,7 @@ export function TodayHome() {
                         {status.icon === 'read' && read !== null && (
                           <div
                             role="progressbar"
-                            aria-label="Прочитано стенограми"
+                            aria-label="Перевірено стенограми"
                             aria-valuenow={Math.floor(read * 100)}
                             aria-valuemin={0}
                             aria-valuemax={100}
@@ -360,7 +330,7 @@ export function TodayHome() {
         {/* Side by side only where both cards have room (the content's width, not the window's) */}
         <div className="grid gap-4 grid-cols-1 @[760px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]">
           <section aria-label="З календаря" className="card px-5 py-4 flex flex-col">
-            <h2 className="text-[15px] font-bold text-gray-900 mb-2">З календаря</h2>
+            <h2 className="text-[13px] font-bold text-gray-900 mb-2">З календаря</h2>
             {todayEvents.length === 0 ? (
               calendarSet ? (
                 <p className="py-2 text-sm text-[color:var(--muted-text)]">Сьогодні зустрічей у календарі немає</p>
@@ -391,7 +361,7 @@ export function TodayHome() {
           </section>
 
           <section aria-label="Останні записи" className="card px-5 py-4 flex flex-col min-w-0">
-            <h2 className="text-[15px] font-bold text-gray-900 mb-2">Останні записи</h2>
+            <h2 className="text-[13px] font-bold text-gray-900 mb-2">Останні записи</h2>
             {recent.length === 0 ? (
               <p className="py-2 text-sm text-[color:var(--muted-text)]">Ще немає записів</p>
             ) : (
@@ -418,6 +388,7 @@ export function TodayHome() {
             )}
           </section>
         </div>
+      </div>
       </div>
     </div>
   );

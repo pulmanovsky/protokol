@@ -151,8 +151,8 @@ export function MeetAccountsDialog({ open, onOpenChange }: { open: boolean; onOp
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex w-[min(620px,calc(100vw-48px))] max-w-none flex-col gap-3 p-6 sm:max-w-none">
-        <DialogTitle className="text-lg font-bold">Облікові записи Google Meet</DialogTitle>
+      <DialogContent className="flex w-[min(620px,calc(100vw-48px))] max-w-none flex-col gap-3 p-5 sm:max-w-none">
+        <DialogTitle>Облікові записи Google Meet</DialogTitle>
         <DialogDescription className="text-[13px] text-[color:var(--muted-text)]">Хто з людей сидить під яким обліковим записом Meet.</DialogDescription>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Які облікові записи показати">
           {filters.map((f) => (

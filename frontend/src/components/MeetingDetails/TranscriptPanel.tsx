@@ -1,6 +1,7 @@
 "use client";
 
 import { Transcript, TranscriptSegmentData } from '@/types';
+import { plural } from '@/lib/plural';
 import { TranscriptView } from '@/components/TranscriptView';
 import { VirtualizedTranscriptView, LineTools, WordTime } from '@/components/VirtualizedTranscriptView';
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
@@ -261,7 +262,7 @@ export function TranscriptPanel({
         for (const line of done.lines) await invoke('undo_line_speaker', { meetingId, segmentId: line });
       });
       done.lines.forEach(markLineChanged);
-      toast.success(done.lines.length > 1 ? `${done.lines.length} рядки тепер — ${name}` : `Рядок тепер — ${name}`, {
+      toast.success(done.lines.length > 1 ? `${done.lines.length} ${plural(done.lines.length, 'рядок', 'рядки', 'рядків')} тепер — ${name}` : `Рядок тепер — ${name}`, {
         description: 'Зміна збережеться і після нового розпізнавання спікерів.',
         duration: 8000,
         action: {

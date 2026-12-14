@@ -52,7 +52,7 @@ export function GlossarySuggestions({ onChanged }: { onChanged?: () => void }) {
   return (
     <section className="card p-6 flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h2 className="text-[15px] font-bold text-gray-900">Підказки з останніх записів</h2>
+        <h2 className="text-[13px] font-bold text-gray-900">Підказки з останніх записів</h2>
         <p className="text-sm text-[color:var(--muted-text)]">
           Імена й назви, яких ще немає в словнику. Якщо одне слово записане по-різному, оберіть правильний
           варіант: інші виправлятимуться перед створенням документа, а розпізнавання наступного разу писатиме правильно.

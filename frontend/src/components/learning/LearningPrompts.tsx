@@ -170,13 +170,13 @@ export function LearningPrompts() {
 
   return (
     <Dialog open={offerOpen} onOpenChange={(open) => !open && later()}>
-      <DialogContent className="max-w-[460px] gap-3.5 rounded-[24px] p-6 pb-5">
-        <DialogTitle className="text-[17px] font-bold leading-snug text-gray-900 pr-6">Донавчити розпізнавання на ваших нарадах?</DialogTitle>
-        <DialogDescription className="text-[13.5px] leading-[1.5] text-gray-700">
+      <DialogContent className="max-w-[460px] gap-3.5 p-5">
+        <DialogTitle className="pr-6">Донавчити розпізнавання на ваших нарадах?</DialogTitle>
+        <DialogDescription className="text-[13px] leading-[1.5] text-gray-700">
           Набралося {hoursText(status.checked_hours)} перевіреного мовлення. На ньому можна донавчити модель розпізнавання, щоб у нових стенограмах
           було менше помилок.
         </DialogDescription>
-        <ul className="flex flex-col gap-2 text-[13.5px] leading-[1.45] text-gray-700">
+        <ul className="flex flex-col gap-2 text-[13px] leading-[1.45] text-gray-700">
           {[
             'Навчання триває 30–40 хвилин. Його можна почати зараз або вночі, коли Mac підключено до живлення.',
             'Записи і тексти не залишають цей Mac.',

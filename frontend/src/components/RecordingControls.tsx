@@ -332,7 +332,11 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
   }, [onRecordingStop, onTranscriptionError]);
 
   if (variant === 'toolbar') {
-    const busy = isStopping || isPausing || isResuming || isStartingRecording;
+    // The stop call returns at once; the recording is still being finished
+    // (the last text, saving) after it, and the stop may come from the island
+    // or the menu bar, so the shared state says when it is over
+    const finishing = isStopping || recordingState.isStopping || recordingState.isProcessing || recordingState.isSaving;
+    const busy = finishing || isPausing || isResuming || isStartingRecording;
     const pauseLabel = isPausing ? 'Пауза…' : isResuming ? 'Продовження…' : isPaused ? 'Продовжити' : 'Пауза';
     return (
       <div className="flex items-center gap-2">
@@ -358,8 +362,8 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
           className="accent-button disabled:opacity-50 ctl-36 flex-none"
         >
           <span className="w-[11px] h-[11px] rounded-[3px] bg-current" aria-hidden="true" />
-          <span className="hidden @[820px]:inline">{isStopping ? 'Завершення…' : 'Завершити запис'}</span>
-          <span className="@[820px]:hidden">{isStopping ? 'Завершення…' : 'Завершити'}</span>
+          <span className="hidden @[820px]:inline">{finishing ? 'Завершення…' : 'Завершити запис'}</span>
+          <span className="@[820px]:hidden">{finishing ? 'Завершення…' : 'Завершити'}</span>
         </button>
       </div>
     );

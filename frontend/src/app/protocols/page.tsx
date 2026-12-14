@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { MoreHorizontal, Pencil, SearchIcon, Trash2, Upload, X } from 'lucide-react';
+import { MoreHorizontal, Pencil, SearchIcon, Trash2, X } from 'lucide-react';
 import { useSidebar, type CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
-import { useConfig } from '@/contexts/ConfigContext';
-import { useImportDialog } from '@/contexts/ImportDialogContext';
+import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { formatTime } from '@/components/CalendarReminder';
 import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT, RECORDS_FILTER_EVENT } from '@/lib/meetingEvents';
-import { SourcePicker } from '@/components/audio/SourcePicker';
+import { OpenRecordingButton, PageHeader, StartRecordingButton } from '@/components/PageHeader';
 import { popupNativeMenu } from '@/lib/nativeMenu';
 import { recordStatus, refreshRecordStates, useRecordStates, withApproval } from '@/lib/recordState';
 import { RecordStatusChip } from '@/components/RecordStatus';
@@ -60,11 +59,11 @@ interface MenuState {
   y: number;
 }
 
+
 export default function ProtocolsPage() {
   const router = useRouter();
-  const { meetings, setCurrentMeeting, handleRecordingToggle } = useSidebar();
-  const { betaFeatures } = useConfig();
-  const { openImportDialog } = useImportDialog();
+  const { meetings, setCurrentMeeting } = useSidebar();
+  const { isRecording } = useRecordingState();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -122,54 +121,19 @@ export default function ProtocolsPage() {
   const openMenu = (m: CurrentMeeting, x: number, y: number) => setMenu({ meeting: m, x, y });
 
   return (
-    // Narrower than 640 px: «Імпортувати аудіо» as an icon and the sources
-    // button shorter, so the buttons stay in one row
-    <div className="@container h-full overflow-y-auto custom-scrollbar">
-      <div className="page-pad flex flex-col gap-6">
-        <header data-tauri-drag-region data-notice-anchor className="flex items-center justify-between gap-4">
-          {/* The buttons keep their size; in a narrow window the count line breaks
-              after its comma into two whole lines rather than losing a number */}
-          <div className="flex min-w-0 flex-[0_1_auto] flex-col gap-0.5">
-            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900 whitespace-nowrap">Записи</h1>
-            <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">
-              <span className="whitespace-nowrap">{countLabel(meetings.length)}</span>
-              {waitingCount > 0 && (
-                <>
-                  {', '}
-                  <span className="whitespace-nowrap">уваги потребують {waitingCount}</span>
-                </>
-              )}
-            </span>
-          </div>
-          <div className="ml-auto flex flex-none items-center justify-end gap-2">
-            {betaFeatures.importAndRetranscribe && (
-              <button
-                type="button"
-                onClick={() => openImportDialog()}
-                title="Імпортувати аудіо (⌘O)"
-                aria-label="Імпортувати аудіо"
-                className="secondary-button ctl-36 ctl-icon flex-none"
-              >
-                {/* An icon as on «Сьогодні» (also Файл → Імпортувати аудіо… ⌘O) */}
-                <Upload className="w-4 h-4" />
-              </button>
-            )}
-            <SourcePicker className="flex-none px-3 @[760px]:flex-initial @[760px]:px-[19px] min-w-0 max-w-[260px]" labelClassName="hidden @[760px]:block" />
-            <button type="button" onClick={handleRecordingToggle} className="record-button ctl-36 flex-none">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
-              Почати запис
-            </button>
-          </div>
-        </header>
+    <div className="@container h-full min-w-0 flex flex-col">
+      <PageHeader
+        title="Записи"
+        subtitle={waitingCount > 0 ? `${countLabel(meetings.length)}, уваги потребують ${waitingCount}` : countLabel(meetings.length)}
+      />
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      <div className="page-pad under-toolbar flex flex-col gap-6">
 
         {meetings.length === 0 ? (
           <section className="card px-6 py-12 flex flex-col items-center gap-3 text-center">
             <h2 className="text-lg font-bold text-gray-900">Ще немає записів</h2>
             <p className="text-sm text-[color:var(--muted-text)] max-w-sm">Почніть запис або імпортуйте аудіофайл (можна просто перетягнути його у вікно), і тут з’явиться стенограма з розрізненими спікерами.</p>
-            <button type="button" onClick={handleRecordingToggle} className="record-button mt-2 ctl-36">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#fff]" aria-hidden="true" />
-              Почати запис
-            </button>
+            {isRecording ? <OpenRecordingButton className="mt-2" /> : <StartRecordingButton className="mt-2" />}
           </section>
         ) : (
           <>
@@ -286,6 +250,7 @@ export default function ProtocolsPage() {
             </section>
           </>
         )}
+      </div>
       </div>
 
       {menu && (

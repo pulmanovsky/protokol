@@ -114,12 +114,12 @@ export function CalendarReminder() {
       <DialogContent className="max-w-[480px] gap-4">
         <DialogHeader className="flex-row items-center gap-3.5 space-y-0 text-left">
           <div className="w-12 h-12 flex-none rounded-[10px] bg-[#fff] shadow-[0_2px_6px_rgba(30,40,80,0.12)] flex flex-col items-center overflow-hidden" aria-hidden="true">
-            <span className="w-full text-center text-[9px] font-bold text-white bg-[#E5352B] py-0.5">{month}</span>
+            <span className="w-full text-center text-[10px] font-bold text-white bg-[#E5352B] py-0.5">{month}</span>
             <span className="text-xl font-semibold leading-[1.3] text-[#1D1D1F]">{start?.getDate()}</span>
           </div>
           <div className="flex flex-col gap-0.5 min-w-0">
             <span className="text-[13px] font-semibold text-[color:var(--muted-text)]">{when}</span>
-            <DialogTitle className="text-[22px] font-bold tracking-[-0.3px] text-gray-900 truncate">{event?.title}</DialogTitle>
+            <DialogTitle className="truncate">{event?.title}</DialogTitle>
             <span className="text-sm text-[color:var(--muted-text)] tabular-nums">
               {timeRange}
               {service ? ` · ${service}` : ''}

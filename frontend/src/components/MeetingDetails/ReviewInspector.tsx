@@ -90,7 +90,7 @@ export function ReviewInspector({ items, people, onGo, onPrimary, onDismiss, onP
                   {mmss(current.seconds)}
                 </button>
               </div>
-              <div className="mt-1 text-[14px] font-semibold text-gray-900">{current.title}</div>
+              <div className="mt-1 text-[13px] font-semibold text-gray-900">{current.title}</div>
               <div className="mt-0.5 text-[12px] text-[color:var(--muted-text)]">{current.description}</div>
               {current.text && <div className="mt-2 rounded-lg bg-[var(--card-bg)] px-2 py-1.5 text-[13px] leading-[1.5] text-gray-900">{current.text}</div>}
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">

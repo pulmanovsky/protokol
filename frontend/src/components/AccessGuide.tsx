@@ -49,8 +49,8 @@ function Row({ icon, title, what, access, children }: { icon: React.ReactNode; t
     <div className="flex items-center gap-3 rounded-2xl border border-[color:var(--card-border)] bg-[var(--card-bg)] px-4 py-3">
       <div className="flex size-9 flex-none items-center justify-center rounded-full bg-[var(--selected)] text-gray-900">{icon}</div>
       <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-semibold text-gray-900">{title}</div>
-        <div className="text-[12.5px] leading-[1.35] text-[color:var(--muted-text)]">{what}</div>
+        <div className="text-[13px] font-semibold text-gray-900">{title}</div>
+        <div className="text-[12px] leading-[1.35] text-[color:var(--muted-text)]">{what}</div>
       </div>
       <div className="flex flex-none items-center gap-2.5">
         <Mark access={access} />
@@ -180,9 +180,9 @@ export function AccessGuide() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-[560px] gap-3.5 rounded-[24px] p-6 pb-5">
-        <DialogTitle className="pr-6 text-[17px] font-bold leading-snug text-gray-900">Протоколу потрібен доступ до звуку</DialogTitle>
-        <DialogDescription className="text-[13.5px] leading-[1.5] text-gray-700">
+      <DialogContent className="max-w-[560px] gap-3.5 p-5">
+        <DialogTitle className="pr-6">Протоколу потрібен доступ до звуку</DialogTitle>
+        <DialogDescription className="text-[13px] leading-[1.5] text-gray-700">
           Без цього доступу запис буде неповним. Після оновлення Протоколу macOS може вимагати надати доступ знову.
         </DialogDescription>
 
@@ -222,7 +222,7 @@ export function AccessGuide() {
 
         {soundDenied && (
           <section aria-label="Як надати доступ до звуку Mac" className="flex flex-col gap-2.5 rounded-2xl bg-[var(--system-fill)] px-4 py-3.5">
-            <h3 className="text-[13.5px] font-bold text-gray-900">Як надати доступ до звуку Mac</h3>
+            <h3 className="text-[13px] font-bold text-gray-900">Як надати доступ до звуку Mac</h3>
             <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-[13px] leading-[1.45] text-gray-700">
               <li>
                 Натисніть «Відкрити параметри». Відкриється розділ «{SETTINGS_NAMES.screenAndSound}».

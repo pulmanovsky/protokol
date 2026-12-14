@@ -19,7 +19,6 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { VisuallyHidden } from "@/components/ui/visually-hidden"
 
 import { MessageToast } from '../MessageToast';
 import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT, openAttentionRecords } from '@/lib/meetingEvents';
@@ -30,7 +29,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { popupNativeMenu } from '@/lib/nativeMenu';
 import { openFeedback } from '@/lib/feedback';
 import { openSettings } from '@/lib/settingsWindow';
-import { useRecordingClock } from '@/lib/recordingClock';
+import { clockText, useRecordingClock } from '@/lib/recordingClock';
 import { plural } from '@/lib/plural';
 import { SidebarResizeHandle } from './ResizeHandle';
 
@@ -38,17 +37,12 @@ import { SidebarResizeHandle } from './ResizeHandle';
 // icons 18 pt with a 1.5 line, as in Finder and Mail
 const SIDEBAR_STROKE = 1.5;
 
+/** The recording capsule in the sidebar (time + «Завершити»); off since the top row shows the recording */
+const SIDEBAR_RECORDING = false;
+
 /** Most meetings «Потребують уваги» lists here; the rest are on «Сьогодні» */
 const WAITING_LIMIT = 5;
 
-/** 12:41 under an hour, 1:02:41 after */
-function clockText(total: number): string {
-  const s = Math.max(0, Math.floor(total));
-  const h = Math.floor(s / 3600);
-  const mm = String(Math.floor((s % 3600) / 60)).padStart(h > 0 ? 2 : 1, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
-}
 
 interface SidebarItem {
   id: string;
@@ -78,9 +72,10 @@ const Sidebar: React.FC = () => {
   const { isRecording, isPaused, activeDuration, isStopping, isProcessing, isSaving } = useRecordingState();
   const finishing = isStopping || isProcessing || isSaving;
   // The time on the recording capsule: the core's count, running on in between
-  const [recordSeconds, setRecordSeconds] = useRecordingClock(isRecording && !isPaused);
+  const [recordSeconds, setRecordSeconds] = useRecordingClock(isRecording && !isPaused, isRecording ? activeDuration : null);
   useEffect(() => {
-    setRecordSeconds(isRecording ? activeDuration ?? 0 : 0);
+    if (!isRecording) setRecordSeconds(0);
+    else if (activeDuration != null) setRecordSeconds(activeDuration);
   }, [activeDuration, isRecording]); // eslint-disable-line react-hooks/exhaustive-deps
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['meetings']));
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -594,17 +589,19 @@ const Sidebar: React.FC = () => {
   );
 
   // Recording starts on «Сьогодні» and «Записи» (one place for the main
-  // action); the sidebar only shows a running recording, so it can be stopped
-  // from any page
-  const renderNewRecord = () => (isRecording ? renderRecordingCapsule() : null);
+  // action); the sidebar only shows a running recording, so it can be seen
+  // and stopped from any other page. On the recording page itself («/» while
+  // recording) its toolbar already has the time and «Завершити запис», so the
+  // capsule is left out there rather than shown twice
+  // 14.12: a running recording is shown in the top row of every page («Іде запис 12:48 ›»), not here
+  const showRecordingCapsule = SIDEBAR_RECORDING && isRecording && pathname !== '/';
+  const renderNewRecord = () => (showRecordingCapsule ? renderRecordingCapsule() : null);
 
   const renderCollapsed = () => (
     <TooltipProvider>
-      <div className="flex flex-col items-center gap-1 px-3 pb-3 flex-1 min-h-0">
-        <button type="button" onClick={toggleCollapse} className="icon-btn" aria-label="Розгорнути бічну панель">
-          <PanelLeft className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
-        </button>
-        {isRecording && (
+      <div className="flex flex-col items-center gap-0.5 px-3 pb-3 flex-1 min-h-0">
+        {/* Its toggle is in the page's top row (PageHeader CollapsedSidebarToggle) */}
+        {showRecordingCapsule && (
           <Tooltip>
             <TooltipTrigger asChild>
               <button type="button" onClick={() => router.push('/')} className="icon-btn" aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}>
@@ -635,7 +632,7 @@ const Sidebar: React.FC = () => {
             <TooltipContent side="right"><p>{label}</p></TooltipContent>
           </Tooltip>
         ))}
-        <div className="mt-auto flex flex-col items-center gap-1">
+        <div className="mt-auto flex w-full flex-col items-center gap-0.5">
           <Tooltip>
             <TooltipTrigger asChild>
               <button type="button" onClick={reportProblem} className="icon-btn" aria-label="Надіслати звіт…">
@@ -659,7 +656,7 @@ const Sidebar: React.FC = () => {
 
   const renderExpanded = () => (
     <div className="flex flex-col flex-1 min-h-0 px-3 pb-3 pt-2">
-      {isRecording && <div className="mb-3">{renderNewRecord()}</div>}
+      {showRecordingCapsule && <div className="mb-3">{renderNewRecord()}</div>}
 
       <label className="sidebar-search no-drag flex items-center mb-3">
         <SearchIcon className="sidebar-search-icon text-gray-500 flex-shrink-0" strokeWidth={SIDEBAR_STROKE} />
@@ -760,14 +757,11 @@ const Sidebar: React.FC = () => {
         if (!open) handleEditCancel();
       }}>
         <DialogContent className="sm:max-w-[425px]">
-          <VisuallyHidden>
-            <DialogTitle>Перейменувати запис</DialogTitle>
-          </VisuallyHidden>
-          <div className="py-4">
-            <h3 className="text-lg font-semibold mb-4">Перейменувати запис</h3>
-            <div className="space-y-4">
+          <DialogTitle>Перейменувати запис</DialogTitle>
+          <div>
+            <div>
               <div>
-                <label htmlFor="meeting-title" className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="meeting-title" className="mb-1.5 block text-[13px] text-[color:var(--muted-text)]">
                   Назва
                 </label>
                 <input
@@ -782,7 +776,7 @@ const Sidebar: React.FC = () => {
                       handleEditCancel();
                     }
                   }}
-                  className="w-full px-3 h-10 rounded-[10px] bg-[var(--selected)] text-gray-900 focus:outline-none focus:ring-2 focus:ring-[hsl(var(--ring)/0.35)]"
+                  className="field w-full"
                   placeholder="Назва запису"
                   autoFocus
                 />

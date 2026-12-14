@@ -404,7 +404,7 @@ function TemplateEditor({
       </div>
       {b.value === 'Хід наради' && on(b.value) && (
         <div className="tpl-ed-sub">
-          <div className="segmented inline-flex text-[12.5px]">
+          <div className="segmented inline-flex text-[12px]">
             {[
               ['points', 'Короткими пунктами'],
               ['fields', 'За полями'],
@@ -472,7 +472,7 @@ function TemplateEditor({
             </div>
 
             <div className="tpl-ed-label">Обсяг</div>
-            <div className="segmented inline-flex self-start text-[12.5px]">
+            <div className="segmented inline-flex self-start text-[12px]">
               {[
                 [false, 'Коротко'],
                 [true, 'Докладніше'],

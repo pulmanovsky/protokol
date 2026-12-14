@@ -94,10 +94,10 @@ export function MemoryPanel({ version, onChanged }: { version: number; onChanged
   return (
     <div className="flex flex-col gap-6">
       <Dialog open={peopleOpen} onOpenChange={setPeopleOpen}>
-        <DialogContent className="flex w-[min(960px,calc(100vw-48px))] max-w-none flex-col gap-0 p-6 pb-2 sm:max-w-none [&>button.absolute]:hidden">
+        <DialogContent className="flex w-[min(960px,calc(100vw-48px))] max-w-none flex-col gap-0 p-5 pb-2 sm:max-w-none [&>button.absolute]:hidden">
           {/* The same header as «Спікери», so the window has the same size */}
           <div className="flex h-10 items-center gap-4">
-            <DialogTitle className="text-xl font-bold">Збережені спікери</DialogTitle>
+            <DialogTitle>Збережені спікери</DialogTitle>
             <span className="flex-1" />
             <DialogClose className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--selected)]" aria-label="Закрити">
               <X className="h-4 w-4" />
@@ -133,7 +133,7 @@ export function MemoryPanel({ version, onChanged }: { version: number; onChanged
       </div>
 
       <section className="card p-0 overflow-hidden">
-        <h2 className="px-5 pt-4 pb-2 text-[15px] font-semibold">Останні правила</h2>
+        <h2 className="px-5 pt-4 pb-2 text-[13px] font-bold">Останні правила</h2>
         {rows.length === 0 ? (
           <p className="px-5 pb-5 text-sm text-[color:var(--muted-text)]">
             Поки порожньо. Виправте слово в стенограмі з позначкою «Запам&apos;ятати для наступних записів», і правило з&apos;явиться тут.

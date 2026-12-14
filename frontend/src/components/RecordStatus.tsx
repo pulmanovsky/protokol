@@ -19,11 +19,13 @@ export function StatusIconOf({ status, className, strokeWidth = 2.4 }: { status:
   return <Icon className={className ?? 'w-3 h-3'} strokeWidth={strokeWidth} aria-hidden="true" />;
 }
 
-/** The record's state as a chip: «Прочитано 40%», «Затверджено» (short enough for the 212 pt sidebar) */
+/** The record's state in a list column, as macOS lists show one: an icon in the state's colour and the
+ *  words «Перевірено 40%», «Затверджено» (short enough for the 212 pt sidebar); no capsule, which on
+ *  macOS 27 reads as a button */
 export function RecordStatusChip({ status }: { status: RecordStatus }) {
   return (
     <span className={`rs-chip rs-${status.tone}`} title={status.chip}>
-      <StatusIconOf status={status} />
+      <StatusIconOf status={status} className="w-4 h-4 flex-none" strokeWidth={2} />
       <span className="truncate">{status.chip}</span>
     </span>
   );
@@ -32,7 +34,7 @@ export function RecordStatusChip({ status }: { status: RecordStatus }) {
 /** The same state as a small line under a title (the sidebar) */
 export function RecordStatusLine({ status, className = '' }: { status: RecordStatus; className?: string }) {
   return (
-    <span className={`rs-line rs-${status.tone} flex min-w-0 items-center gap-[5px] text-[11.5px] leading-tight truncate ${className}`}>
+    <span className={`rs-line rs-${status.tone} flex min-w-0 items-center gap-[5px] text-[11px] leading-tight truncate ${className}`}>
       <StatusIconOf status={status} className="w-3 h-3 flex-none" />
       <span className="truncate">{status.chip}</span>
     </span>

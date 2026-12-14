@@ -110,7 +110,7 @@ export function DocumentProgress({ meetingId }: { meetingId?: string }) {
           <Clock className="w-5 h-5" aria-hidden="true" />
         </span>
         <div className="flex flex-col gap-0.5" role="status">
-          <h2 id="doc-progress-title" className="text-[19px] font-bold text-gray-900">Документ створюється</h2>
+          <h2 id="doc-progress-title" className="text-[17px] font-bold text-gray-900">Документ створюється</h2>
           <span className="text-sm text-[color:var(--muted-text)]">
             Крок {plan.step} з {plan.total}
             {plan.minutesLeft ? ` · ще ≈ ${plan.minutesLeft} хв` : ''}
@@ -140,11 +140,11 @@ export function DocumentProgress({ meetingId }: { meetingId?: string }) {
         ))}
       </ol>
       <div className="flex flex-col gap-1.5 pt-3.5 border-t border-[color:var(--hairline)]">
-        <p className="text-[13.5px] leading-snug text-gray-900">
+        <p className="text-[13px] leading-snug text-gray-900">
           Поки документ створюється, стенограму можна перевіряти далі. Правки, зроблені зараз, увійдуть у документ після його оновлення.
         </p>
         {plan.minutesLeft ? (
-          <p className="text-[12.5px] leading-snug text-[color:var(--muted-text)]">Час розраховано за швидкістю попередніх кроків на цьому Mac.</p>
+          <p className="text-[12px] leading-snug text-[color:var(--muted-text)]">Час розраховано за швидкістю попередніх кроків на цьому Mac.</p>
         ) : null}
       </div>
       <div>

@@ -29,10 +29,10 @@ export function UncheckedQuestion({
 }) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[440px] gap-3 rounded-[24px] p-[18px] pb-4">
+      <DialogContent className="max-w-[440px] gap-3 p-5">
         <DialogHeader className="text-left space-y-1 pr-6">
-          <DialogTitle className="text-[16px] font-bold text-gray-900">Стенограму перевірено на {percent}%</DialogTitle>
-          <DialogDescription className="text-[13.5px] leading-[1.45] text-gray-700">
+          <DialogTitle>Стенограму перевірено на {percent}%</DialogTitle>
+          <DialogDescription className="text-[13px] leading-[1.45] text-gray-700">
             Помилки в неперевірених рядках потраплять у документ. Якщо виправити їх пізніше, документ доведеться {update ? 'оновлювати' : 'створювати'} ще раз.
           </DialogDescription>
         </DialogHeader>

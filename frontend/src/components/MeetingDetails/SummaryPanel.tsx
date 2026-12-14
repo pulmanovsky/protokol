@@ -312,7 +312,7 @@ export function SummaryPanel({
         />
         {/* Edits are saved by themselves (BlockNoteSummaryView); a short note while that happens */}
         {hasSummary && !isSummaryLoading && isSummaryDirty && (
-          <span className="tb-label text-[12.5px] text-[color:var(--muted-text)]" role="status">
+          <span className="tb-label text-[12px] text-[color:var(--muted-text)]" role="status">
             Збереження…
           </span>
         )}

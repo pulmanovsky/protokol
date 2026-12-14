@@ -150,11 +150,11 @@ export function InstallGuide() {
 
   return (
     <Dialog open onOpenChange={(open) => !open && !working && close()}>
-      <DialogContent className="max-w-[520px] gap-3.5 rounded-[24px] p-6 pb-5">
+      <DialogContent className="max-w-[520px] gap-3.5 p-5">
         {kind === 'missing' && (
           <>
-            <DialogTitle className="pr-6 text-[17px] font-bold leading-snug text-gray-900">Протокол установлено не повністю</DialogTitle>
-            <DialogDescription className="text-[13.5px] leading-[1.5] text-gray-700">
+            <DialogTitle className="pr-6">Протокол установлено не повністю</DialogTitle>
+            <DialogDescription className="text-[13px] leading-[1.5] text-gray-700">
               У цій копії програми бракує складників. Не працюватиме: {state.missing.join(', ')}. Стенограми записуватимуться, але без цих складників
               робота буде неповною.
             </DialogDescription>
@@ -178,14 +178,14 @@ export function InstallGuide() {
 
         {kind === 'move' && (
           <>
-            <DialogTitle className="pr-6 text-[17px] font-bold leading-snug text-gray-900">Перемістити Протокол у «Програми»?</DialogTitle>
+            <DialogTitle className="pr-6">Перемістити Протокол у «Програми»?</DialogTitle>
             {state.translocated ? (
-              <DialogDescription className="text-[13.5px] leading-[1.5] text-gray-700">
+              <DialogDescription className="text-[13px] leading-[1.5] text-gray-700">
                 Протокол відкрито просто з папки завантажень, тому macOS запускає його з прихованої копії, і програма не може переміститися сама.
                 Закрийте Протокол, перетягніть його у Finder у папку «Програми» і відкрийте звідти.
               </DialogDescription>
             ) : (
-              <DialogDescription className="text-[13.5px] leading-[1.5] text-gray-700">
+              <DialogDescription className="text-[13px] leading-[1.5] text-gray-700">
                 Протокол запущено з папки {state.folder || 'поза «Програмами»'}. У папці «Програми» оновлення встановлюються правильно, а macOS не плутає
                 програму з іншими копіями. Протокол закриється і відкриється знову вже звідти.
               </DialogDescription>
@@ -210,20 +210,20 @@ export function InstallGuide() {
 
         {kind === 'copies' && (
           <>
-            <DialogTitle className="pr-6 text-[17px] font-bold leading-snug text-gray-900">
+            <DialogTitle className="pr-6">
               {copies.length === 1 ? 'На цьому Mac є ще одна копія Протоколу' : `На цьому Mac є ще ${copies.length} ${copyWord(copies.length)} Протоколу`}
             </DialogTitle>
-            <DialogDescription className="text-[13.5px] leading-[1.5] text-gray-700">
+            <DialogDescription className="text-[13px] leading-[1.5] text-gray-700">
               Інша копія може відкритися замість цієї і працювати зі старою версією. Зараз відкрито версію {state.version} з папки «Програми».
             </DialogDescription>
             <div className="flex flex-col gap-2">
               {copies.map((c) => (
                 <div key={c.path} className="flex items-center gap-3 rounded-2xl border border-[color:var(--card-border)] bg-[var(--card-bg)] px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[14px] font-semibold text-gray-900" title={c.shown}>
+                    <div className="truncate text-[13px] font-semibold text-gray-900" title={c.shown}>
                       {c.shown}
                     </div>
-                    <div className="text-[12.5px] text-[color:var(--muted-text)]">{version(c)}</div>
+                    <div className="text-[12px] text-[color:var(--muted-text)]">{version(c)}</div>
                   </div>
                   <button type="button" className="sheet-btn" onClick={() => void trash(c)} disabled={working}>
                     У Кошик

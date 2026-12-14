@@ -98,7 +98,7 @@
     --border: 240 6% 90%;
     --input: 240 6% 88%;
     --ring: 240 2% 44%;
-    --radius: 0.875rem;
+    --radius: 0.75rem;
     --chart-1: 240 3% 12%;
     --chart-2: 240 2% 44%;
     --chart-3: 240 3% 66%;
@@ -543,6 +543,51 @@
     box-shadow: inset 0 0 0 0.5px rgba(255, 69, 58, 0.45);
   }
 
+  /* «Записи» while a recording runs: in the place of «Почати запис», the
+     running recording (the sidebar capsule's tint and dot), opening it */
+  .rec-open-button {
+    color: rgb(var(--gray-900));
+    font-weight: 600;
+    padding-right: 13px;
+    background: rgba(229, 53, 43, 0.12);
+    box-shadow: inset 0 0 0 0.5px rgba(229, 53, 43, 0.35);
+    transition: background 150ms ease;
+  }
+
+  .rec-open-button:hover {
+    background: rgba(229, 53, 43, 0.18);
+  }
+
+  .dark .rec-open-button {
+    background: rgba(255, 69, 58, 0.2);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 69, 58, 0.45);
+  }
+
+  .dark .rec-open-button:hover {
+    background: rgba(255, 69, 58, 0.26);
+  }
+
+  /* The recording page's time in its top row: the capsule's tint, not a button */
+  .rec-time {
+    color: rgb(var(--gray-900));
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 0 16px;
+    cursor: default;
+    background: rgba(229, 53, 43, 0.12);
+    box-shadow: inset 0 0 0 0.5px rgba(229, 53, 43, 0.35);
+  }
+
+  .rec-time[data-live='false'] {
+    background: var(--selected);
+    box-shadow: none;
+  }
+
+  .dark .rec-time[data-live='true'] {
+    background: rgba(255, 69, 58, 0.2);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 69, 58, 0.45);
+  }
+
   .sidebar-rec-dot {
     flex: none;
     width: 10px;
@@ -657,6 +702,60 @@
     padding: clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px);
     /* whole points, so text never sits between pixels */
     padding: round(nearest, clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px), 1px);
+  }
+
+  /* A page's top row (PageHeader), in the row of the window buttons as on
+     macOS 27: 52 pt like the unified toolbar, the 36 pt controls centred on
+     the traffic lights (y 26), the title at the content's left edge. The
+     same side padding as .page-pad, so title and content share one edge */
+  .page-toolbar {
+    flex: none;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-inline: clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px);
+    padding-inline: round(nearest, clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px), 1px);
+  }
+
+  .page-toolbar-title {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  /* Window title 15 semibold, the line under it 11, as macOS sets them */
+  .page-toolbar-title h1 {
+    font-size: 15px;
+    line-height: 18px;
+    font-weight: 700;
+    color: rgb(var(--gray-900));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .page-toolbar-title p {
+    font-size: 11px;
+    line-height: 13px;
+    color: var(--muted-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .page-toolbar-actions {
+    margin-left: auto;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* The page under its top row: 16 pt to the first block */
+  .page-pad.under-toolbar {
+    padding-top: 16px;
   }
 
   /* Collapsed sidebar icons: one size, one radius */
@@ -1054,7 +1153,7 @@ button:focus:not(:focus-visible) {
    start at the pane's own edge */
 .settings-title {
   padding: 0 16px;
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1.3;
   font-weight: 700;
   color: rgb(var(--gray-900));
@@ -1176,13 +1275,13 @@ button:focus:not(:focus-visible) {
   color: rgb(var(--gray-900));
 }
 
-/* Text fields: the same 28 pt height as the buttons and pop-ups beside them,
-   with the rounded-rectangle corner macOS gives text fields (not a capsule) */
+/* Text fields: 24 high with corner 6, as macOS 27 draws a text field at every
+   control size from regular up (measured 14.12); buttons beside them stay 28 */
 .settings-pane input[type="text"],
 .settings-pane input[type="url"],
 .settings-pane input[type="password"],
 .settings-pane input[type="number"] {
-  height: 28px;
+  height: 24px;
   padding: 0 8px;
   border-radius: 6px;
   font-size: 13px;
@@ -1192,7 +1291,8 @@ button:focus:not(:focus-visible) {
    own: a quiet filled field with the two small arrows of a macOS pop-up button */
 .settings-pane select,
 .settings-pane button[role="combobox"],
-select.popup-28 {
+select.popup-28,
+.popup-28 {
   height: 28px;
   padding: 0 28px 0 13px;
   border-radius: 14px;
@@ -1209,7 +1309,8 @@ select.popup-28 {
   -webkit-appearance: none;
 }
 
-.settings-pane button[role="combobox"] > svg {
+.settings-pane button[role="combobox"] > svg,
+.popup-28 > svg {
   display: none;
 }
 
@@ -1464,8 +1565,8 @@ select.popup-28 {
   color: var(--isl-fg2);
 }
 .isl-btn-ghost:hover { background: transparent; color: inherit; }
-.isl-text { font-size: 14px; font-weight: 600; }
-.isl-sub { font-size: 14px; color: var(--isl-fg2); }
+.isl-text { font-size: 13px; font-weight: 600; }
+.isl-sub { font-size: 13px; color: var(--isl-fg2); }
 /* Never wider than its window can be (island.rs MAX_WIDTH): a text that does
    not fit ends with «…» instead of running out of the capsule */
 .isl { max-width: 720px; }
@@ -1619,7 +1720,7 @@ select.popup-28 {
   column-gap: 10px;
   min-height: 44px;
   padding: 6px 16px;
-  font-size: 14px;
+  font-size: 13px;
   color: rgb(var(--gray-900));
 }
 .learn-grid + .learn-grid {
@@ -1642,7 +1743,7 @@ select.popup-28 {
   background: var(--surface-bg);
 }
 .learn-tile-value {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 600;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
@@ -1797,8 +1898,8 @@ select.popup-28 {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mbar-title b { font-size: 13px; font-weight: 600; }
-.mbar-title span { font-size: 11.5px; color: var(--m-fg2); }
+.mbar-title b { font-size: 15px; font-weight: 700; }
+.mbar-title span { font-size: 11px; color: var(--m-fg2); }
 .mbar-title .mbar-warn { color: var(--m-warn); font-weight: 600; }
 .mbar-btn {
   display: inline-flex;
@@ -1810,7 +1911,7 @@ select.popup-28 {
   border-radius: 15px;
   background: var(--m-glass);
   color: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1842,7 +1943,7 @@ select.popup-28 {
   width: 46px;
   flex: none;
   text-align: center;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1892,7 +1993,7 @@ select.popup-28 {
 }
 .mcap-paused {
   padding: 0 8px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--m-fg2);
 }
@@ -1927,7 +2028,7 @@ select.popup-28 {
   border-radius: 14px;
   background: var(--m-red);
   color: #ffffff;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1955,7 +2056,7 @@ select.popup-28 {
 .mstart-h {
   margin: 0;
   text-align: center;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.3px;
 }
@@ -1986,7 +2087,7 @@ select.popup-28 {
 .mstart-card p {
   flex: 1;
   margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.45;
   color: var(--m-fg2);
 }
@@ -1995,7 +2096,7 @@ select.popup-28 {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--m-fg2);
 }
 .mstart-join input {
@@ -2051,7 +2152,7 @@ select.popup-28 {
 .mstart-error {
   margin: 0;
   text-align: center;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--m-red);
 }
 .mstart-list { display: flex; flex-direction: column; gap: 6px; }
@@ -2086,7 +2187,7 @@ select.popup-28 {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mstart-name b { font-size: 13.5px; font-weight: 600; }
+.mstart-name b { font-size: 13px; font-weight: 600; }
 .mstart-name span { font-size: 12px; color: var(--m-fg2); }
 .mstart-foot {
   margin: auto 0 0;
@@ -2180,7 +2281,7 @@ select.popup-28 {
   background: var(--p-ctl);
   color: inherit;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -2494,7 +2595,7 @@ kbd {
   background: var(--card-bg);
   color: var(--muted-text);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
 }
 .step-switch {
@@ -2972,7 +3073,7 @@ kbd {
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.25);
-  font-size: 14px;
+  font-size: 13px;
 }
 .tv-strip > button {
   display: flex;
@@ -3173,7 +3274,7 @@ kbd {
   border: 1px solid var(--card-border);
   background: var(--bg, transparent);
   color: var(--text, inherit);
-  font-size: 14px;
+  font-size: 13px;
 }
 .tv-strip-field input:focus {
   outline: 2px solid var(--blue);
@@ -3187,7 +3288,7 @@ kbd {
   height: 20px;
   margin-right: 6px;
   border-radius: 10px;
-  font-size: 9px;
+  font-size: 10px;
   color: var(--blue);
   background: var(--selected);
   vertical-align: middle;
@@ -3237,7 +3338,8 @@ kbd {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: 240px minmax(0, 1fr);
-  border-top: 1px solid var(--hairline, rgba(127, 127, 127, 0.18));
+  /* A panel of its own under the transcript: corner 12 as every card */
+  border-radius: 12px;
   background: color-mix(in srgb, var(--selected) 45%, var(--card-bg));
 }
 .tl-transport {
@@ -3594,7 +3696,7 @@ kbd {
   position: absolute;
   top: -3px;
   right: 0;
-  font-size: 9px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   color: var(--muted-text);
   pointer-events: none;
@@ -3806,16 +3908,9 @@ kbd {
   line-height: 1.25;
 }
 
-/* The meeting's top bar: steps centred while there is room; in a narrow
-   window the title gives way (cut with «…») and nothing overlaps */
-/* Title takes what is left; steps and actions keep their own width: they
-   can never slide under each other (a centred 1fr|auto|1fr grid let the
-   document step's buttons overflow under «2 · Документ») */
-.protocol-bar {
-  /* the title takes all the room left; the switch and the main action
-     keep their place and width on both pages */
-  grid-template-columns: minmax(0, 1fr) auto auto;
-}
+/* The meeting's top bar is the shared .page-toolbar (title + subtitle on the
+   left, switch and main action on the right): the title gives way (cut with
+   «…»), the switch and the main action keep their place and width */
 .protocol-bar .step-switch button {
   width: 112px;
   padding: 0;
@@ -3986,7 +4081,7 @@ kbd {
   color: var(--muted-text);
 }
 .memory-tile b {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 700;
   color: rgb(var(--gray-900));
   letter-spacing: -0.5px;
@@ -4583,7 +4678,7 @@ kbd {
   align-items: center;
   gap: 3px 6px;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 650;
   line-height: 1.25;
   padding-right: 18px;
@@ -4604,7 +4699,7 @@ kbd {
 }
 .tpl-card-time {
   margin-top: auto;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--muted-text);
 }
 .tpl-card-check {
@@ -4737,7 +4832,7 @@ kbd {
 }
 .tpl-menu-head {
   padding: 6px 10px 4px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted-text);
 }
@@ -4746,7 +4841,7 @@ kbd {
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  font-size: 13.5px;
+  font-size: 13px;
   color: rgb(var(--gray-900));
   display: flex;
   align-items: center;
@@ -4896,7 +4991,7 @@ kbd {
   height: 24px;
   padding: 0 4px 0 9px;
   border-radius: 12px;
-  font-size: 12.5px;
+  font-size: 12px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -4920,7 +5015,7 @@ kbd {
   width: 90px;
   padding: 0 9px;
   border-radius: 12px;
-  font-size: 12.5px;
+  font-size: 12px;
   border: 1px dashed var(--card-border);
   background: transparent;
 }
@@ -4948,7 +5043,7 @@ kbd {
   border-radius: 10px;
   background: var(--window-bg);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), inset 0 0 0 0.5px var(--hairline);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.45;
   color: rgb(var(--gray-900));
 }
@@ -4963,7 +5058,7 @@ kbd {
 .tpl-sample-h {
   margin-top: 12px;
   margin-bottom: 4px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
 }
 .tpl-sample-speaker + .tpl-sample-speaker {
@@ -4999,16 +5094,23 @@ html[data-text-size="large"] {
 }
 
 /* ---------- The state of a record (lib/recordState): one look in every list ---------- */
+/* A list column as macOS draws one: icon 16 in the state's colour,
+   text 13 regular; red and orange text only for a problem or an out-of-date document */
 .rs-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 400;
   white-space: nowrap;
+}
+.rs-chip svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--rs-fg);
 }
 .rs-line { color: var(--rs-fg); }
 .rs-action { --rs-bg: var(--blue-tint); --rs-fg: var(--blue-strong); }
@@ -5018,7 +5120,9 @@ html[data-text-size="large"] {
 .rs-done { --rs-bg: var(--green-tint); --rs-fg: var(--green-text); }
 .dark .rs-update { --rs-bg: rgba(255, 159, 10, 0.18); --rs-fg: #ffb84d; }
 .dark .rs-problem { --rs-bg: rgba(255, 69, 58, 0.18); --rs-fg: #ff8a80; }
-.rs-chip { background: var(--rs-bg); color: var(--rs-fg); }
+.rs-chip { color: rgb(var(--gray-900)); }
+.rs-chip.rs-progress, .rs-chip.rs-quiet, .rs-chip.rs-done { color: var(--muted-text); }
+.rs-chip.rs-problem, .rs-chip.rs-update { color: var(--rs-fg); }
 .rs-badge {
   width: 36px;
   height: 36px;
@@ -5268,6 +5372,240 @@ a[target="_blank"] {
   cursor: pointer;
 }
 
-/* «Записи»: every state chip has one width, icon and text start at the same x in each row
-   (the longest state, «Документ створюється», is 181 pt wide) */
-.rec-chip-cell .rs-chip { width: 100%; min-width: 0; justify-content: flex-start; }
+/* «Записи»: icon and text start at the same x in each row */
+.rec-chip-cell .rs-chip { max-width: 100%; }
+
+/* ---------- macOS 27 system (14.12): one size and one corner per kind ----------
+   Measured on macOS 27.2.1 (AppKit, offscreen): buttons and pop-ups 24 (corner 6),
+   28 and 36 (capsule); text fields 24 with corner 6 at every size from regular up;
+   search fields a capsule at every size; segmented 28 capsule (toolbar 36); menu
+   items 24 with 5 pt above and below; sheets corner 16; grouped sections corner 12.
+   Text: 10, 11, 12, 13, 15, 17, 22, 26 only. */
+.field {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--card-border);
+  background-color: var(--selected);
+  color: rgb(var(--gray-900));
+  font-size: 13px;
+  line-height: 18px;
+  outline: none;
+}
+textarea.field {
+  height: auto;
+  padding: 4px 8px;
+  resize: vertical;
+}
+/* Keyboard focus: the macOS focus ring, the accent colour around the shape */
+.field:focus,
+.settings-pane select:focus,
+.settings-pane input:focus,
+.popup-28:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-color: var(--blue);
+}
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="radio"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="switch"]:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 0;
+}
+:root { --focus-ring: rgba(0, 122, 255, 0.45); }
+.dark { --focus-ring: rgba(10, 132, 255, 0.55); }
+
+
+/* Buttons: one side padding per size, as AppKit draws them (regular 12,
+   large 15, extra large 19), labels 13 regular */
+.tb-btn,
+.notice-button,
+.mbar-btn,
+.mpop-btn,
+.mstart-btn,
+.sheet-btn,
+.settings-button,
+.doc-banner-action {
+  padding-left: 15px;
+  padding-right: 15px;
+}
+.tl-btn,
+.tl-buttons button,
+.tv-assign button {
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.tv-follow {
+  height: 28px;
+  padding: 0 15px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.tv-auto-pop button,
+.num-popover button,
+.tv-learned button {
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.line-tool,
+.voice-accept {
+  font-weight: 400;
+}
+.reviewed-button {
+  border-radius: 6px;
+}
+.learn-split {
+  height: 28px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.settings-icon-button {
+  border-radius: 14px;
+}
+.find-step {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+}
+.tv-chip-auto,
+.tv-chip-memory {
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.filter-chip {
+  height: 24px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 400;
+}
+/* Close buttons: one 28 circle, as on the sheets */
+.notice-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+}
+
+/* Search fields are capsules at every size (28 in content) */
+.find-field {
+  height: 28px;
+  padding: 0 2px 0 10px;
+  border-radius: 14px;
+}
+.find-field .find-input {
+  height: 24px;
+}
+.tv-strip-field input {
+  height: 24px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+/* Menus: corner 12, 5 pt above and below, items 24 with corner 6 */
+.tl-rate-menu,
+.tpl-menu,
+[role='menu'].glass-dialog,
+[data-radix-menu-content] {
+  border-radius: 12px;
+  padding: 5px;
+}
+.tl-rate-menu button,
+[role='menu'].glass-dialog > button,
+[data-radix-menu-content] [role^='menuitem'] {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.tpl-menu-item {
+  height: auto;
+  min-height: 24px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  line-height: 18px;
+}
+.speaker-picker {
+  border-radius: 12px;
+}
+
+/* Floating panels (sheets, popovers, open notices): corner 16.
+   Content groups (cards): corner 12, as macOS 27 grouped sections. */
+.card,
+.mstart-card,
+.doc-banner-slot > * {
+  border-radius: 12px;
+}
+.mpop,
+.notice-open,
+.notice-custom {
+  border-radius: 16px;
+}
+
+/* Recording island: a 44 capsule with 28 controls, 8 pt from its edge
+   (concentric: 44 − 2 × 8 = 28) */
+.isl {
+  padding: 0 8px 0 14px;
+}
+.isl-btn {
+  width: 28px;
+  height: 28px;
+}
+.isl-src,
+.isl-pill,
+.isl-open,
+.isl-lost {
+  height: 28px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Google Meet window: the same toolbar text as the main window */
+.mcap-src {
+  height: 28px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.mcap-rec,
+.mcap-paused {
+  font-size: 13px;
+  font-weight: 400;
+}
+.mcap-time {
+  font-size: 13px;
+}
+.mstart-join input {
+  height: 24px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+/* Collapsed sidebar: rows 32 high across the rail with corner 8, as the
+   rows of the open sidebar; the toggle stays the same 28 circle */
+.icon-btn {
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+}
+
+/* A button in the same row as a text field takes the field's size: macOS pairs
+   a regular text field with a regular push button, both 24 with corner 6
+   (Settings → Наради «Зберегти», report server «Підключити») */
+input:is([type='text'], [type='url'], [type='password'], [type='number'], :not([type])) ~ :is(.settings-button, .sheet-btn) {
+  height: 24px;
+  border-radius: 6px;
+  padding: 0 12px;
+}

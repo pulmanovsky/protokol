@@ -7,6 +7,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { formatDistanceToNow } from 'date-fns';
+import { uk } from 'date-fns/locale';
+import { plural } from '@/lib/plural';
 import { AlertCircle, CheckCircle2, Clock, FileText, Trash2, XCircle } from 'lucide-react';
 import {
   Dialog,
@@ -117,11 +119,17 @@ export function TranscriptRecovery({
 
   const selectedMeeting = recoverableMeetings.find(m => m.meetingId === selectedMeetingId);
 
+  // Nothing left to recover (the last one was restored or deleted): the sheet
+  // closes instead of staying open and empty
+  useEffect(() => {
+    if (isOpen && recoverableMeetings.length === 0 && !isRecovering && !isDeleting) onClose();
+  }, [isOpen, recoverableMeetings.length, isRecovering, isDeleting]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-4xl h-[80vh] flex flex-col p-0">
         <DialogHeader className="px-6 pt-6">
-          <DialogTitle className="text-2xl">Перервані записи</DialogTitle>
+          <DialogTitle>Перервані записи</DialogTitle>
           <DialogDescription>
             {recoverableMeetings.length === 1 ? 'Один запис перервався' : `Перервалося записів: ${recoverableMeetings.length}`}. Виберіть запис, щоб переглянути та відновити його.
           </DialogDescription>
@@ -149,11 +157,11 @@ export function TranscriptRecovery({
                         <p className="font-medium text-sm truncate">{meeting.title}</p>
                         <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
                           <Clock className="w-3 h-3" />
-                          {formatDistanceToNow(new Date(meeting.lastUpdated), { addSuffix: true })}
+                          {formatDistanceToNow(new Date(meeting.lastUpdated), { addSuffix: true, locale: uk })}
                         </p>
                         <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
                           <FileText className="w-3 h-3" />
-                          {meeting.transcriptCount} transcript{meeting.transcriptCount !== 1 ? 's' : ''}
+                          {meeting.transcriptCount} {plural(meeting.transcriptCount, 'фраза', 'фрази', 'фраз')}
                         </p>
                       </div>
                       {meeting.folderPath ? (
@@ -182,12 +190,12 @@ export function TranscriptRecovery({
                   <div className="p-4 border-b bg-muted/50">
                     <h4 className="font-semibold">{selectedMeeting.title}</h4>
                     <p className="text-sm text-muted-foreground mt-1">
-                      Started {new Date(selectedMeeting.startTime).toLocaleString()}
+                      Почато {new Date(selectedMeeting.startTime).toLocaleString('uk-UA', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}
                     </p>
                     <div className="flex items-center gap-4 mt-2 text-sm">
                       <span className="flex items-center gap-1">
                         <FileText className="w-4 h-4" />
-                        {selectedMeeting.transcriptCount} transcripts
+                        {selectedMeeting.transcriptCount} {plural(selectedMeeting.transcriptCount, 'фраза', 'фрази', 'фраз')}
                       </span>
                       {selectedMeeting.folderPath ? (
                         <span className="flex items-center gap-1 text-green-600">
@@ -213,7 +221,9 @@ export function TranscriptRecovery({
                       <div className="space-y-3">
                         <Alert>
                           <AlertDescription>
-                            Перші {previewTranscripts.length} фраз із {selectedMeeting.transcriptCount}
+                            {previewTranscripts.length >= selectedMeeting.transcriptCount
+                              ? `Усі ${selectedMeeting.transcriptCount} ${plural(selectedMeeting.transcriptCount, 'фраза', 'фрази', 'фраз')}`
+                              : `Перші ${previewTranscripts.length} з ${selectedMeeting.transcriptCount} фраз`}
                           </AlertDescription>
                         </Alert>
                         {previewTranscripts.map((transcript, index) => {

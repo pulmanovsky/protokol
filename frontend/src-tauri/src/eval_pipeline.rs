@@ -2,7 +2,7 @@
 //!
 //! Ignored by default. Run with:
 //!   PROTOKOL_EVAL_AUDIO=/path/meeting.m4a PROTOKOL_EVAL_OUT=/path/out \
-//!   PROTOKOL_EVAL_STAGE=asr|protocol|all|export|replay|rescore|reference|streams \
+//!   PROTOKOL_EVAL_STAGE=asr|protocol|all|export|replay|rescore|reference|streams|live \
 //!   PROTOKOL_LLAMA_HELPER=/path/llama-helper \
 //!   cargo test --release --features coreml --lib eval_pipeline -- --ignored --nocapture
 //!
@@ -1135,6 +1135,155 @@ async fn run_reference() {
     rescore(&root, &tag);
 }
 
+/// Speech as the recording hands it on while it records (`pipeline.rs`: VAD
+/// with a 500 ms pause, fed 100 ms at a time), with the longest piece of
+/// `max_ms` or none
+fn live_segments(samples: &[f32], max_ms: Option<u32>) -> Vec<crate::audio::vad::SpeechSegment> {
+    let mut vad = crate::audio::vad::ContinuousVadProcessor::new(16_000, 500).expect("vad");
+    if let Some(ms) = max_ms {
+        vad = vad.with_max_segment_ms(ms);
+    }
+    let mut out = Vec::new();
+    for piece in samples.chunks(1600) {
+        out.extend(vad.process_audio(piece).expect("vad"));
+    }
+    out.extend(vad.flush().expect("vad flush"));
+    out
+}
+
+/// Long speech while recording, before and after it is cut into pieces of at
+/// most PROTOKOL_EVAL_LIVE_MAX_MS: PROTOKOL_EVAL_AUDIO, a recording. The
+/// stretches the recording used to hand on whole (no 500 ms pause for longer
+/// than PROTOKOL_EVAL_LONG_S, default the longest piece) are heard by Whisper as live recognition hears them: once
+/// whole, once as the pieces. With PROTOKOL_EVAL_LINES, a file of checked
+/// lines «start_s<TAB>end_s<TAB>text», each version is measured against the
+/// lines whose middle falls inside the stretch. Writes `live-<tag>.jsonl`
+/// (texts stay on this Mac) and one line per stretch plus a total, numbers
+/// only, to timings.txt.
+async fn run_live() {
+    use crate::quality::score::{align, norm};
+    let root = out_dir();
+    let audio = PathBuf::from(std::env::var("PROTOKOL_EVAL_AUDIO").expect("PROTOKOL_EVAL_AUDIO"));
+    let tag = std::env::var("PROTOKOL_EVAL_TAG").unwrap_or_else(|_| "live".to_string());
+    let model = std::env::var("PROTOKOL_EVAL_WHISPER").unwrap_or_else(|_| crate::config::DEFAULT_WHISPER_MODEL.to_string());
+    // The longest piece to try (PROTOKOL_EVAL_LIVE_MAX_MS, default the app's
+    // LIVE_MAX_SEGMENT_MS); stretches longer than that are the ones it changes
+    let max_ms: u32 = std::env::var("PROTOKOL_EVAL_LIVE_MAX_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(crate::audio::vad::LIVE_MAX_SEGMENT_MS);
+    let long_s: f64 = std::env::var("PROTOKOL_EVAL_LONG_S").ok().and_then(|v| v.parse().ok()).unwrap_or(max_ms as f64 / 1000.0);
+    let data_dir = app_data_dir();
+    init_eval_glossary(&data_dir);
+    let engine = crate::whisper_engine::WhisperEngine::new_with_models_dir(Some(whisper_models_dir(&data_dir))).expect("engine");
+    engine.discover_models().await.expect("discover");
+    engine.load_model(&model).await.expect("load");
+    let samples = crate::speakers::commands::decode_16k(&audio).expect("decode");
+    let lines: Vec<(f64, f64, String)> = std::env::var("PROTOKOL_EVAL_LINES")
+        .ok()
+        .map(|p| {
+            std::fs::read_to_string(p).expect("lines")
+                .lines()
+                .filter_map(|l| {
+                    let mut f = l.splitn(3, '\t');
+                    Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?, f.next()?.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect() };
+    let listen = |piece: Vec<f32>| {
+        let engine = &engine;
+        async move { engine.transcribe_audio_with_confidence(piece, Some("uk".to_string())).await.map(|r| r.0.trim().to_string()).unwrap_or_default() }
+    };
+
+    let whole = live_segments(&samples, None);
+    let cut = live_segments(&samples, Some(max_ms));
+    let longest = |v: &[crate::audio::vad::SpeechSegment]| v.iter().map(|s| s.samples.len()).max().unwrap_or(0) as f64 / 16_000.0;
+    log_timing(&format!(
+        "live «{tag}»: whisper model {model}; longest piece {max_ms} ms; {:.1} min; {} pieces before (longest {:.1} s), {} after (longest {:.1} s)",
+        samples.len() as f64 / 16_000.0 / 60.0,
+        whole.len(),
+        longest(&whole),
+        cut.len(),
+        longest(&cut)
+    ));
+    let started = Instant::now();
+    let mut hearing = (0.0f64, 0.0f64); // ms Whisper took for the stretches whole, and as pieces
+    let (mut out, mut totals) = (String::new(), [0usize; 7]); // stretches, ref words, edits before, edits after, words before, words after, words differing
+    for seg in whole.iter().filter(|s| s.samples.len() as f64 / 16_000.0 > long_s) {
+        let (s, e) = (seg.start_timestamp_ms, seg.end_timestamp_ms);
+        let pieces: Vec<&crate::audio::vad::SpeechSegment> = cut.iter().filter(|p| p.start_timestamp_ms >= s - 1.0 && p.end_timestamp_ms <= e + 1.0).collect();
+        let t = Instant::now();
+        let before = listen(seg.samples.clone()).await;
+        let ms_before = t.elapsed().as_secs_f64() * 1000.0;
+        let (mut after, mut ms_after, mut first_ms) = (Vec::new(), 0.0, 0.0);
+        for (k, p) in pieces.iter().enumerate() {
+            let t = Instant::now();
+            after.push(listen(p.samples.clone()).await);
+            let took = t.elapsed().as_secs_f64() * 1000.0;
+            if k == 0 {
+                // the first text appears when the first piece is over and heard
+                first_ms = p.end_timestamp_ms - p.start_timestamp_ms + took;
+            }
+            ms_after += took;
+        }
+        let after = after.join(" ");
+        let (wb, wa) = (words(&before), words(&after));
+        let differ = align(&wb, &wa);
+        let differing = differ.substituted + differ.deleted + differ.inserted;
+        let reference: Vec<String> = lines.iter().filter(|(a, b, _)| (a + b) * 500.0 >= s && (a + b) * 500.0 <= e).flat_map(|(_, _, t)| words(t)).collect();
+        let mut record = serde_json::json!({
+            "start": s / 1000.0, "end": e / 1000.0,
+            "pieces": pieces.iter().map(|p| (p.end_timestamp_ms - p.start_timestamp_ms) / 1000.0).collect::<Vec<_>>(),
+            "before": before, "after": after, "words_differing": differing,
+            "heard_ms_before": ms_before, "heard_ms_after": ms_after, "first_text_s_before": (e - s + ms_before) / 1000.0, "first_text_s_after": first_ms / 1000.0,
+        });
+        let mut line = format!(
+            "  {} – {} ({:.0} s): {} pieces; words {} → {}; differing {}; first text after {:.1} → {:.1} s; hearing {:.1} → {:.1} s",
+            mmss(s), mmss(e), (e - s) / 1000.0, pieces.len(), wb.len(), wa.len(), differing,
+            (e - s + ms_before) / 1000.0, first_ms / 1000.0, ms_before / 1000.0, ms_after / 1000.0
+        );
+        hearing.0 += ms_before;
+        hearing.1 += ms_after;
+        if !reference.is_empty() {
+            let (ab, aa) = (align(&reference, &wb), align(&reference, &wa));
+            let (eb, ea) = (ab.substituted + ab.deleted + ab.inserted, aa.substituted + aa.deleted + aa.inserted);
+            line.push_str(&format!("; against the checked text ({} words): {eb} → {ea} mistakes", reference.len()));
+            record["reference_words"] = serde_json::json!(reference.len());
+            record["mistakes_before"] = serde_json::json!(eb);
+            record["mistakes_after"] = serde_json::json!(ea);
+            totals[1] += reference.len();
+            totals[2] += eb;
+            totals[3] += ea;
+        }
+        totals[0] += 1;
+        totals[4] += wb.len();
+        totals[5] += wa.len();
+        totals[6] += differing;
+        log_timing(&line);
+        out.push_str(&record.to_string());
+        out.push('\n');
+    }
+    std::fs::write(root.join(format!("live-{tag}.jsonl")), out).unwrap();
+    let mut total = format!(
+        "live «{tag}»: {} long stretches heard in {:.0} s (whole {:.0} s, pieces {:.0} s); words {} → {}, differing {}",
+        totals[0],
+        started.elapsed().as_secs_f64(),
+        hearing.0 / 1000.0,
+        hearing.1 / 1000.0,
+        totals[4],
+        totals[5],
+        totals[6]
+    );
+    if totals[1] > 0 {
+        total.push_str(&format!(
+            "; against the checked text: {:.1}% → {:.1}% of {} words",
+            100.0 * totals[2] as f64 / totals[1] as f64,
+            100.0 * totals[3] as f64 / totals[1] as f64,
+            totals[1]
+        ));
+    }
+    log_timing(&total);
+}
+
 /// The word aligner's character model, the judge where the two recognisers
 /// differ (PROTOKOL_EVAL_JUDGE=0 leaves it out); None when it is not found
 fn load_judge(data_dir: &std::path::Path) -> Option<crate::speakers::aligner::Aligner> {
@@ -1513,6 +1662,9 @@ async fn eval_real_recording() {
     }
     if stage == "reference" {
         run_reference().await;
+    }
+    if stage == "live" {
+        run_live().await;
     }
     if stage == "rules" {
         let tag = std::env::var("PROTOKOL_EVAL_TAG").unwrap_or_else(|_| "nocorr".to_string());

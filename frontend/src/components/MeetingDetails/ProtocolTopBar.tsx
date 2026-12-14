@@ -4,6 +4,7 @@ import { confirmNative } from '@/lib/confirm';
 import { ArrowRight, Check, ChevronDown, Copy, Download, ListChecks, Loader2, RefreshCw, Undo2, Users } from 'lucide-react';
 import { OPEN_SPEAKERS_EVENT } from '@/lib/timeline';
 import { ToolbarMenu } from './ToolbarMenu';
+import { CollapsedSidebarToggle } from '@/components/PageHeader';
 
 export type ProtocolStatus = 'draft' | 'approved';
 export type MeetingStep = 'transcript' | 'document';
@@ -113,17 +114,24 @@ export function ProtocolTopBar({
   const meta = [duration(durationSeconds), people ? `${people} ${people === 1 ? 'людина' : people < 5 ? 'людини' : 'людей'}` : null].filter(Boolean).join(' · ');
 
   return (
-    <header data-tauri-drag-region data-notice-anchor className="protocol-bar glass-bar @container grid items-center gap-3 px-4 py-2.5 min-h-[62px]">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span data-tauri-drag-region className="truncate text-[17px] font-bold leading-tight text-gray-900" title={title}>
-          {title}
-        </span>
-        <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-[color:var(--muted-text)]">
-          {meta && <span className="flex-none whitespace-nowrap">{meta}</span>}
-          {approved && <span className="pill-approved inline-flex h-[18px] flex-none items-center rounded-full px-2 text-[11.5px] font-semibold">Затверджено</span>}
-        </div>
+    <header data-tauri-drag-region data-notice-anchor className="page-toolbar protocol-bar @container">
+      <CollapsedSidebarToggle />
+      <div data-tauri-drag-region className="page-toolbar-title">
+        <h1 data-tauri-drag-region title={title}>{title}</h1>
+        {(meta || approved) && (
+          <p data-tauri-drag-region>
+            {meta}
+            {approved && (
+              <>
+                {meta ? ' · ' : ''}
+                <span className="font-semibold text-[color:var(--green-text)]">Затверджено</span>
+              </>
+            )}
+          </p>
+        )}
       </div>
 
+      <div className="page-toolbar-actions">
       <div className="step-switch step-switch-lg" role="tablist" aria-label="Сторінка запису">
         <button type="button" role="tab" aria-selected={step === 'transcript'} data-on={step === 'transcript'} onClick={() => onStep('transcript')} title="Стенограма">
           Стенограма
@@ -147,10 +155,13 @@ export function ProtocolTopBar({
           <span className="protocol-main-short">Перевірити</span>
         </button>
       ) : step === 'transcript' ? (
+        // An empty transcript has nothing to make a document from: the same
+        // button, greyed, so the row does not change
         <button
           type="button"
-          className="accent-button protocol-main whitespace-nowrap ctl-36"
-          title="Перейти до документа"
+          className="accent-button protocol-main whitespace-nowrap ctl-36 disabled:opacity-50"
+          title={review && review.total === 0 ? 'Стенограма порожня: документ скласти не з чого' : 'Перейти до документа'}
+          disabled={!!review && review.total === 0}
           onClick={() => onStep('document')}
         >
           <span className="protocol-main-long">Далі: документ</span>
@@ -169,6 +180,7 @@ export function ProtocolTopBar({
           {approved ? 'У чернетку' : 'Затвердити'}
         </button>
       )}
+      </div>
     </header>
   );
 }

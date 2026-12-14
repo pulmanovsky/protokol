@@ -625,8 +625,8 @@ export function MeetLinkSheet({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex w-[min(720px,calc(100vw-48px))] max-w-none flex-col gap-3 p-6 sm:max-w-none">
-        <DialogTitle className="text-lg font-bold">Прив&apos;язати облікові записи Google Meet до людей у пам&apos;яті</DialogTitle>
+      <DialogContent className="flex w-[min(720px,calc(100vw-48px))] max-w-none flex-col gap-3 p-5 sm:max-w-none">
+        <DialogTitle>Прив&apos;язати облікові записи Google Meet до людей у пам&apos;яті</DialogTitle>
         <DialogDescription className="text-[13px] text-[color:var(--muted-text)]">
           Прив&apos;язка робиться один раз. На наступних нарадах ці облікові записи підписуватимуться збереженими іменами одразу.
         </DialogDescription>

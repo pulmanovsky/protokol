@@ -152,7 +152,7 @@ function RunBlock({ s }: { s: Status }) {
 
   return (
     <SettingsBlock>
-      <div className="flex flex-col gap-2.5 text-[14px] text-[color:rgb(var(--gray-900))]">
+      <div className="flex flex-col gap-2.5 text-[13px] text-[color:rgb(var(--gray-900))]">
         <div className="flex items-center justify-between gap-4">
           <Label
             title="Триває навчання нової моделі"

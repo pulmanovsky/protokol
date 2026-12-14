@@ -91,7 +91,7 @@ export function DoubtReview({ doubts, lineText, onAccept, onCorrect, onClose }: 
     <div className="absolute inset-0 z-20 flex flex-col bg-[var(--card-bg)]" onKeyDown={onKey}>
       <div className="flex items-center justify-between px-5 pt-5 pb-3">
         <div>
-          <h2 className="text-[15px] font-bold text-gray-900">Перевірте</h2>
+          <h2 className="text-[13px] font-bold text-gray-900">Перевірте</h2>
           <p className="text-xs text-[color:var(--muted-text)]">
             {doubts.length === 0 ? 'Усе перевірено' : `${Math.min(index + 1, doubts.length)} з ${doubts.length} · слова, у яких розпізнавання не певне`}
           </p>

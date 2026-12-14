@@ -48,7 +48,7 @@ function Release({ release, head }: { release: WhatsNewRelease; head: boolean })
                 <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
               </span>
               <span className="min-w-0">
-                <span className="block text-[14px] font-semibold leading-[1.3] text-gray-900">{item.title}</span>
+                <span className="block text-[13px] font-semibold leading-[1.3] text-gray-900">{item.title}</span>
                 <span className="mt-[3px] block text-[13px] leading-[1.45] text-[color:var(--muted-text)]">{item.text}</span>
               </span>
             </li>
@@ -140,7 +140,7 @@ export function WhatsNew({ byItself = true }: { byItself?: boolean } = {}) {
     <Dialog open={open} onOpenChange={close}>
       {/* No button is ringed when the window appears by itself; Return closes it */}
       <DialogContent
-        className="flex max-h-[min(760px,calc(100vh-32px))] max-w-[520px] flex-col gap-0 rounded-[24px] p-0"
+        className="flex max-h-[min(760px,calc(100vh-32px))] max-w-[520px] flex-col gap-0 p-0"
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <header className="flex-none px-8 pb-4 pt-8">

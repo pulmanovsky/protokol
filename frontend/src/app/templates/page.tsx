@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/PageHeader';
 import { GlossarySettings } from '@/components/GlossarySettings';
 import { GlossarySuggestions } from '@/components/GlossarySuggestions';
 import { GlossaryLearned } from '@/components/GlossaryLearned';
@@ -23,17 +24,16 @@ export default function GlossaryPage() {
     }
   }, []);
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar">
-      <div className="flex flex-col gap-6 p-8 max-w-[860px]">
-        <header data-tauri-drag-region data-notice-anchor className="flex flex-wrap items-center justify-between gap-4">
-          {/* The line under the title wraps in itself, so the switch keeps its
-              place whichever tab (and line) is shown */}
-          <div className="flex flex-col gap-0.5 min-w-0 flex-[1_1_16rem]">
-            <h1 data-tauri-drag-region className="text-[26px] font-bold tracking-[-0.4px] text-gray-900">Словник</h1>
-            <span data-tauri-drag-region className="text-sm text-[color:var(--muted-text)]">
-              {tab === 'memory' ? "Що програма бере з ваших виправлень" : 'Як правильно писати імена, посади та абревіатури'}
-            </span>
-          </div>
+    <div className="@container h-full min-w-0 flex flex-col">
+      <PageHeader
+        title="Словник"
+        subtitle={tab === 'memory' ? 'Що програма бере з ваших виправлень' : 'Як правильно писати імена, посади та абревіатури'}
+      />
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+      <div className="page-pad under-toolbar flex flex-col gap-6">
+        {/* The two parts of the dictionary, under the top row on the right (as
+            the filter on «Записи»): the top row is the same on every page */}
+        <div className="flex items-center justify-end">
           <div className="step-switch flex-none" role="tablist" aria-label="Розділ словника">
             <button type="button" role="tab" aria-selected={tab === 'memory'} data-on={tab === 'memory'} onClick={() => setTab('memory')}>
               Пам&apos;ять
@@ -42,7 +42,7 @@ export default function GlossaryPage() {
               Слова
             </button>
           </div>
-        </header>
+        </div>
         {tab === 'memory' ? (
           <MemoryPanel version={version} onChanged={bump} />
         ) : (
@@ -54,6 +54,7 @@ export default function GlossaryPage() {
             <GlossarySettings key={version} />
           </>
         )}
+      </div>
       </div>
     </div>
   );

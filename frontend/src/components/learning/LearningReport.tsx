@@ -84,9 +84,9 @@ export function LearningReport() {
       </SettingsGroup>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[560px] max-h-[88vh] flex flex-col gap-3.5 rounded-[20px]">
-          <DialogTitle className="text-[17px] font-bold text-gray-900 pr-6">Звіт про якість розпізнавання</DialogTitle>
-          <DialogDescription className="text-[13.5px] leading-[1.5] text-gray-700">
+        <DialogContent className="sm:max-w-[560px] max-h-[88vh] flex flex-col gap-3.5">
+          <DialogTitle className="pr-6">Звіт про якість розпізнавання</DialogTitle>
+          <DialogDescription className="text-[13px] leading-[1.5] text-gray-700">
             Звіт допомагає порівняти, як донавчання працює в різних організаціях. У ньому лише числа, будь-який рядок можна прибрати.
           </DialogDescription>
           <div className="settings-list min-h-0 overflow-y-auto custom-scrollbar" role="list" aria-label="Текст звіту">

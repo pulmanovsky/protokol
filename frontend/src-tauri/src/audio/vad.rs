@@ -34,12 +34,55 @@ pub struct ContinuousVadProcessor {
     /// past ~62 s of speech and then once a minute, not for every chunk (a
     /// long stretch used to write it thousands of times a minute)
     next_large_warning: usize,
+    /// Longest piece handed on while a person is still talking (samples at
+    /// 16 kHz); None = only at a pause, as the batch paths want it
+    max_segment_samples: Option<usize>,
+    /// Samples at the start of the current utterance already handed on as
+    /// pieces of a long stretch (see `cut_long_speech`)
+    delivered_in_speech: usize,
 }
 
 /// Samples of accumulated speech (16 kHz) past which the buffer counts as large: ~62 s
 const LARGE_SPEECH: usize = 1_000_000;
 /// After that, the warning again every further minute of speech
 const LARGE_SPEECH_STEP: usize = 60 * VAD_SAMPLE_RATE as usize;
+
+/// While recording, the longest piece of speech handed on before the person
+/// pauses. The live path cuts at a 500 ms pause; someone who talks for a
+/// minute or two without one used to leave the live text standing still all
+/// that time and then arrive as one block. The live text is a draft: after
+/// the recording, speaker recognition hears the whole recording again and
+/// replaces every line (`speakers::commands`), so short pieces cost nothing
+/// in the transcript. Measured on a recorded meeting: the longest wait for
+/// text 6 s at 5 s (28 s at 25 s); the draft's own mistakes +5 points and
+/// 1.7 times the recognition work on such stretches.
+pub const LIVE_MAX_SEGMENT_MS: u32 = 5_000;
+/// A long stretch is cut no earlier than 3/5 of the longest piece into it
+/// (3 s of 5), so the quietest moment is looked for in its last 2/5 and the
+/// pieces do not get much shorter than the longest one
+const CUT_SEARCH_FROM: (usize, usize) = (3, 5);
+/// Loudness is compared over windows of 100 ms, moved 10 ms at a time
+const CUT_WINDOW: usize = VAD_SAMPLE_RATE as usize / 10;
+const CUT_STEP: usize = VAD_SAMPLE_RATE as usize / 100;
+
+/// Where to end a piece of `piece.len()` samples of continuous speech: in the
+/// middle of its quietest 100 ms window (the gap between two words) at or
+/// after `from`. The earliest of equally quiet windows wins.
+fn quietest_cut(piece: &[f32], from: usize) -> usize {
+    if piece.len() < CUT_WINDOW || from + CUT_WINDOW > piece.len() {
+        return piece.len();
+    }
+    let mut best = (f32::MAX, piece.len());
+    let mut at = from;
+    while at + CUT_WINDOW <= piece.len() {
+        let energy: f32 = piece[at..at + CUT_WINDOW].iter().map(|s| s * s).sum();
+        if energy < best.0 {
+            best = (energy, at + CUT_WINDOW / 2);
+        }
+        at += CUT_STEP;
+    }
+    best.1
+}
 
 impl ContinuousVadProcessor {
     pub fn new(input_sample_rate: u32, redemption_time_ms: u32) -> Result<Self> {
@@ -58,8 +101,8 @@ impl ContinuousVadProcessor {
         // Use the caller's redemption time without additional capping. The batch
         // paths (`import.rs`, `retranscription.rs`) pass 2000ms to bridge natural
         // pauses; the live path (`pipeline.rs`) passes 500ms to reduce pause-induced
-        // latency. A qualifying silence is still required; bounded uninterrupted-
-        // speech delivery is tracked in #756.
+        // latency. A qualifying silence still ends an utterance; the live path
+        // also cuts uninterrupted speech into pieces (`with_max_segment_ms`).
         config.redemption_time = Duration::from_millis(redemption_time_ms as u64);
         config.pre_speech_pad = Duration::from_millis(300);   // Pre-speech padding for context
         config.post_speech_pad = Duration::from_millis(400);  // Increased: more context at end
@@ -94,7 +137,45 @@ impl ContinuousVadProcessor {
             // Initialize state tracking
             last_logged_state: false,
             next_large_warning: LARGE_SPEECH,
+            max_segment_samples: None,
+            delivered_in_speech: 0,
         })
+    }
+
+    /// Hands speech on in pieces of at most `max_ms` even when the person
+    /// does not pause (the live path; see `LIVE_MAX_SEGMENT_MS`). Each piece
+    /// ends at the quietest moment of its last 2/5; the pieces follow one
+    /// another without a gap or an overlap, and the rest of the utterance
+    /// comes at the pause as before.
+    pub fn with_max_segment_ms(mut self, max_ms: u32) -> Self {
+        self.max_segment_samples = Some(max_ms as usize * VAD_SAMPLE_RATE as usize / 1000);
+        self
+    }
+
+    /// When the speech not yet handed on reaches the longest piece, the piece
+    /// up to its quietest moment is queued and counted as handed on
+    fn cut_long_speech(&mut self, max: usize) {
+        let speech = self.session.get_current_speech();
+        if speech.len() < self.delivered_in_speech + max {
+            return;
+        }
+        let piece = &speech[self.delivered_in_speech..self.delivered_in_speech + max];
+        let cut = quietest_cut(piece, max * CUT_SEARCH_FROM.0 / CUT_SEARCH_FROM.1);
+        let samples = piece[..cut].to_vec();
+        let start = self.speech_start_sample + self.delivered_in_speech;
+        let segment = SpeechSegment {
+            samples,
+            start_timestamp_ms: start as f64 * 1000.0 / VAD_SAMPLE_RATE as f64,
+            end_timestamp_ms: (start + cut) as f64 * 1000.0 / VAD_SAMPLE_RATE as f64,
+            confidence: 0.9,
+        };
+        info!(
+            "VAD: long speech cut without a pause: piece {:.1}s at {:.1}s",
+            cut as f64 / VAD_SAMPLE_RATE as f64,
+            segment.end_timestamp_ms / 1000.0
+        );
+        self.speech_segments.push_back(segment);
+        self.delivered_in_speech += cut;
     }
 
     /// Process incoming audio samples and return any complete speech segments
@@ -219,22 +300,27 @@ impl ContinuousVadProcessor {
                     real_sample_count
                 ));
             }
-            let samples = active_speech[..real_sample_count].to_vec();
-            let start_ms =
-                (self.speech_start_sample as f64 / VAD_SAMPLE_RATE as f64) * 1000.0;
-            let end_ms = (real_end_sample as f64 / VAD_SAMPLE_RATE as f64) * 1000.0;
+            // Pieces of a long stretch already handed on are not sent again
+            let delivered = std::mem::take(&mut self.delivered_in_speech);
+            if delivered < real_sample_count {
+                let samples = active_speech[delivered..real_sample_count].to_vec();
+                let start_ms = ((self.speech_start_sample + delivered) as f64
+                    / VAD_SAMPLE_RATE as f64)
+                    * 1000.0;
+                let end_ms = (real_end_sample as f64 / VAD_SAMPLE_RATE as f64) * 1000.0;
 
-            debug!("VAD flush: Force-ending speech - start={}ms, end={}ms, duration={}ms, samples={}",
-                  start_ms, end_ms, end_ms - start_ms, samples.len());
+                debug!("VAD flush: Force-ending speech - start={}ms, end={}ms, duration={}ms, samples={}",
+                      start_ms, end_ms, end_ms - start_ms, samples.len());
 
-            let segment = SpeechSegment {
-                samples,
-                start_timestamp_ms: start_ms,
-                end_timestamp_ms: end_ms,
-                confidence: 0.8, // Estimated confidence for forced end
-            };
+                let segment = SpeechSegment {
+                    samples,
+                    start_timestamp_ms: start_ms,
+                    end_timestamp_ms: end_ms,
+                    confidence: 0.8, // Estimated confidence for forced end
+                };
 
-            self.speech_segments.push_back(segment);
+                self.speech_segments.push_back(segment);
+            }
             self.current_speech.clear();
             self.in_speech = false;
         }
@@ -248,8 +334,9 @@ impl ContinuousVadProcessor {
     }
 
     fn process_chunk(&mut self, chunk: &[f32]) -> Result<()> {
-        // Track accumulated speech buffer size to detect memory issues
-        let current_speech_size = self.current_speech.len();
+        // Track accumulated speech buffer size to detect memory issues: the
+        // part not yet handed on as pieces of a long stretch
+        let current_speech_size = self.current_speech.len().saturating_sub(self.delivered_in_speech);
         if current_speech_size <= LARGE_SPEECH {
             self.next_large_warning = LARGE_SPEECH;
         } else if current_speech_size > self.next_large_warning {
@@ -288,6 +375,7 @@ impl ContinuousVadProcessor {
                     // ~2x the file duration and sorted to the end of the transcript.
                     self.speech_start_sample = timestamp_ms * VAD_SAMPLE_RATE as usize / 1000;
                     self.current_speech.clear();
+                    self.delivered_in_speech = 0;
                 }
                 VadTransition::SpeechEnd { start_timestamp_ms, end_timestamp_ms, samples } => {
                     // Only log if we were previously in speech state
@@ -298,22 +386,30 @@ impl ContinuousVadProcessor {
                     self.in_speech = false;
 
                     // Use samples from VAD transition if available, otherwise use accumulated samples
-                    let speech_samples = if !samples.is_empty() {
+                    let mut speech_samples = if !samples.is_empty() {
                         samples
                     } else {
                         self.current_speech.clone()
                     };
+                    // After pieces of a long stretch only the rest is left;
+                    // the transition's samples start where the utterance did
+                    let delivered = std::mem::take(&mut self.delivered_in_speech);
+                    let mut start_ms = start_timestamp_ms as f64;
+                    if delivered > 0 {
+                        speech_samples = speech_samples.get(delivered..).map(<[f32]>::to_vec).unwrap_or_default();
+                        start_ms += delivered as f64 * 1000.0 / VAD_SAMPLE_RATE as f64;
+                    }
 
                     if !speech_samples.is_empty() {
                         let segment = SpeechSegment {
                             samples: speech_samples,
-                            start_timestamp_ms: start_timestamp_ms as f64,
+                            start_timestamp_ms: start_ms,
                             end_timestamp_ms: end_timestamp_ms as f64,
                             confidence: 0.9, // VAD confidence
                         };
 
                         info!("VAD: Completed speech segment: {:.1}ms duration, {} samples",
-                              end_timestamp_ms - start_timestamp_ms, segment.samples.len());
+                              segment.end_timestamp_ms - segment.start_timestamp_ms, segment.samples.len());
 
                         self.speech_segments.push_back(segment);
                     }
@@ -326,6 +422,9 @@ impl ContinuousVadProcessor {
         // Accumulate speech if we're currently in a speech state
         if self.in_speech {
             self.current_speech.extend_from_slice(chunk);
+            if let Some(max) = self.max_segment_samples {
+                self.cut_long_speech(max);
+            }
         }
 
         self.processed_samples += chunk.len();
@@ -694,6 +793,166 @@ mod tests {
             processor.speech_start_sample as f64 / VAD_SAMPLE_RATE as f64,
             processor.processed_samples as f64 / VAD_SAMPLE_RATE as f64,
         );
+    }
+
+    /// Talk with no pause long enough to end an utterance: babble with,
+    /// every `dip_every` seconds, a 150 ms dip to a whisper (the gap between
+    /// two words; the steady tones above stop counting as speech after ~3 s)
+    fn continuous_speech(seconds: f32, dip_every: f32) -> Vec<f32> {
+        let mut audio = babble(seconds, 7);
+        for (i, sample) in audio.iter_mut().enumerate() {
+            if (i as f32 / 16000.0) % dip_every > dip_every - 0.15 {
+                *sample *= 0.02;
+            }
+        }
+        audio
+    }
+
+    fn run_live(audio: &[f32], max_ms: Option<u32>) -> Vec<SpeechSegment> {
+        let mut processor = ContinuousVadProcessor::new(16000, 500).expect("processor");
+        if let Some(ms) = max_ms {
+            processor = processor.with_max_segment_ms(ms);
+        }
+        let mut segments = Vec::new();
+        // in pieces of 100 ms, as the recording hands them on
+        for piece in audio.chunks(1600) {
+            segments.extend(processor.process_audio(piece).expect("process"));
+        }
+        segments.extend(processor.flush().expect("flush"));
+        segments
+    }
+
+    /// The pieces of one utterance follow one another exactly: no sample lost,
+    /// none sent twice, and the timestamps name the same samples
+    fn assert_contiguous(audio: &[f32], segments: &[SpeechSegment]) {
+        let first = (segments[0].start_timestamp_ms * 16.0).round() as usize;
+        let mut joined = Vec::new();
+        for (i, seg) in segments.iter().enumerate() {
+            let start = (seg.start_timestamp_ms * 16.0).round() as usize;
+            assert_eq!(start, first + joined.len(), "piece {i} does not start where the previous one ended");
+            let length = ((seg.end_timestamp_ms - seg.start_timestamp_ms) * 16.0).round() as usize;
+            assert_eq!(length, seg.samples.len(), "piece {i}: timestamps and samples differ");
+            joined.extend_from_slice(&seg.samples);
+        }
+        assert_eq!(joined.as_slice(), &audio[first..first + joined.len()], "the pieces are not the recorded audio");
+    }
+
+    /// Speech-like babble: syllables of 150–300 ms, voiced harmonics shaped
+    /// by changing vowel formants on a wandering pitch, now and then a hiss
+    fn babble(seconds: f32, seed: u64) -> Vec<f32> {
+        let mut state = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let mut rnd = move || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((state >> 33) as f32) / (1u64 << 31) as f32
+        };
+        let total = (seconds * 16000.0) as usize;
+        let mut out = Vec::with_capacity(total);
+        let mut phase = 0.0f32;
+        while out.len() < total {
+            let len = (0.15 + 0.15 * rnd()) * 16000.0;
+            let (f1, f2) = (300.0 + 500.0 * rnd(), 900.0 + 1400.0 * rnd());
+            let base = 100.0 + 120.0 * rnd();
+            let hiss = rnd() < 0.3;
+            for i in 0..len as usize {
+                let t = i as f32 / len;
+                let f0 = base * (1.0 + 0.1 * (t * 3.0).sin());
+                phase += 2.0 * std::f32::consts::PI * f0 / 16000.0;
+                let mut v = 0.0;
+                for h in 1..=25 {
+                    let f = h as f32 * f0;
+                    if f > 4000.0 {
+                        break;
+                    }
+                    let gain = 1.0 / (1.0 + ((f - f1) / 90.0).powi(2)) + 0.6 / (1.0 + ((f - f2) / 140.0).powi(2));
+                    v += gain * (h as f32 * phase).sin();
+                }
+                let env = (std::f32::consts::PI * t).sin().sqrt();
+                let mut sample = 0.12 * env * v;
+                if hiss && t > 0.75 {
+                    sample += 0.08 * (rnd() - rnd());
+                }
+                out.push(sample.clamp(-0.9, 0.9));
+            }
+        }
+        out.truncate(total);
+        out
+    }
+
+    /// 70 s of talk with a gap between words every `dip_every` s, cut at
+    /// `max_ms`: pieces between 3/5 of it and all of it, each cut inside a gap
+    fn check_long_speech(max_ms: u32, dip_every: f32) {
+        let mut audio = vec![0.0f32; 5 * 16000];
+        audio.extend(continuous_speech(70.0, dip_every));
+        audio.extend(vec![0.0f32; 3 * 16000]);
+
+        // as before (and as the batch paths keep it): one block at the pause
+        let whole = run_live(&audio, None);
+        assert_eq!(whole.len(), 1, "the sound must read as one utterance for this test");
+        assert!(whole[0].samples.len() > 69 * 16000);
+
+        let max = max_ms as usize * 16;
+        let pieces = run_live(&audio, Some(max_ms));
+        assert!(pieces.len() >= 70_000 / max_ms as usize, "70 s in pieces of {max_ms} ms: got {}", pieces.len());
+        for (i, seg) in pieces.iter().enumerate() {
+            assert!(seg.samples.len() <= max, "piece {i} is {:.2} s", seg.samples.len() as f64 / 16000.0);
+        }
+        for (i, seg) in pieces[..pieces.len() - 1].iter().enumerate() {
+            assert!(seg.samples.len() >= max * 3 / 5, "piece {i} is only {:.2} s", seg.samples.len() as f64 / 16000.0);
+            // the cut is in a gap between words, not in the middle of one
+            let (at, dip_every) = ((seg.end_timestamp_ms - 5000.0) / 1000.0, dip_every as f64);
+            assert!(at % dip_every > dip_every - 0.15 - 0.001, "piece {i} ends at {at:.3} s, outside a gap");
+        }
+        assert_contiguous(&audio, &pieces);
+        assert_eq!(pieces.last().unwrap().end_timestamp_ms, whole[0].end_timestamp_ms);
+        assert_eq!(pieces[0].start_timestamp_ms, whole[0].start_timestamp_ms);
+    }
+
+    #[test]
+    fn long_speech_without_a_pause_comes_in_short_pieces() {
+        // the app's longest piece: a gap every 1.8 s, so the last 2 s of every piece hold one
+        check_long_speech(LIVE_MAX_SEGMENT_MS, 1.8);
+    }
+
+    #[test]
+    fn long_pieces_are_cut_the_same_way() {
+        check_long_speech(25_000, 2.3);
+    }
+
+    #[test]
+    fn a_recording_stopped_mid_speech_sends_only_the_rest() {
+        let mut audio = vec![0.0f32; 5 * 16000];
+        audio.extend(continuous_speech(60.0, 1.7));
+        let pieces = run_live(&audio, Some(LIVE_MAX_SEGMENT_MS));
+        assert!(pieces.len() >= 3, "got {} pieces", pieces.len());
+        assert_contiguous(&audio, &pieces);
+        assert_eq!(pieces.last().unwrap().end_timestamp_ms, audio.len() as f64 / 16.0, "the rest must reach the end of the recording");
+    }
+
+    #[test]
+    fn short_utterances_are_not_cut() {
+        let audio = generate_test_audio_with_speech(60.0, 16000);
+        let plain = run_live(&audio, None);
+        let capped = run_live(&audio, Some(LIVE_MAX_SEGMENT_MS));
+        assert_eq!(plain.len(), capped.len());
+        for (a, b) in plain.iter().zip(&capped) {
+            assert_eq!(a.samples, b.samples);
+            assert_eq!(a.start_timestamp_ms, b.start_timestamp_ms);
+            assert_eq!(a.end_timestamp_ms, b.end_timestamp_ms);
+        }
+    }
+
+    #[test]
+    fn the_cut_goes_into_the_quietest_window() {
+        let mut piece = vec![0.5f32; 25 * 16000];
+        for s in &mut piece[20 * 16000..20 * 16000 + 1600] {
+            *s = 0.0;
+        }
+        // a quieter spot before the search start does not count
+        for s in &mut piece[3 * 16000..3 * 16000 + 3200] {
+            *s = 0.0;
+        }
+        assert_eq!(quietest_cut(&piece, 15 * 16000), 20 * 16000 + 800);
+        assert_eq!(quietest_cut(&piece[..1000], 0), 1000, "too short to cut");
     }
 
     /// A forced segment's timestamps and samples must describe the same real audio interval.

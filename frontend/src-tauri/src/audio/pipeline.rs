@@ -12,7 +12,7 @@ use super::devices::AudioDevice;
 use super::recording_state::{AudioChunk, AudioError, RecordingState, DeviceType};
 use super::audio_processing::{audio_to_mono, LoudnessNormalizer, NoiseSuppressionProcessor, HighPassFilter};
 use super::echo::EchoCanceller;
-use super::vad::{ContinuousVadProcessor};
+use super::vad::{ContinuousVadProcessor, LIVE_MAX_SEGMENT_MS};
 
 /// How long a silence must last before the VAD closes a speech segment, and
 /// therefore how long the audio clips handed to the ASR engine are.
@@ -23,8 +23,8 @@ use super::vad::{ContinuousVadProcessor};
 /// length. The live path cannot: with continuous audio (e.g. a podcast played
 /// as system audio) a 2000ms redemption keeps one VAD segment open
 /// indefinitely, withholds live transcript emission, and overruns the
-/// accumulated-speech-buffer warning threshold. Bounded live segmentation
-/// during continuous speech is tracked separately in #756.
+/// accumulated-speech-buffer warning threshold. Speech without such a pause
+/// is still handed on in pieces of at most `LIVE_MAX_SEGMENT_MS` (5 s).
 const VAD_REDEMPTION_TIME_MS: u32 = 500;
 
 /// Pairs the microphone and the system channel into windows of the same span.
@@ -839,13 +839,15 @@ impl AudioPipeline {
         // batch value (2000ms, `import.rs`/`retranscription.rs`) was tried here
         // first, but under continuous system audio it kept a VAD segment open
         // indefinitely and withheld live transcript emission, so live and batch
-        // deliberately diverge. Bounded live segments under continuous speech
-        // are tracked in #756.
-        let vad_processor =
-            ContinuousVadProcessor::new(sample_rate, VAD_REDEMPTION_TIME_MS)?;
+        // deliberately diverge. Speech with no such pause is cut into pieces of
+        // at most 5 s at its quietest moment, so the live text keeps up with
+        // someone who talks for minutes on end (it is a draft: speaker
+        // recognition hears the recording again and replaces it).
+        let vad_processor = ContinuousVadProcessor::new(sample_rate, VAD_REDEMPTION_TIME_MS)?
+            .with_max_segment_ms(LIVE_MAX_SEGMENT_MS);
         info!(
-            "VAD-driven pipeline: segments dispatched per speech burst (redemption_time={}ms)",
-            VAD_REDEMPTION_TIME_MS
+            "VAD-driven pipeline: segments dispatched per speech burst (redemption_time={}ms, longest piece {}ms)",
+            VAD_REDEMPTION_TIME_MS, LIVE_MAX_SEGMENT_MS
         );
 
         // Initialize professional audio mixing components
@@ -1248,10 +1250,10 @@ mod tests {
 
     #[test]
     fn test_live_vad_redemption_matches_pro_policy() {
-        // Live uses the established 500ms pause policy; it does not bound
-        // uninterrupted speech. Batch import/retranscription use 2000ms.
-        // See #679 and #756.
+        // Live uses the established 500ms pause policy and cuts uninterrupted
+        // speech at 5 s. Batch import/retranscription use 2000ms. See #679.
         assert_eq!(VAD_REDEMPTION_TIME_MS, 500);
+        assert_eq!(LIVE_MAX_SEGMENT_MS, 5_000);
     }
 
     /// Pieces of both channels as they come: the microphone in pieces of

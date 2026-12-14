@@ -44,7 +44,7 @@ export function PermissionWarning({
       <div className="flex items-start gap-3">
         <AlertTriangle className="h-5 w-5 flex-none mt-0.5 text-[color:var(--muted-text)]" aria-hidden="true" />
         <div className="flex flex-col gap-1 min-w-0">
-          <h2 className="text-[15px] font-bold text-gray-900">{title}</h2>
+          <h2 className="text-[13px] font-bold text-gray-900">{title}</h2>
           <p className="text-sm leading-[1.5] text-[color:var(--muted-text)]">
             {!hasMicrophone
               ? 'Без мікрофона запис не вийде. Перевірте, що мікрофон підключений і що Протокол має до нього доступ.'

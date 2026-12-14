@@ -48,7 +48,7 @@ function Chart({ meetings, trainings }: { meetings: QualityMeeting[]; trainings:
 
   return (
     <section className="learn-card" aria-labelledby="quality-chart-title">
-      <h3 id="quality-chart-title" className="text-[14px] font-semibold text-gray-900">
+      <h3 id="quality-chart-title" className="text-[13px] font-semibold text-gray-900">
         Виправлено слів за нарадами, %
       </h3>
       <div className="flex gap-4 text-xs text-[color:var(--muted-text)]" style={{ marginLeft: 36 }}>
@@ -65,7 +65,7 @@ function Chart({ meetings, trainings }: { meetings: QualityMeeting[]; trainings:
         className="relative"
         style={{ height: 200, marginLeft: 36, marginTop: 14 }}
         role="img"
-        aria-label={`Частка виправлених слів на ${meetings.length} останніх перевірених нарадах; донавчена модель розпізнавала ${tuned} з них`}
+        aria-label={`Частка виправлених слів на останніх перевірених нарадах (${meetings.length}); донавчена модель розпізнавала ${tuned} з них`}
       >
         {ticks.map((v) => (
           <React.Fragment key={v}>
@@ -175,7 +175,7 @@ function Kinds({ meetings }: { meetings: QualityMeeting[] }) {
   const top = Math.max(1, ...rows.map((r) => r.n));
   return (
     <section className="learn-card" aria-labelledby="quality-kinds-title">
-      <h3 id="quality-kinds-title" className="text-[14px] font-semibold text-gray-900">
+      <h3 id="quality-kinds-title" className="text-[13px] font-semibold text-gray-900">
         Що виправляли: {lastText(meetings.length).toLowerCase()}
       </h3>
       {words === 0 ? (

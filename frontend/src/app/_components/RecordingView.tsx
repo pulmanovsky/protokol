@@ -2,12 +2,13 @@
 
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Lock, Video } from 'lucide-react';
+import { Lock, Pause, Video } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
 import { openMeet, participantsText, useMeetLive } from '@/lib/meet';
 import { toast } from '@/lib/notice';
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
 import { useTranscripts } from '@/contexts/TranscriptContext';
-import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { LowPowerNotice } from '@/components/LowPowerNotice';
 import { LevelMeter } from '@/components/audio/LevelMeter';
@@ -15,24 +16,21 @@ import { MuteButton } from '@/components/audio/MuteButton';
 import { useLiveAudioLevels } from '@/hooks/useLiveAudioLevels';
 import { useAudioSources, useMicMute } from '@/lib/audioSources';
 import { lacks, openAccessGuide, useAccess } from '@/lib/access';
-import { useRecordingClock } from '@/lib/recordingClock';
+import { clockText, useRecordingClock } from '@/lib/recordingClock';
 import { recordingService } from '@/services/recordingService';
 
-function formatClock(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const hh = String(Math.floor(s / 3600)).padStart(2, '0');
-  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return `${hh}:${mm}:${ss}`;
-}
-
-/** Active recording time: the core's count, running on by the real clock in between */
+/** Active recording time: the core's count, running on by the real clock in
+ *  between. While the recording is being finished the last time stays (the
+ *  core has no count any more then and answers none); a new recording starts
+ *  from 0:00 */
 function useActiveSeconds(): number {
-  const { isRecording, isPaused, activeDuration } = useRecordingState();
-  const [seconds, setSeconds] = useRecordingClock(isRecording && !isPaused);
+  const { isRecording, isPaused, activeDuration, status } = useRecordingState();
+  const [seconds, setSeconds] = useRecordingClock(isRecording && !isPaused, isRecording ? activeDuration : null);
+  const starting = status === RecordingStatus.STARTING || status === RecordingStatus.IDLE;
   useEffect(() => {
-    setSeconds(isRecording ? activeDuration ?? 0 : 0);
-  }, [activeDuration, isRecording]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (isRecording && activeDuration != null) setSeconds(activeDuration);
+    else if (starting) setSeconds(0);
+  }, [activeDuration, isRecording, starting]); // eslint-disable-line react-hooks/exhaustive-deps
   return seconds;
 }
 
@@ -45,7 +43,7 @@ interface RecordingViewProps {
 
 export function RecordingView({ controls, isProcessingStop, isStopping }: RecordingViewProps) {
   const { transcripts, meetingTitle } = useTranscripts();
-  const { isRecording, isPaused } = useRecordingState();
+  const { isRecording, isPaused, status } = useRecordingState();
   const { selectedDevices } = useConfig();
   const seconds = useActiveSeconds();
   const [glossaryCount, setGlossaryCount] = useState<number | null>(null);
@@ -97,6 +95,16 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
   );
 
   const live = isRecording && !isPaused;
+  // The top row's second line: starting, recording, paused or being finished
+  const finishing = [RecordingStatus.STOPPING, RecordingStatus.PROCESSING_TRANSCRIPTS, RecordingStatus.SAVING].includes(status);
+  const stateText =
+    status === RecordingStatus.STARTING && !isRecording
+      ? 'Запис починається'
+      : finishing || !isRecording
+      ? 'Запис завершується'
+      : isPaused
+      ? 'Запис на паузі'
+      : 'Іде запис';
   const meet = useMeetLive();
   const [audioSources] = useAudioSources();
   const [micMuted, setMicMuted] = useMicMute();
@@ -150,44 +158,46 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
   ];
 
   return (
-    <div className="@container flex-1 min-w-0 h-full flex flex-col gap-4 p-6">
-      <header data-tauri-drag-region data-notice-anchor className="glass-bar flex items-center justify-between gap-4 px-5 py-3 min-h-[64px]">
-        {/* One row: the microphone button is a round icon (its text only in a very wide
-            window), so the title has room; in a narrow window the title gives way */}
-        <div className="flex flex-1 items-center gap-4 min-w-0">
-          <span
-            className={`inline-flex items-center gap-2 h-8 px-3.5 rounded-full text-sm font-bold ${
-              live ? 'bg-[rgba(229,53,43,0.14)] text-[#B3261E] dark:text-[#FF8A80]' : 'bg-[var(--selected)] text-[color:var(--muted-text)]'
-            }`}
-          >
-            <span className={`w-2.5 h-2.5 rounded-full ${live ? 'record-dot shadow-[0_0_0_4px_rgba(229,53,43,0.2)]' : 'bg-gray-400'}`} />
-            {isPaused ? 'Пауза' : 'Запис'}
-          </span>
-          <span data-tauri-drag-region className="text-2xl font-semibold tabular-nums tracking-[-0.3px] text-gray-900">{formatClock(seconds)}</span>
-          <span data-tauri-drag-region className="hidden @[680px]:inline min-w-0 text-lg font-bold text-gray-900 truncate">{meetingTitle || 'Новий запис'}</span>
-        </div>
-        <div className="flex flex-none items-center gap-2">
-          {audioSources.micEnabled && (
-            <MuteButton
-              muted={micMuted}
-              onToggle={toggleMute}
-              disabled={!isRecording}
-              withShortcut
-              className="flex-none w-9 px-0 @[1000px]:w-auto @[1000px]:px-[19px]"
-              labelClassName="hidden @[1000px]:inline"
-            />
-          )}
-          {controls}
-        </div>
-      </header>
+    <div className="@container flex-1 min-w-0 h-full flex flex-col">
+      {/* The same top row as every page: the recording's name, its state, and
+          on the right its time and buttons where the other pages have theirs */}
+      <PageHeader
+        title={meetingTitle || 'Новий запис'}
+        subtitle={stateText}
+        actions={
+          <>
+            <span className="rec-time ctl-36 flex-none" data-live={live} aria-label={`Час запису ${clockText(seconds)}`}>
+              {isPaused
+                ? <Pause className="w-2.5 h-2.5 flex-none fill-current text-[color:var(--muted-text)]" aria-hidden="true" />
+                : <span className={live ? 'sidebar-rec-dot' : 'w-2.5 h-2.5 rounded-full bg-gray-400'} aria-hidden="true" />}
+              {clockText(seconds)}
+            </span>
+            {audioSources.micEnabled && (
+              <MuteButton
+                muted={micMuted}
+                onToggle={toggleMute}
+                disabled={!isRecording}
+                withShortcut
+                className="flex-none w-9 px-0 @[1000px]:w-auto @[1000px]:px-[19px]"
+                labelClassName="hidden @[1000px]:inline"
+              />
+            )}
+            {controls}
+          </>
+        }
+      />
+      <div className="page-pad under-toolbar flex-1 min-h-0 flex flex-col">
 
       {/* Narrow: the live transcript keeps at least 340 pt on top, «Звук» and
           «Після запису» follow under it and the page scrolls; wide: two columns */}
       <div className="flex-1 min-h-0 grid gap-4 overflow-y-auto grid-cols-1 grid-rows-[minmax(340px,1fr)_auto] @[760px]:grid-cols-[minmax(0,1fr)_minmax(240px,300px)] @[760px]:grid-rows-[minmax(0,1fr)]">
         <section aria-label="Стенограма" className="card flex flex-col min-h-0 overflow-hidden">
-          <div className="flex items-baseline justify-between gap-3 px-7 pt-6 pb-2">
+          {/* The live text is a draft: after the recording, speaker recognition
+              hears the whole recording again and replaces every line. One
+              layout at every width: the note under the title, on one line */}
+          <div className="px-7 pt-6 pb-2 min-w-0">
             <h2 className="text-[17px] font-bold text-gray-900">Стенограма наживо</h2>
-            <span className="text-[13px] text-[color:var(--muted-text)]">дослівно, як сказано</span>
+            <p className="mt-0.5 truncate text-[13px] text-[color:var(--muted-text)]">Чернетка: після запису текст буде уточнено</p>
           </div>
           {/* Protokol's Google Meet window: who it sees speaking, or a way to open it
               during the recording */}
@@ -271,6 +281,7 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
             <LowPowerNotice />
           </section>
         </aside>
+      </div>
       </div>
     </div>
   );

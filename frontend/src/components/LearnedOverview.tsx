@@ -45,7 +45,7 @@ export function LearnedOverview({ version }: { version: number }) {
   return (
     <section className="card p-6 flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h2 className="text-[15px] font-bold text-gray-900">Документи й голоси в пам&apos;яті</h2>
+        <h2 className="text-[13px] font-bold text-gray-900">Документи й голоси в пам&apos;яті</h2>
         <p className="text-sm text-[color:var(--muted-text)]">
           Коли секретар виправляє протокол і натискає «Затвердити», програма запам'ятовує, як він оформив кожен виступ: що
           прибрав, що дописав, як сформулював завдання і кого поставив виконавцем. Наступні записи того самого типу програма

@@ -55,7 +55,7 @@ export function GlossaryLearned({ version, onChanged }: { version: number; onCha
   return (
     <section className="card p-6 flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h2 className="text-[15px] font-bold text-gray-900">Вивчено автоматично</h2>
+        <h2 className="text-[13px] font-bold text-gray-900">Вивчено автоматично</h2>
         <p className="text-sm text-[color:var(--muted-text)]">
           Імена, назви та терміни з ваших записів і ваших правок. Розпізнавання пише їх правильно, а
           модель знає, хто є хто. Помилкове можна прибрати.
