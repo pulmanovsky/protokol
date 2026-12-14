@@ -1,41 +1,13 @@
 ---
-name: Feature Request
-about: Suggest an idea for this project
-title: '[FEATURE] '
+name: Пропозиція
+about: Що варто додати або змінити
 labels: enhancement
-assignees: ''
 ---
 
-## Feature Description
-[Provide a clear and concise description of the feature you'd like to see]
+**Не додавайте справжніх записів, стенограм, імен чи знімків екрана справжніх нарад.**
 
-## Problem Statement
-[Describe the problem this feature would solve]
+**Що потрібно**
 
-## Proposed Solution
-[Describe how you envision this feature working]
+**Для чого це потрібно**
 
-## User Story
-As a [type of user],
-I want [goal],
-So that [benefit]
-
-## Acceptance Criteria
-- [ ] Criteria 1
-- [ ] Criteria 2
-- [ ] Criteria 3
-
-## Technical Considerations
-[Any technical details or considerations that should be taken into account]
-
-## Alternatives Considered
-[Describe any alternative solutions or features you've considered]
-
-## Additional Context
-[Add any other context, screenshots, or mockups about the feature request here]
-
-## Checklist
-- [ ] I have searched for similar feature requests
-- [ ] I have provided all required information
-- [ ] I have included any relevant screenshots/mockups
-- [ ] I have described the problem and proposed solution clearly 
+**Як ви робите це зараз**

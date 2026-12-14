@@ -1,14 +1,15 @@
 ---
-name: Bug report
-about: Something does not work
+name: Помилка
+about: Щось не працює
+labels: bug
 ---
 
-**Do not attach real recordings, transcripts, names or screenshots of real meetings.**
+**Не додавайте справжніх записів, стенограм, імен чи знімків екрана справжніх нарад.**
 
-**What happened**
+**Що сталося**
 
-**What was expected**
+**Що мало статися**
 
-**Steps**
+**Кроки**
 
-**Version, macOS, Mac model**
+**Версія програми, macOS, модель Mac**
