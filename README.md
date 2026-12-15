@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-uk-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-uk-light.png">
-    <img src="docs/assets/hero-uk-light.png" alt="Протокол: стенограма наради зі спікерами та часом, яка лишається на вашому Mac" width="100%">
-  </picture>
+  <img src="docs/assets/hero-uk.png" alt="Протокол: стенограма наради зі спікерами та часом у вікні програми на Mac" width="100%">
 </p>
 <p align="center">
   <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/pulmanovsky/protokol?label=%D0%B7%D0%B0%D0%B2%D0%B0%D0%BD%D1%82%D0%B0%D0%B6%D0%B8%D1%82%D0%B8"></a>

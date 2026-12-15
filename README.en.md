@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-en-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-en-light.png">
-    <img src="docs/assets/hero-en-light.png" alt="Protokol: a meeting transcript with speakers and times that stays on your Mac" width="100%">
-  </picture>
+  <img src="docs/assets/hero-en.png" alt="Protokol: a meeting transcript with speakers and times in the app window on a Mac" width="100%">
 </p>
 <p align="center">
   <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/pulmanovsky/protokol?label=download"></a>
