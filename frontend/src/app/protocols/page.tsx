@@ -83,7 +83,6 @@ export default function ProtocolsPage() {
   const { states: recordStates, progress: docProgress } = useRecordStates();
   useEffect(() => refreshRecordStates(), []);
   const statusOf = (m: CurrentMeeting) => recordStatus(m.id, withApproval(recordStates[m.id], m.status), docProgress);
-  const waitingCount = meetings.filter((m) => statusOf(m)?.needsAttention).length;
 
   useEffect(() => {
     if (!menu) return;
@@ -124,10 +123,10 @@ export default function ProtocolsPage() {
     <div className="@container h-full min-w-0 flex flex-col">
       <PageHeader
         title="Записи"
-        subtitle={waitingCount > 0 ? `${countLabel(meetings.length)}, уваги потребують ${waitingCount}` : countLabel(meetings.length)}
+        subtitle={countLabel(meetings.length)}
       />
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-      <div className="page-pad under-toolbar flex flex-col gap-6">
+      <div className="page-pad under-toolbar flex flex-col gap-2.5">
 
         {meetings.length === 0 ? (
           <section className="card px-6 py-12 flex flex-col items-center gap-3 text-center">
@@ -137,64 +136,62 @@ export default function ProtocolsPage() {
           </section>
         ) : (
           <>
-            {/* One row at every width: the filter keeps its size on the right edge,
-                under «Почати запис», and the search field fills the rest up to 12 pt
-                before it, so opening or narrowing the sidebar changes only the
-                field's length, never the gap */}
-            <div className="flex items-center justify-between gap-3">
-              <label className="sidebar-search flex flex-1 min-w-[120px] items-center gap-2 h-7 px-2.5">
-                <SearchIcon className="w-3.5 h-3.5 text-[color:var(--muted-text)] flex-shrink-0" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Пошук за назвою"
-                  aria-label="Пошук за назвою"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
-                />
-                {query && (
-                  <button type="button" onClick={() => setQuery('')} aria-label="Очистити пошук" className="text-[color:var(--muted-text)] hover:text-gray-900">
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </label>
-              <div role="radiogroup" aria-label="Фільтр за статусом" className="segmented flex flex-none gap-0.5">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={filter === f.value}
-                    data-active={filter === f.value}
-                    onClick={() => setFilter(f.value)}
-                    className="segmented-item h-6 px-3 text-[13px]"
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             {/* One row layout at every width, so nothing jumps when the window or
                 the sidebar changes size: the title and, under it, the date and
                 length (and the note of a document being made) take what is left;
                 the status keeps its size on the right */}
             <section aria-label="Список записів" className="card py-2">
+              {/* The search and the filter at the top of the list's card, on its
+                  text line (16 in): the filter keeps its size on the right, the
+                  field fills the rest up to 12 pt before it */}
+              <div className="rec-search-in flex items-center justify-between gap-3">
+                <label className="sidebar-search flex flex-1 min-w-[120px] items-center gap-2 h-7 px-2.5">
+                  <SearchIcon className="w-3.5 h-3.5 text-[color:var(--muted-text)] flex-shrink-0" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Пошук за назвою"
+                    aria-label="Пошук за назвою"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
+                  />
+                  {query && (
+                    <button type="button" onClick={() => setQuery('')} aria-label="Очистити пошук" className="text-[color:var(--muted-text)] hover:text-gray-900">
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </label>
+                <div role="radiogroup" aria-label="Фільтр за статусом" className="segmented flex flex-none gap-0.5">
+                  {FILTERS.map((f) => (
+                    <button
+                      key={f.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={filter === f.value}
+                      data-active={filter === f.value}
+                      onClick={() => setFilter(f.value)}
+                      className="segmented-item h-6 px-3 text-[13px]"
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {grouped.length === 0 && (
-                <p className="px-6 py-6 text-sm text-[color:var(--muted-text)]">
+                <p className="px-4 py-6 text-sm text-[color:var(--muted-text)]">
                   {filter === 'attention' && !query.trim() ? 'Записів, що потребують уваги, немає' : 'Нічого не знайдено'}
                 </p>
               )}
               {grouped.map(({ group, items }) => (
                 <div key={group}>
-                  <h2 className="px-6 pt-3 pb-1 text-xs font-semibold text-[color:var(--muted-text)]">{group}</h2>
+                  <h2 className="px-4 pt-3 pb-1 text-xs font-semibold text-[color:var(--muted-text)]">{group}</h2>
                   <ul>
                     {items.map((m) => (
-                      <li key={m.id} className="group relative px-2">
+                      <li key={m.id} className="group relative px-1.5">
                         <button
                           type="button"
                           onClick={() => open(m)}
@@ -211,7 +208,7 @@ export default function ProtocolsPage() {
                               if (!shown) openMenu(m, x, y);
                             });
                           }}
-                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_188px_32px] gap-4 items-center px-4 rounded-[10px] text-left hover:bg-[var(--hover)]"
+                          className="w-full h-14 grid grid-cols-[minmax(0,1fr)_188px_32px] gap-4 items-center px-2.5 rounded-[10px] text-left hover:bg-[var(--hover)]"
                         >
                           {(() => {
                             const status = statusOf(m);

@@ -153,7 +153,9 @@
        keeps its corner concentric with it */
     --window-radius: 26px;
     --sidebar-inset: 8px;
-    --sidebar-collapsed-w: 80px;
+    /* Narrowed to its icons the panel spans 100 pt of the window: 20 + the
+       window buttons (60) + 20; floating, less its 8 pt insets */
+    --sidebar-collapsed-w: calc(100px - 2 * var(--sidebar-inset));
     /* The open sidebar's width: the user drags its edge (lib/sidebarWidth.ts
        sets --sidebar-saved-w). Never narrower than 180 or wider than 320, and
        never so wide that the content column is narrower than in a 760 pt
@@ -167,6 +169,12 @@
     --card-shadow: 0 1px 2px rgba(20, 30, 60, 0.06), 0 8px 24px rgba(20, 30, 60, 0.06);
     --control-fill: rgba(0, 0, 0, 0.06);
     --control-fill-hover: rgba(0, 0, 0, 0.1);
+    /* Round and wide buttons of the top rows (page and sidebar): macOS 27
+       glass, a light fill with a hairline edge and a highlight on top */
+    --bar-glass: rgba(236, 236, 239, 0.85);
+    --bar-glass-hover: rgba(224, 224, 228, 0.9);
+    --bar-glass-edge: rgba(0, 0, 0, 0.1);
+    --bar-glass-top: rgba(255, 255, 255, 0.7);
     --hairline: rgba(0, 0, 0, 0.08);
     --sidebar-divider: rgba(0, 0, 0, 0.08); /* macOS 27 line: 244 / 225 / 254 */
     --muted-text: #5e5e64;
@@ -256,6 +264,10 @@
     --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
     --control-fill: rgba(255, 255, 255, 0.1);
     --control-fill-hover: rgba(255, 255, 255, 0.16);
+    --bar-glass: rgba(64, 64, 68, 0.8);
+    --bar-glass-hover: rgba(78, 78, 83, 0.85);
+    --bar-glass-edge: rgba(255, 255, 255, 0.12);
+    --bar-glass-top: rgba(255, 255, 255, 0.1);
     --hairline: rgba(255, 255, 255, 0.08);
     --sidebar-divider: rgba(255, 255, 255, 0.15); /* lighter than both sides, as on macOS 27 */
     --muted-text: #a1a1a8;
@@ -396,8 +408,15 @@
      panel toggle sits level with the buttons' centre 26 pt down */
   html[data-sidebar="flush"] {
     --sidebar-inset: 0px;
-    /* the window buttons end 79 pt in: room after the green one */
-    --sidebar-collapsed-w: 92px;
+    /* The system's glass lies under the sidebar (window_shape.rs
+       sidebar_glass): no tint of ours over it */
+    --sidebar-tint: transparent;
+    --sidebar-search-fill: rgba(255, 255, 255, 0.32);
+    --sidebar-search-text: rgba(0, 0, 0, 0.72);
+  }
+  html.dark[data-sidebar="flush"] {
+    --sidebar-search-fill: rgba(0, 0, 0, 0.24);
+    --sidebar-search-text: rgba(255, 255, 255, 0.78);
   }
   html[data-sidebar="flush"] .window-backdrop {
     border-radius: 0;
@@ -405,9 +424,6 @@
   html[data-sidebar="flush"] .sidebar {
     border-radius: 0;
     box-shadow: inset -0.5px 0 0 var(--sidebar-divider);
-  }
-  html[data-sidebar="flush"] .sidebar > .titlebar {
-    height: 52px;
   }
 
   /* The open sidebar's edge can be dragged (components/Sidebar/ResizeHandle.tsx):
@@ -454,6 +470,16 @@
     border-radius: 8px;
     background: var(--selected);
     color: rgb(var(--gray-900));
+  }
+
+  /* In the sidebar the field lies on the glass: its icon and placeholder read
+     over any picture behind the window (contrast 4.5 and more) */
+  .sidebar .sidebar-search {
+    background: var(--sidebar-search-fill, var(--selected));
+  }
+  .sidebar .sidebar-search-icon,
+  .sidebar .sidebar-search input::placeholder {
+    color: var(--sidebar-search-text, var(--muted-text));
   }
 
   .sidebar-search:focus-within {
@@ -635,20 +661,30 @@
 
   /* The two rows at the bottom: «Надіслати звіт…», «Налаштування…» (same metrics as the rows above) */
   .sidebar-foot-row {
-    height: 32px;
+    height: 36px;
     gap: 8px;
     padding: 0 6px 0 8px;
     font-size: 13px;
     color: rgb(var(--gray-800));
   }
 
-  /* The open sidebar's grid, as in Finder and Mail: every row 32
-     high and 2 apart, 12 in from the panel's edges; icons 18 pt with a 1.5
-     line at x 20, text at x 46; the right column (⌘,) ends 8 before the
-     row's edge. The search field is a 28 pt capsule on the same columns: its
-     16 pt glass has the same centre (x 29) as the rows' icons */
+  /* The sidebar on the lines of the page beside it (design 16.12): 20 pt
+     from the window's edges and from its own edge, as the cards; the window
+     buttons and the panel's round toggle on the line 38, as the page's top
+     buttons; the search field (a 36 capsule) starts at 76 with the first
+     card, the rows (36, as every button) 10 under it with no gaps; the last
+     row ends 20 above the window's bottom. Icons 18 pt at x 28, text at 54.
+     Narrowed to its icons (100 pt) the rows keep their heights. */
+  .sidebar > .titlebar {
+    height: calc(76px - var(--sidebar-inset));
+    padding: calc(20px - var(--sidebar-inset)) calc(20px - var(--sidebar-inset)) 0;
+    align-items: flex-start;
+  }
+  .sidebar-body {
+    padding: 0 calc(20px - var(--sidebar-inset)) calc(20px - var(--sidebar-inset));
+  }
   .sidebar-row {
-    height: 32px;
+    height: 36px;
     gap: 8px;
     padding: 0 8px;
     font-size: 13px;
@@ -665,13 +701,22 @@
     font-size: 11px;
     color: var(--muted-text);
   }
+  /* «Сьогодні» with the number of records that need attention, as Mail
+     shows the unread (the list itself is only on «Сьогодні») */
+  .sidebar-count {
+    margin-left: auto;
+    padding-left: 8px;
+    font-size: 13px;
+    color: var(--muted-text);
+    font-variant-numeric: tabular-nums;
+  }
   .sidebar-more {
     padding-left: 34px;
     font-size: 12px;
     color: var(--muted-text);
   }
   .sidebar-search {
-    height: 28px;
+    height: 36px;
     padding: 0 9px;
     gap: 9px;
   }
@@ -694,51 +739,53 @@
     display: none;
   }
 
-  /* «Сьогодні» and «Записи»: the page's margin grows smoothly from 24 to 32
-     as its column widens from 560 to 640 (container units of the page's
-     @container), so nothing steps by 8 while the window or the sidebar is
-     dragged */
+  /* The page's lines (design 16.12, the same on every page): everything
+     20 pt in from the sidebar's edge and from the window's right edge, 10
+     between blocks, 20 under the last one */
   .page-pad {
-    padding: clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px);
-    /* whole points, so text never sits between pixels */
-    padding: round(nearest, clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px), 1px);
+    padding: 0 20px 20px;
   }
 
-  /* A page's top row (PageHeader), in the row of the window buttons as on
-     macOS 27: 52 pt like the unified toolbar, the 36 pt controls centred on
-     the traffic lights (y 26), the title at the content's left edge. The
-     same side padding as .page-pad, so title and content share one edge */
+  /* A page's top row (PageHeader), in the row of the window buttons: 76 pt,
+     the 36 pt controls 20 under the window's top (centre 38, the line of the
+     window buttons) and the first card 20 under them. The title 26 bold with
+     its line 13 beside it on one baseline, at the content's left line; the
+     controls end 16 inside the cards' right edge, on the line of the cards'
+     own buttons. Between controls 10, as between cards. */
   .page-toolbar {
     flex: none;
-    height: 52px;
+    height: 76px;
     display: flex;
-    align-items: center;
-    gap: 16px;
-    padding-inline: clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px);
-    padding-inline: round(nearest, clamp(24px, calc(24px + (100cqw - 560px) * 0.1), 32px), 1px);
+    align-items: flex-start;
+    gap: 10px;
+    padding: 20px 36px 0 20px;
   }
 
   .page-toolbar-title {
     display: flex;
-    flex-direction: column;
-    gap: 1px;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+    height: 36px;
+    padding-top: 2px;
     min-width: 0;
   }
 
-  /* Window title 15 semibold, the line under it 11, as macOS sets them */
+  /* The page's name never gives way; the line beside it does */
   .page-toolbar-title h1 {
-    font-size: 15px;
-    line-height: 18px;
+    flex: none;
+    font-size: 26px;
+    line-height: 32px;
     font-weight: 700;
+    letter-spacing: -0.2px;
     color: rgb(var(--gray-900));
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .page-toolbar-title p {
-    font-size: 11px;
-    line-height: 13px;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 32px;
     color: var(--muted-text);
     white-space: nowrap;
     overflow: hidden;
@@ -750,12 +797,12 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
   }
 
-  /* The page under its top row: 16 pt to the first block */
+  /* The page under its top row: the row's 76 already hold the 20 to the first block */
   .page-pad.under-toolbar {
-    padding-top: 16px;
+    padding-top: 0;
   }
 
   /* Collapsed sidebar icons: one size, one radius */
@@ -5253,6 +5300,9 @@ button[role="switch"][data-state="checked"],
 .sidebar-search {
   border-radius: 14px;
 }
+.sidebar .sidebar-search {
+  border-radius: 18px;
+}
 /* The meeting's step switch sits in the top bar: a 36 pt capsule */
 /* Segmented control (two or three tabs): 28 pt like a macOS segmented
    control, the chosen half a raised light tile in both themes; the step
@@ -5593,14 +5643,14 @@ a:focus-visible,
   font-size: 13px;
 }
 
-/* Collapsed sidebar: rows 32 high across the rail with corner 8, as the
-   rows of the open sidebar; the toggle stays the same 28 circle */
+/* Collapsed sidebar: rows 36 high across the rail with corner 8, as the
+   rows of the open sidebar */
 .icon-btn {
   width: 100%;
-  height: 32px;
+  height: 36px;
   border-radius: 8px;
 }
-/* Its search: the open panel's 28 pt search capsule with only the glass, on
+/* Its search: the open panel's 36 pt search capsule with only the glass, on
    the same row, so the rows under it keep their height */
 .rail-search {
   display: flex;
@@ -5645,4 +5695,340 @@ input:is([type='text'], [type='url'], [type='password'], [type='number'], :not([
 @media (prefers-reduced-motion: reduce) {
   .citadel-mark-moving .citadel-sq-a,
   .citadel-mark-moving .citadel-sq-b { animation-duration: 4s; }
+}
+
+/* ---------- Design 16.12: every page on the lines of «Сьогодні» ----------
+   Agreed on the mockup «Сторінки за правилами «Сьогодні»» (15–16.12): the
+   page's left line 20 pt from the sidebar, the right one 20 from the
+   window's edge; cards 10 apart with their text 16 in; every text button
+   one size, 224 × 36 (the widest label with its icons), an icon alone a 36
+   circle; buttons stand in two columns that end 16 inside the cards' right
+   edge (in a 1059 pt window 565–789 and 799–1023), in the top row as in the
+   cards. Below 840 pt of page the buttons take their own width again. */
+
+/* Round and wide buttons of the top rows: glass */
+.page-toolbar .secondary-button,
+.bar-glass {
+  background: var(--bar-glass);
+  box-shadow: inset 0 0 0 0.5px var(--bar-glass-edge), inset 0 1px 0 var(--bar-glass-top);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  color: rgb(var(--gray-900));
+}
+.page-toolbar .secondary-button:hover,
+.bar-glass:hover {
+  background: var(--bar-glass-hover);
+}
+/* «Почати запис» on the glass: its own edge, no shadow under it */
+.page-toolbar .record-button {
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+/* The sidebar's toggle and, narrowed, its «Розгорнути»: a 36 glass circle */
+.bar-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+}
+
+/* A narrow page keeps the page's name and its buttons; the line beside the
+   name goes rather than be cut to a few letters */
+@container (max-width: 699px) {
+  .page-toolbar .page-toolbar-title p {
+    display: none;
+  }
+}
+
+/* Every text button: 224 × 36, its label centred (doubled class: over the
+   padding a control may set for its own narrow size) */
+.btn-224.btn-224 {
+  width: 224px;
+  min-width: 224px;
+  max-width: 224px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  justify-content: center;
+}
+@container (max-width: 839px) {
+  .btn-224.btn-224 {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0 15px;
+  }
+}
+
+/* «Сьогодні»: four numbers of the week under «Потребують уваги», tiles as in
+   «Словник»; the middle gap is the gap between the two cards under them */
+.today-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.today-stats .memory-tile {
+  padding: 16px;
+}
+.today-stats .memory-tile span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (max-width: 639px) {
+  .today-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Numbers on tiles 22/28, as the meeting's name: the page's name (26) stays
+   the largest text */
+.memory-tile b {
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: -0.3px;
+}
+/* «З календаря» and «Останні записи»: rows of one height (39), so the lines
+   between the rows of the two cards meet */
+.today-row {
+  height: 39px;
+  padding-top: 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+.today-row:last-child {
+  border-bottom: 0;
+}
+
+/* «Записи»: the search and the filter inside the list's card */
+.rec-search-in {
+  padding: 8px 16px 4px;
+}
+
+/* «Календар»: «Записати» only in the row under the pointer or with the
+   keyboard's focus; the place and size stay */
+.cal-record {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.cal-row:hover .cal-record,
+.cal-row:focus-within .cal-record {
+  opacity: 1;
+}
+@media (hover: none) {
+  .cal-record {
+    opacity: 1;
+  }
+}
+
+/* «Словник»: the switch in the buttons' column; the third tile as wide as
+   the column, so its edge is under the switch and «Забути» */
+.dict-switch {
+  width: 224px;
+  padding: 2px;
+  border-radius: 18px;
+}
+.dict-switch button {
+  width: 110px;
+  height: 32px;
+  padding: 0;
+  border-radius: 16px;
+}
+.memory-tiles.dict-tiles {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 240px;
+  gap: 10px;
+}
+@container (max-width: 639px) {
+  .memory-tiles.dict-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+}
+.dict-tiles .memory-tile {
+  padding: 16px;
+}
+.memory-table.dict-table {
+  width: calc(100% - 32px);
+  margin: 0 16px;
+}
+.dict-table th,
+.dict-table td {
+  padding-left: 0;
+}
+.dict-table td {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.dict-table th:last-child,
+.dict-table td:last-child {
+  width: 224px;
+  padding-right: 0;
+  text-align: right;
+}
+.dict-table .memory-forget {
+  width: 224px;
+  height: 36px;
+  border-radius: 18px;
+  font-size: 13px;
+  font-weight: 400;
+  color: rgb(var(--gray-900));
+  background: var(--control-fill);
+}
+.dict-table .memory-forget:hover {
+  background: var(--control-fill-hover);
+}
+@container (max-width: 839px) {
+  .dict-table th:last-child,
+  .dict-table td:last-child,
+  .dict-table .memory-forget {
+    width: auto;
+  }
+  .dict-table .memory-forget {
+    padding: 0 15px;
+  }
+}
+
+/* The meeting's page: the same top row (its name 22, as on «Сьогодні»'s
+   card; it gives way before the line beside it), the switch and the main
+   action in the two columns; under it the tools on the line 76 */
+.protocol-bar .page-toolbar-title h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 22px;
+  letter-spacing: -0.1px;
+}
+.protocol-bar .page-toolbar-title p {
+  flex: none;
+}
+.protocol-bar .step-switch.step-switch-lg {
+  width: 224px;
+  height: 36px;
+  padding: 2px;
+  border-radius: 18px;
+}
+.protocol-bar .step-switch.step-switch-lg button {
+  width: 110px;
+  height: 32px;
+  padding: 0;
+  border-radius: 16px;
+}
+.protocol-main {
+  width: 224px;
+  padding: 0 12px;
+}
+@container (max-width: 640px) {
+  .protocol-bar .step-switch.step-switch-lg {
+    width: auto;
+  }
+  .protocol-bar .step-switch.step-switch-lg button {
+    width: 92px;
+  }
+  .protocol-main {
+    width: 136px;
+  }
+}
+.meeting-pane {
+  padding: 0 20px 20px;
+}
+.meeting-pane .tv-toolbar {
+  height: 46px;
+  padding: 0 16px 10px 0;
+  gap: 10px;
+  align-items: center;
+}
+.meeting-pane .tv-toolbar .tb-sep {
+  display: none;
+}
+.meeting-pane .tv-toolbar .tv-icon {
+  width: 36px;
+  height: 36px;
+}
+/* Everything in the row keeps its size; only «Копіювати» and «Експорт» give way
+   (down to their content) when «Перевірте» needs the room, so nothing is cut */
+.meeting-pane .tv-toolbar > * {
+  flex-shrink: 0;
+}
+.meeting-pane .tv-toolbar > .flex-1 {
+  flex-shrink: 1;
+}
+.meeting-pane .tv-toolbar > .tb-btn:not(.tb-side) {
+  flex-shrink: 1;
+}
+/* «Звірка слів зі звуком… N%» is temporary: it gives way too, with an ellipsis */
+.meeting-pane .tv-toolbar > .tv-aligning {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The two chips («Виправлено автоматично», «У пам'яті») only where the row has room
+   for them beside the 224 buttons; the same facts stay in the text and in «Словник» */
+@container tvbar (max-width: 1100px) {
+  .meeting-pane .tv-chip-auto,
+  .meeting-pane .tv-chip-memory {
+    display: none;
+  }
+}
+@container tvbar (max-width: 1340px) {
+  .meeting-pane .tv-toolbar:has(.tv-queue) .tv-chip-auto,
+  .meeting-pane .tv-toolbar:has(.tv-queue) .tv-chip-memory {
+    display: none;
+  }
+}
+/* «Перевірте: 1 з 3» is a control group: a 36 capsule like the buttons beside it */
+.meeting-pane .tv-toolbar .tv-queue {
+  height: 36px;
+  border-radius: 18px;
+  padding: 0 4px 0 14px;
+  gap: 4px;
+}
+.meeting-pane .tv-toolbar .tv-queue button {
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+}
+.meeting-pane .tv-toolbar .tb-btn:not(.tb-side) {
+  width: 224px;
+  height: 36px;
+  border-radius: 18px;
+  justify-content: center;
+}
+@container tvbar (max-width: 640px) {
+  .meeting-pane .tv-toolbar .tb-btn:not(.tb-side) {
+    width: auto;
+  }
+}
+/* The document's template and language: a 36 icon with its small chevron */
+.meeting-pane .tv-toolbar .tb-btn.tb-side {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  gap: 1px;
+  justify-content: center;
+  border-radius: 18px;
+  background: transparent;
+}
+.meeting-pane .tv-toolbar .tb-btn.tb-side .tb-label {
+  display: none;
+}
+.meeting-pane .tv-toolbar .tb-btn.tb-side .tb-chevron {
+  width: 9px;
+  height: 9px;
+}
+.meeting-pane .tv-toolbar .tb-btn.tb-side:hover:not(:disabled),
+.meeting-pane .tv-toolbar .tb-btn.tb-side[aria-expanded='true'],
+.meeting-pane .tv-toolbar .tb-btn.tb-side[data-state='open'] {
+  background: var(--selected);
+}
+.meeting-pane .tv-surface,
+.meeting-pane .doc-surface {
+  padding: 16px 12px 20px 0;
+}
+.meeting-pane .doc-copy {
+  right: 4px;
+}
+.meeting-pane .tl-top {
+  padding: 0 16px;
 }

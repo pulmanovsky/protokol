@@ -32,6 +32,13 @@ function dayTitle(offset: number, date: Date): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** The days shown, as the page's line: «15–17 грудня», «30 грудня – 1 січня» */
+function daysRange(first: Date, last: Date): string {
+  const long = (d: Date) => d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
+  if (first.getMonth() === last.getMonth()) return `${first.getDate()}–${long(last)}`;
+  return `${long(first)} – ${long(last)}`;
+}
+
 function serviceName(url: string | null): string | null {
   if (!url) return null;
   try {
@@ -104,17 +111,18 @@ export default function CalendarPage() {
 
   return (
     <div className="@container h-full min-w-0 flex flex-col">
-      <PageHeader title="Календар" subtitle="Зустрічі на сьогодні та наступні два дні" />
+      <PageHeader title="Календар" subtitle={daysRange(days[0].date, days[days.length - 1].date)} />
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-      <div className="page-pad under-toolbar flex flex-col gap-6">
-        {/* The calendar's own buttons, under the top row on the right (as the
-            filter on «Записи»): the top row is the same on every page */}
+      <div className="page-pad under-toolbar flex flex-col gap-2.5">
+        {/* The calendar's own buttons over its cards, in the columns of the
+            buttons (16 inside the cards' edge): the top row is the same on
+            every page */}
         {configured && (
-          <div className="flex items-center justify-end gap-2">
-            <button type="button" onClick={() => openSettings('section=meetings')} className="secondary-button ctl-28">
+          <div className="flex items-center justify-end gap-2.5 pr-4">
+            <button type="button" onClick={() => openSettings('section=meetings')} className="secondary-button ctl-36 btn-224">
               Налаштувати календар
             </button>
-            <button type="button" onClick={refresh} disabled={busy} className="secondary-button disabled:opacity-50 ctl-28">
+            <button type="button" onClick={refresh} disabled={busy} className="secondary-button disabled:opacity-50 ctl-36 btn-224">
               <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
               Оновити
             </button>
@@ -127,24 +135,25 @@ export default function CalendarPage() {
             <p className="text-sm text-[color:var(--muted-text)] max-w-md">
               Додайте посилання на календар (iCal) або файл .ics, і тут з’являться ваші зустрічі з кнопкою, щоб приєднатися до дзвінка або записати.
             </p>
-            <button type="button" onClick={() => openSettings('section=meetings')} className="accent-button mt-2 ctl-36">
+            <button type="button" onClick={() => openSettings('section=meetings')} className="accent-button mt-2 ctl-36 btn-224">
               Налаштувати календар
             </button>
           </section>
         ) : (
           days.map(({ offset, date, events }) => (
-            <section key={offset} aria-label={dayTitle(offset, date)} className="flex flex-col gap-2">
-              <h2 className="text-[13px] font-bold text-gray-900">{dayTitle(offset, date)}</h2>
-              <div className="card py-2">
+            // Each day its own card with its name inside, as the cards of «Сьогодні»
+            <section key={offset} aria-label={dayTitle(offset, date)} className="card pt-4 pb-1.5">
+              <h2 className="px-4 pb-1 text-[13px] font-bold text-gray-900">{dayTitle(offset, date)}</h2>
+              <div>
                 {events.length === 0 ? (
-                  <p className="px-6 py-3 text-sm text-[color:var(--muted-text)]">Зустрічей немає</p>
+                  <p className="px-4 py-3 text-sm text-[color:var(--muted-text)]">Зустрічей немає</p>
                 ) : (
                   <ul>
                     {events.map((event) => {
                       const past = new Date(event.end ?? event.start).getTime() < now.getTime();
                       const service = serviceName(event.meeting_url) ?? event.location;
                       return (
-                        <li key={event.uid} className="grid grid-cols-[96px_minmax(0,1fr)_auto] gap-4 items-center px-6 min-h-14 py-2 border-b border-[color:var(--hairline)] last:border-b-0">
+                        <li key={event.uid} className="cal-row grid grid-cols-[96px_minmax(0,1fr)_auto] gap-4 items-center mx-4 min-h-14 py-2.5 border-b border-[color:var(--hairline)] last:border-b-0">
                           <span className={`text-sm tabular-nums ${past ? 'text-[color:var(--muted-text)]' : 'font-semibold text-gray-900'}`}>
                             {formatTime(event.start)}
                             {event.end ? `–${formatTime(event.end)}` : ''}
@@ -156,11 +165,12 @@ export default function CalendarPage() {
                           {past ? (
                             <span className="text-[13px] text-[color:var(--muted-text)]">Минула</span>
                           ) : event.meeting_url ? (
-                            <button type="button" onClick={() => join(event)} className="secondary-button ctl-28">
+                            <button type="button" onClick={() => join(event)} className="secondary-button ctl-36 btn-224">
                               {isMeetUrl(event.meeting_url) ? 'Приєднатися в Протоколі' : 'Відкрити дзвінок'}
                             </button>
                           ) : (
-                            <button type="button" onClick={() => record(event)} className="secondary-button ctl-28">
+                            // Shown in the row under the pointer or with the keyboard's focus
+                            <button type="button" onClick={() => record(event)} className="secondary-button ctl-36 btn-224 cal-record">
                               <span className="w-2 h-2 rounded-full record-dot" aria-hidden="true" />
                               Записати
                             </button>

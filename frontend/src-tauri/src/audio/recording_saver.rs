@@ -38,6 +38,9 @@ pub struct MeetingMetadata {
     pub transcript_file: String,
     pub sample_rate: u32,
     pub status: String,  // "recording", "completed", "error"
+    /// The Google Meet call the app's Meet window was in during the recording
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meet_link: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -287,6 +290,7 @@ impl RecordingSaver {
             transcript_file: "transcripts.json".to_string(),
             sample_rate: 48000,
             status: "recording".to_string(),
+            meet_link: None,
         };
 
         // Write initial metadata.json
@@ -477,6 +481,9 @@ impl RecordingSaver {
         if let (Some(folder), Some(mut metadata)) = (&self.meeting_folder, self.metadata.clone()) {
             metadata.status = "completed".to_string();
             metadata.completed_at = Some(chrono::Utc::now().to_rfc3339());
+            // The Meet call the window was in at any time since this recording started
+            let started_ms = chrono::DateTime::parse_from_rfc3339(&metadata.created_at).map(|t| t.timestamp_millis()).ok();
+            metadata.meet_link = started_ms.and_then(crate::meet::call_link_since);
 
             // Use actual recording duration from RecordingState (more accurate than transcript segments)
             // Falls back to last transcript segment if duration not provided

@@ -8,7 +8,7 @@
  * and one or two plain sentences; the most useful change first.
  */
 
-export type WhatsNewIcon = 'speakers' | 'document' | 'mic' | 'settings' | 'privacy' | 'news' | 'report' | 'flag' | 'server' | 'lock' | 'citadel';
+export type WhatsNewIcon = 'speakers' | 'document' | 'mic' | 'settings' | 'privacy' | 'news' | 'report' | 'flag' | 'server' | 'lock' | 'citadel' | 'chart' | 'video';
 
 export interface WhatsNewItem {
   icon: WhatsNewIcon;
@@ -25,6 +25,37 @@ export interface WhatsNewRelease {
 
 /** Newest first */
 export const RELEASES: WhatsNewRelease[] = [
+  {
+    version: '0.4.29',
+    date: '2026-12-16',
+    items: [
+      {
+        icon: 'news',
+        title: 'Новий вигляд сторінок',
+        text: 'Усі сторінки вирівняно за однією сіткою: однакові відступи, кнопки однакового розміру, більша назва сторінки з датою поруч. Бічна панель і кнопки вікна стоять на тих самих лініях, що й сторінка, також у згорнутому вигляді. На macOS 27 бічна панель зі склом системи, як у Finder.',
+      },
+      {
+        icon: 'chart',
+        title: 'Тиждень на «Сьогодні»',
+        text: 'Плитки показують, скільки нарад і годин записано цього тижня, яку частку слів виправлено в стенограмах і скільки перевіреного мовлення вже є для наступного навчання моделі.',
+      },
+      {
+        icon: 'settings',
+        title: 'Менше повторів',
+        text: 'Записи, що потребують уваги, показано лише на сторінці «Сьогодні», а в бічній панелі стоїть їх кількість. «Останні записи» їх не повторюють. Кнопка запису в календарі з’являється, коли курсор на зустрічі.',
+      },
+      {
+        icon: 'video',
+        title: 'Google Meet угорі',
+        text: 'Рядок для посилання Google Meet на «Сьогодні» прибрано. Кругла кнопка з камерою вгорі відкриває екран Meet, де поле для посилання вже активне.',
+      },
+      {
+        icon: 'citadel',
+        title: 'Посилання на дзвінок у Citadel',
+        text: 'Якщо нараду записано з дзвінка Google Meet у вікні Протоколу, у Citadel разом із документом надсилається посилання на цей дзвінок. Зберігається лише адреса наради, без даних облікового запису. Посилання є в записах, зроблених починаючи з версії 0.4.29.',
+      },
+    ],
+  },
   {
     version: '0.4.28',
     date: '2026-12-16',

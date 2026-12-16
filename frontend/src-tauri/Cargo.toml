@@ -1,6 +1,6 @@
 [package]
 name = "protokol"
-version = "0.4.28"
+version = "0.4.29"
 description = "A Tauri App for meeting minutes"
 authors = ["Sujith S"]
 license = "MIT"
@@ -189,6 +189,8 @@ objc = "0.2.7"
 # Settings → Сповіщення: whether macOS allows notifications
 objc2 = "0.6"
 block2 = "0.6"
+# The frames of the window buttons (window_shape.rs)
+objc2-foundation = "0.3"
 tauri-plugin-log = { version = "2.6.0", features = ["colored"] }
 anyhow = "1.0"
 time = { version = "0.3", features = ["formatting"] }

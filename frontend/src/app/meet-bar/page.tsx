@@ -371,6 +371,9 @@ function StartScreen() {
                 placeholder="abc-defg-hij"
                 autoComplete="off"
                 spellCheck={false}
+                // The link row on «Сьогодні» is gone: a link copied from mail
+                // goes in here at once, ⌘V and Return
+                autoFocus
               />
             </label>
             <button type="submit" className="mstart-btn">

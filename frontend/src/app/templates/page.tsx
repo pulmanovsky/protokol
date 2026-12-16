@@ -27,14 +27,15 @@ export default function GlossaryPage() {
     <div className="@container h-full min-w-0 flex flex-col">
       <PageHeader
         title="Словник"
-        subtitle={tab === 'memory' ? 'Що програма бере з ваших виправлень' : 'Як правильно писати імена, посади та абревіатури'}
+        subtitle={tab === 'memory' ? 'Із виправлень' : 'Як писати імена'}
       />
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-      <div className="page-pad under-toolbar flex flex-col gap-6">
-        {/* The two parts of the dictionary, under the top row on the right (as
-            the filter on «Записи»): the top row is the same on every page */}
-        <div className="flex items-center justify-end">
-          <div className="step-switch flex-none" role="tablist" aria-label="Розділ словника">
+      <div className="page-pad under-toolbar flex flex-col gap-2.5">
+        {/* The two parts of the dictionary over the cards, in the buttons'
+            column (16 inside the cards' edge): the top row is the same on
+            every page */}
+        <div className="flex items-center justify-end pr-4">
+          <div className="step-switch dict-switch flex-none" role="tablist" aria-label="Розділ словника">
             <button type="button" role="tab" aria-selected={tab === 'memory'} data-on={tab === 'memory'} onClick={() => setTab('memory')}>
               Пам&apos;ять
             </button>

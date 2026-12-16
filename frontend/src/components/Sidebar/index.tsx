@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dialog"
 
 import { MessageToast } from '../MessageToast';
-import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT, openAttentionRecords } from '@/lib/meetingEvents';
+import { RENAME_MEETING_EVENT, DELETE_MEETING_EVENT } from '@/lib/meetingEvents';
 import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type RecordStatus } from '@/lib/recordState';
 import { StatusIconOf } from '@/components/RecordStatus';
 import { Input } from '../ui/input';
@@ -30,7 +30,7 @@ import { popupNativeMenu } from '@/lib/nativeMenu';
 import { openFeedback } from '@/lib/feedback';
 import { openSettings } from '@/lib/settingsWindow';
 import { clockText, useRecordingClock } from '@/lib/recordingClock';
-import { plural } from '@/lib/plural';
+import { followSidebarWidth } from '@/lib/sidebarGlass';
 import { SidebarResizeHandle } from './ResizeHandle';
 
 // One grid for every row of the open sidebar (globals.css .sidebar-row):
@@ -40,8 +40,6 @@ const SIDEBAR_STROKE = 1.5;
 /** The recording capsule in the sidebar (time + «Завершити»); off since the top row shows the recording */
 const SIDEBAR_RECORDING = false;
 
-/** Most meetings «Потребують уваги» lists here; the rest are on «Сьогодні» */
-const WAITING_LIMIT = 5;
 
 
 interface SidebarItem {
@@ -473,14 +471,16 @@ const Sidebar: React.FC = () => {
   };
   const isSearchActive = searchQuery.trim().length > 0;
   // «Потребують уваги»: only meetings whose next step is the secretary's (as on «Сьогодні»)
-  const waitingAll = meetingItems.filter(item => statusOf(item.id)?.needsAttention);
-  const waitingItems = waitingAll.slice(0, WAITING_LIMIT);
-  const waitingMore = waitingAll.length - waitingItems.length;
+  const waitingCount = meetingItems.filter(item => statusOf(item.id)?.needsAttention).length;
 
   // The window backdrop leaves a hole of this width for the glass (globals.css .window-backdrop)
   useEffect(() => {
     document.documentElement.style.setProperty('--sidebar-w', isCollapsed ? 'var(--sidebar-collapsed-w)' : 'var(--sidebar-open-w)');
   }, [isCollapsed]);
+
+  // The system's glass under the panel keeps its width (macOS 27)
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => (panelRef.current ? followSidebarWidth(panelRef.current) : undefined), []);
 
   // Exactly one item is highlighted, chosen by the current route
   const navItems = [
@@ -608,12 +608,12 @@ const Sidebar: React.FC = () => {
 
   const renderCollapsed = () => (
     <TooltipProvider>
-      <div className="flex flex-col items-center px-3 pb-3 pt-2 flex-1 min-h-0">
+      <div className="sidebar-body flex flex-col items-center flex-1 min-h-0">
         {/* Its toggle is in the page's top row (PageHeader CollapsedSidebarToggle) */}
         {showRecordingCapsule && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <button type="button" onClick={() => router.push('/')} className="icon-btn mb-3" aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}>
+              <button type="button" onClick={() => router.push('/')} className="icon-btn mb-2.5" aria-label={isPaused ? 'Запис на паузі: відкрити' : 'Іде запис: відкрити'}>
                 {isPaused
                   ? <Pause className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                   : <span className="sidebar-rec-dot" aria-hidden="true" />}
@@ -626,13 +626,13 @@ const Sidebar: React.FC = () => {
         )}
         <Tooltip>
           <TooltipTrigger asChild>
-            <button type="button" onClick={openSearch} className="sidebar-search rail-search no-drag mb-3" aria-label="Пошук у записах">
-              <SearchIcon className="sidebar-search-icon text-gray-500" strokeWidth={SIDEBAR_STROKE} />
+            <button type="button" onClick={openSearch} className="sidebar-search rail-search no-drag mb-2.5" aria-label="Пошук у записах">
+              <SearchIcon className="sidebar-search-icon" strokeWidth={SIDEBAR_STROKE} />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right"><p>Пошук у записах</p></TooltipContent>
         </Tooltip>
-        <nav aria-label="Навігація" className="flex w-full flex-col items-center gap-0.5">
+        <nav aria-label="Навігація" className="flex w-full flex-col items-center">
           {navItems.map(({ id, label, icon: Icon, active, onSelect }) => (
             <Tooltip key={id}>
               <TooltipTrigger asChild>
@@ -650,7 +650,7 @@ const Sidebar: React.FC = () => {
             </Tooltip>
           ))}
         </nav>
-        <div className="mt-auto flex w-full flex-col items-center gap-0.5">
+        <div className="mt-auto flex w-full flex-col items-center">
           <Tooltip>
             <TooltipTrigger asChild>
               <button type="button" onClick={reportProblem} className="icon-btn" aria-label="Надіслати звіт…">
@@ -673,11 +673,11 @@ const Sidebar: React.FC = () => {
   );
 
   const renderExpanded = () => (
-    <div className="flex flex-col flex-1 min-h-0 px-3 pb-3 pt-2">
-      {showRecordingCapsule && <div className="mb-3">{renderNewRecord()}</div>}
+    <div className="sidebar-body flex flex-col flex-1 min-h-0">
+      {showRecordingCapsule && <div className="mb-2.5">{renderNewRecord()}</div>}
 
-      <label className="sidebar-search no-drag flex items-center mb-3">
-        <SearchIcon className="sidebar-search-icon text-gray-500 flex-shrink-0" strokeWidth={SIDEBAR_STROKE} />
+      <label className="sidebar-search no-drag flex items-center mb-2.5">
+        <SearchIcon className="sidebar-search-icon flex-shrink-0" strokeWidth={SIDEBAR_STROKE} />
         <input
           ref={(el) => {
             // Opened from the narrowed panel's search capsule: the field takes the typing
@@ -695,7 +695,7 @@ const Sidebar: React.FC = () => {
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}
-          className="flex-1 min-w-0 bg-transparent text-[13px] outline-none placeholder:text-gray-500"
+          className="flex-1 min-w-0 bg-transparent text-[13px] outline-none"
         />
         {searchQuery && (
           <button type="button" onClick={() => handleSearchChange('')} className="text-gray-500 hover:text-gray-900" aria-label="Очистити пошук">
@@ -705,11 +705,15 @@ const Sidebar: React.FC = () => {
       </label>
 
       {!isSearchActive && (
-        <nav aria-label="Навігація" className="flex flex-col gap-0.5">
+        <nav aria-label="Навігація" className="flex flex-col">
           {navItems.map(({ id, label, icon: Icon, active, onSelect }) => (
             <button key={id} type="button" data-active={active} onClick={onSelect} className="nav-row sidebar-row">
               <Icon className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} />
               <span className="truncate">{label}</span>
+              {/* The records that need attention are listed on «Сьогодні»; here only how many */}
+              {id === 'home' && waitingCount > 0 && (
+                <span className="sidebar-count" aria-label={`Потребують уваги: ${waitingCount}`}>{waitingCount}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -726,24 +730,10 @@ const Sidebar: React.FC = () => {
               {meetingItems.map(item => renderMeetingRow(item, false))}
             </div>
           </>
-        ) : (
-          waitingItems.length > 0 && (
-            <>
-              <span className="sidebar-section">Потребують уваги</span>
-              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-0.5">
-                {waitingItems.map(item => renderMeetingRow(item, false, true))}
-                {waitingMore > 0 && (
-                  <button type="button" onClick={() => openAttentionRecords(router)} className="nav-row sidebar-row sidebar-more">
-                    {`Ще ${waitingMore} ${plural(waitingMore, 'запис', 'записи', 'записів')}`}
-                  </button>
-                )}
-              </div>
-            </>
-          )
-        )}
+        ) : null}
       </div>
 
-      <div className="flex flex-col gap-0.5 pt-2">
+      <div className="flex flex-col pt-2">
         <button type="button" onClick={reportProblem} className="nav-row sidebar-row">
           <Flag className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} aria-hidden="true" />
           <span className="truncate">Надіслати звіт…</span>
@@ -751,7 +741,6 @@ const Sidebar: React.FC = () => {
         <button type="button" onClick={() => openSettings()} className="nav-row sidebar-row">
           <Settings className="sidebar-icon" strokeWidth={SIDEBAR_STROKE} aria-hidden="true" />
           <span className="truncate">Налаштування…</span>
-          <span className="sidebar-key">⌘,</span>
         </button>
       </div>
     </div>
@@ -760,6 +749,7 @@ const Sidebar: React.FC = () => {
   return (
     <>
     <aside
+      ref={panelRef}
       className="sidebar fixed z-40 flex flex-col transition-[width] duration-200"
       style={{ width: isCollapsed ? 'var(--sidebar-collapsed-w)' : 'var(--sidebar-open-w)' }}
     >
@@ -767,9 +757,9 @@ const Sidebar: React.FC = () => {
           With the unified toolbar (window_shape.rs) macOS puts the buttons'
           centre 26 pt from the window top: 8 pt inset + 18 = the strip's centre
           (edge to edge on macOS 27 the strip is 52 high, globals.css) */}
-      <div className="titlebar h-[36px] flex-shrink-0 flex items-center justify-end px-2" data-tauri-drag-region>
+      <div className="titlebar flex-shrink-0 flex justify-end" data-tauri-drag-region>
         {!isCollapsed && (
-          <button type="button" onClick={toggleCollapse} className="no-drag icon-btn-sm" aria-label="Згорнути бічну панель">
+          <button type="button" onClick={toggleCollapse} className="no-drag bar-toggle bar-glass" aria-label="Згорнути бічну панель" title="Згорнути бічну панель">
             <PanelLeft className="w-4 h-4" strokeWidth={SIDEBAR_STROKE} />
           </button>
         )}

@@ -92,7 +92,7 @@ export function MemoryPanel({ version, onChanged }: { version: number; onChanged
   const titleOf = (id?: string | null) => meetings.find((m) => m.id === id)?.title;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-2.5">
       <Dialog open={peopleOpen} onOpenChange={setPeopleOpen}>
         <DialogContent className="flex w-[min(960px,calc(100vw-48px))] max-w-none flex-col gap-0 p-5 pb-2 sm:max-w-none [&>button.absolute]:hidden">
           {/* The same header as «Спікери», so the window has the same size */}
@@ -107,7 +107,7 @@ export function MemoryPanel({ version, onChanged }: { version: number; onChanged
           <SavedSpeakers onChanged={() => { load(); onChanged(); }} onDone={() => setPeopleOpen(false)} />
         </DialogContent>
       </Dialog>
-      <div className="memory-tiles">
+      <div className="memory-tiles dict-tiles">
         <section className="card memory-tile">
           <span className="memory-tile-label">Слова</span>
           <b>{ruleCount}</b>
@@ -132,15 +132,15 @@ export function MemoryPanel({ version, onChanged }: { version: number; onChanged
         </section>
       </div>
 
-      <section className="card p-0 overflow-hidden">
-        <h2 className="px-5 pt-4 pb-2 text-[13px] font-bold">Останні правила</h2>
+      <section className="card pt-4 pb-1 overflow-hidden">
+        <h2 className="px-4 pb-1 text-[13px] font-bold">Останні правила</h2>
         {rows.length === 0 ? (
-          <p className="px-5 pb-5 text-sm text-[color:var(--muted-text)]">
+          <p className="px-4 pb-3 text-sm text-[color:var(--muted-text)]">
             Поки порожньо. Виправте слово в стенограмі з позначкою «Запам&apos;ятати для наступних записів», і правило з&apos;явиться тут.
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="memory-table">
+            <table className="memory-table dict-table">
               <thead>
                 <tr>
                   <th>Почуто → записується</th>

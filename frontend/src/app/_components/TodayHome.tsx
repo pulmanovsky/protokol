@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useRouter } from 'next/navigation';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -10,14 +10,15 @@ import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { lacks, useAccess } from '@/lib/access';
 import { useAudioSources } from '@/lib/audioSources';
 import { PageHeader } from '@/components/PageHeader';
-import { Clock, Link2, Video } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import { isMeetUrl, openCallLink, openMeet, watchCalendarEnd } from '@/lib/meet';
 import { toast } from '@/lib/notice';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
 import { openRecordAt, recordStatus, refreshRecordStates, useRecordStates, withApproval, type NextStep } from '@/lib/recordState';
-import { RecordStatusLine, StatusIconOf } from '@/components/RecordStatus';
+import { StatusIconOf } from '@/components/RecordStatus';
 import { openSettings } from '@/lib/settingsWindow';
 import { openAttentionRecords } from '@/lib/meetingEvents';
+import { TodayStats } from './TodayStats';
 
 interface CalendarStatusLite {
   settings?: { ics_url: string | null };
@@ -44,8 +45,9 @@ function countdown(start: Date, now: Date): { top: string; value: string } {
   const minutes = Math.round((start.getTime() - now.getTime()) / 60000);
   if (minutes <= 0) return { top: 'ЗАРАЗ', value: formatTime(start.toISOString()) };
   if (minutes < 60) return { top: 'ЧЕРЕЗ', value: `${minutes} хв` };
+  // «21 год» does not fit the 64 pt tile: from 10 hours on, the day and the time
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return { top: 'ЧЕРЕЗ', value: `${hours} год` };
+  if (hours < 10) return { top: 'ЧЕРЕЗ', value: `${hours} год` };
   return { top: start.toLocaleDateString('uk-UA', { weekday: 'short' }).toUpperCase(), value: formatTime(start.toISOString()) };
 }
 
@@ -114,8 +116,6 @@ export function TodayHome() {
     [events, now],
   );
 
-  const recent = meetings.slice(0, RECENT_LIMIT);
-
   // What each record needs next; «Потребують уваги» holds those waiting for the secretary
   const { states: recordStates, progress: docProgress } = useRecordStates();
   useEffect(() => refreshRecordStates(), []);
@@ -123,6 +123,8 @@ export function TodayHome() {
   const waiting = meetings
     .map((meeting) => ({ meeting, status: statusOf(meeting) }))
     .filter((x): x is { meeting: CurrentMeeting; status: NonNullable<ReturnType<typeof statusOf>> } => !!x.status?.needsAttention);
+  // «Останні записи»: the latest records that are not already in «Потребують уваги»
+  const recent = meetings.filter((meeting) => !statusOf(meeting)?.needsAttention).slice(0, RECENT_LIMIT);
   const openRecord = (meeting: CurrentMeeting, step: NextStep) => {
     setCurrentMeeting({ id: meeting.id, title: meeting.title });
     openRecordAt(router.push, meeting.id, step);
@@ -147,67 +149,16 @@ export function TodayHome() {
     openMeet(url, title).catch((error) => toast.error(`${error}`));
   };
 
-  // A Google Meet link from mail or a messenger: pasted here, it opens in
-  // Protokol's Meet window instead of a browser (where the recording would
-  // have no participants' names)
-  const [meetLink, setMeetLink] = useState('');
-  const [joining, setJoining] = useState(false);
-  const joinByLink = async (e: FormEvent) => {
-    e.preventDefault();
-    const target = meetLink.trim();
-    if (!target || joining) return;
-    setJoining(true);
-    try {
-      await invoke('meet_go', { target, title: null });
-      setMeetLink('');
-    } catch (error) {
-      toast.error(typeof error === 'string' ? error : 'Не вдалося відкрити нараду');
-    } finally {
-      setJoining(false);
-    }
-  };
-
-  const today = now.toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' });
+  // Short, so it fits beside the name and the buttons: «вт, 15 грудня»
+  const today = now.toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'long' });
 
   return (
     <div className="@container flex-1 min-w-0 h-full flex flex-col">
       <PageHeader title="Сьогодні" subtitle={today} />
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-      <div className="page-pad under-toolbar flex flex-col gap-6">
-
-        <form onSubmit={joinByLink} className="card flex items-center gap-2.5 py-2 pl-4 pr-2">
-          <Link2 className="w-4 h-4 flex-none text-[color:var(--muted-text)]" aria-hidden="true" />
-          <label htmlFor="today-meet-link" className="sr-only">
-            Посилання на нараду Google Meet
-          </label>
-          <input
-            id="today-meet-link"
-            value={meetLink}
-            onChange={(e) => setMeetLink(e.target.value)}
-            placeholder="Посилання на нараду Google Meet"
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            className="flex-1 min-w-0 h-9 bg-transparent text-[13px] outline-none placeholder:text-[color:var(--muted-text)]"
-          />
-          {/* Google Meet without a link (its start screen), beside joining by one;
-              in a narrow page only its icon */}
-          <button
-            type="button"
-            onClick={() => joinInApp(null)}
-            title="Відкрити Google Meet (⇧⌘G)"
-            aria-label="Google Meet"
-            className="secondary-button ctl-28 flex-none w-7 px-0 @[640px]:w-auto @[640px]:px-[15px]"
-          >
-            <Video className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden @[640px]:inline">Google Meet</span>
-          </button>
-          <button type="submit" disabled={!meetLink.trim() || joining} className="accent-button flex-none disabled:opacity-50 ctl-28">
-            <span className="@[640px]:hidden">Приєднатися</span>
-            <span className="hidden @[640px]:inline">Приєднатися в Протоколі</span>
-          </button>
-        </form>
+      {/* The page fills the window: the two bottom cards reach down to 20 from its edge
+          (the same 20 as beside them); a longer page scrolls as before */}
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col">
+      <div className="page-pad under-toolbar flex-1 flex flex-col gap-2.5">
 
         {!isChecking && (!hasMicrophone || !hasSystemAudio) && (
           <PermissionWarning
@@ -223,11 +174,11 @@ export function TodayHome() {
         )}
 
         {next && (
-          <section aria-label="Наступна зустріч" className="card p-6 flex items-center justify-between gap-6 flex-wrap">
+          <section aria-label="Наступна зустріч" className="card p-4 flex items-center justify-between gap-4 flex-wrap">
             <div className="flex items-center gap-4 min-w-0">
               <div className="w-16 h-16 rounded-[10px] bg-[var(--system-fill)] flex flex-col items-center justify-center flex-shrink-0">
                 <span className="text-[11px] font-bold text-[color:var(--muted-text)]">{countdown(new Date(next.start), now).top}</span>
-                <span className="text-xl font-bold leading-tight text-gray-900 tabular-nums">{countdown(new Date(next.start), now).value}</span>
+                <span className="text-xl font-bold leading-tight text-gray-900 tabular-nums whitespace-nowrap">{countdown(new Date(next.start), now).value}</span>
               </div>
               <div className="flex flex-col gap-1 min-w-0">
                 <span className="text-[13px] font-semibold text-[color:var(--muted-text)]">Наступна зустріч</span>
@@ -240,19 +191,20 @@ export function TodayHome() {
               </div>
             </div>
             {/* A call is only joined here: the recording is offered once the call
-                starts and begins only when «Почати запис» is pressed */}
+                starts and begins only when «Почати запис» is pressed. The page's
+                one blue button */}
             <div className="flex gap-2.5 flex-wrap">
               {next.meeting_url && isMeetUrl(next.meeting_url) ? (
-                <button type="button" onClick={() => joinInApp(next.meeting_url, next.title)} className="accent-button ctl-28">
+                <button type="button" onClick={() => joinInApp(next.meeting_url, next.title)} className="accent-button ctl-36 btn-224">
                   Приєднатися в Протоколі
                 </button>
               ) : next.meeting_url ? (
-                <button type="button" onClick={() => openCall(next)} className="accent-button ctl-28">
+                <button type="button" onClick={() => openCall(next)} className="accent-button ctl-36 btn-224">
                   Відкрити дзвінок
                 </button>
               ) : (
-                <button type="button" onClick={() => recordEvent(next)} className="record-button ctl-28">
-                  <span className="w-2 h-2 rounded-full bg-white" aria-hidden="true" />
+                <button type="button" onClick={() => recordEvent(next)} className="record-button ctl-36 btn-224">
+                  <span className="w-2.5 h-2.5 rounded-full bg-white" aria-hidden="true" />
                   Записати цю зустріч
                 </button>
               )}
@@ -261,7 +213,7 @@ export function TodayHome() {
         )}
 
         {waiting.length > 0 && (
-          <section aria-labelledby="attention-title" className="card px-5 pt-4 pb-1 flex flex-col">
+          <section aria-labelledby="attention-title" className="card px-4 pt-4 pb-1 flex flex-col">
             <div className="flex items-baseline justify-between gap-3 mb-1">
               <h2 id="attention-title" className="text-[13px] font-bold text-gray-900">Потребують уваги</h2>
               {waiting.length > ATTENTION_LIMIT && (
@@ -271,7 +223,7 @@ export function TodayHome() {
               )}
             </div>
             <div className="attention-list">
-            {waiting.slice(0, ATTENTION_LIMIT).map(({ meeting, status }, index) => {
+            {waiting.slice(0, ATTENTION_LIMIT).map(({ meeting, status }) => {
               const read = recordStates[meeting.id]?.read ?? null;
               const duration = formatDuration(meeting.durationSeconds);
               return (
@@ -315,7 +267,7 @@ export function TodayHome() {
                     <button
                       type="button"
                       onClick={() => openRecord(meeting, status.action!.step)}
-                      className={`${index === 0 ? 'accent-button' : 'secondary-button'} attention-action ctl-28`}
+                      className="secondary-button attention-action ctl-36 btn-224"
                     >
                       {status.action.label}
                     </button>
@@ -327,9 +279,12 @@ export function TodayHome() {
           </section>
         )}
 
-        {/* Side by side only where both cards have room (the content's width, not the window's) */}
-        <div className="grid gap-4 grid-cols-1 @[760px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]">
-          <section aria-label="З календаря" className="card px-5 py-4 flex flex-col">
+        {meetings.length > 0 && <TodayStats meetings={meetings} now={now} />}
+
+        {/* Two equal cards side by side where both have room (the content's
+            width, not the window's) */}
+        <div className="flex-1 grid gap-2.5 grid-cols-1 @[640px]:grid-cols-2">
+          <section aria-label="З календаря" className="card p-4 flex flex-col min-w-0">
             <h2 className="text-[13px] font-bold text-gray-900 mb-2">З календаря</h2>
             {todayEvents.length === 0 ? (
               calendarSet ? (
@@ -337,7 +292,7 @@ export function TodayHome() {
               ) : (
                 <div className="flex flex-col items-start gap-2 py-2">
                   <p className="text-sm text-[color:var(--muted-text)]">Календар не підключено. Зустрічі з нього з’являться тут із кнопкою запису.</p>
-                  <button type="button" onClick={() => openSettings('section=meetings')} className="secondary-button ctl-28">
+                  <button type="button" onClick={() => openSettings('section=meetings')} className="secondary-button ctl-36 btn-224">
                     Підключити календар
                   </button>
                 </div>
@@ -347,7 +302,7 @@ export function TodayHome() {
                 const past = new Date(event.end ?? event.start).getTime() < now.getTime();
                 const isNext = next?.uid === event.uid;
                 return (
-                  <div key={event.uid} className="flex gap-3.5 py-2.5 border-b border-[color:var(--hairline)] last:border-b-0">
+                  <div key={event.uid} className="today-row flex gap-3.5">
                     <span className={`w-12 text-sm tabular-nums ${isNext ? 'font-bold text-gray-900' : 'text-[color:var(--muted-text)]'}`}>
                       {formatTime(event.start)}
                     </span>
@@ -360,7 +315,7 @@ export function TodayHome() {
             )}
           </section>
 
-          <section aria-label="Останні записи" className="card px-5 py-4 flex flex-col min-w-0">
+          <section aria-label="Останні записи" className="card p-4 flex flex-col min-w-0">
             <h2 className="text-[13px] font-bold text-gray-900 mb-2">Останні записи</h2>
             {recent.length === 0 ? (
               <p className="py-2 text-sm text-[color:var(--muted-text)]">Ще немає записів</p>
@@ -373,16 +328,13 @@ export function TodayHome() {
                     setCurrentMeeting({ id: meeting.id, title: meeting.title });
                     router.push(`/meeting-details?id=${meeting.id}`);
                   }}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 items-baseline py-2.5 text-left border-b border-[color:var(--hairline)] last:border-b-0 hover:opacity-80"
+                  className="today-row grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 items-baseline content-start text-left hover:opacity-80"
                 >
-                  {/* Title and date on the first line, the state on the second: a row
-                      never runs past the card, whatever the width */}
-                  <span className="text-[13px] font-semibold text-gray-900 truncate">{meeting.title}</span>
-                  <span className="text-[12px] text-[color:var(--muted-text)] whitespace-nowrap">{meetingDate(meeting.createdAt, now)}</span>
-                  {(() => {
-                    const status = statusOf(meeting);
-                    return status ? <RecordStatusLine status={status} className="col-span-2 text-[12px]" /> : null;
-                  })()}
+                  {/* One line, as the rows of «З календаря» beside it: the name as
+                      plain as theirs, the date in the size of their time. No state:
+                      the records that need something are in «Потребують уваги» */}
+                  <span className="text-[13px] text-gray-900 truncate">{meeting.title}</span>
+                  <span className="text-[13px] text-[color:var(--muted-text)] whitespace-nowrap">{meetingDate(meeting.createdAt, now)}</span>
                 </button>
               ))
             )}

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { AudioLines, FileText, Flag, Lock, Mic, Send, Settings2, Shield, Sparkles, Users, type LucideIcon } from 'lucide-react';
+import { AudioLines, FileText, Flag, Lock, Mic, Send, Settings2, Shield, Sparkles, Users, type LucideIcon, BarChart3, Video } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { CitadelMark } from '@/components/MeetingDetails/CitadelSendSheet';
@@ -20,6 +20,8 @@ const ICONS: Record<WhatsNewIcon, LucideIcon | ComponentType<{ className?: strin
   server: Send,
   lock: Lock,
   citadel: CitadelMark,
+  chart: BarChart3,
+  video: Video,
 };
 
 /** A little after launch, so the window is drawn first; then again while another window is in the way */

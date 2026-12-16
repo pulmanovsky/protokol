@@ -953,6 +953,7 @@ pub fn run() {
             settings_window::open_settings_window,
             settings_window::show_main_window,
             window_shape::window_shape,
+            window_shape::sidebar_glass_width,
             window_theme::api_remember_theme,
             report::api_report_dropped_image,
             report::api_report_save,

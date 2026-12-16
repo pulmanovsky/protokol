@@ -1,4 +1,4 @@
-//! «Надіслати в Citadel»: a held meeting filed into the unit's Citadel, with
+//! «Надіслати в Citadel»: a held meeting filed into the organisation's Citadel, with
 //! what each person said (Citadel Integration API 1.0).
 //!
 //! Nothing goes until the address, the key id and the secret are entered in
@@ -653,6 +653,8 @@ pub struct Preview {
     pub title: String,
     pub started_at: String,
     pub ended_at: String,
+    /// The Google Meet call of the recording, when it was made in the app's Meet window
+    pub link: Option<String>,
     pub people: Vec<PersonView>,
     /// Blocks that do not go: an unnamed voice or a name not confirmed
     pub skipped: Vec<String>,
@@ -770,6 +772,15 @@ async fn times(pool: &SqlitePool, meeting_id: &str, created: &str, folder: Optio
     }
 }
 
+/// The recording's Google Meet call, as the recording saved it (only a meeting's own address goes)
+fn meet_link_of(folder: &str) -> Option<String> {
+    let text = fs::read_to_string(Path::new(folder).join("metadata.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let link = v.get("meet_link")?.as_str()?.trim();
+    let code = link.strip_prefix("https://meet.google.com/")?;
+    crate::meet::links::is_meeting_code(code).then(|| link.to_string())
+}
+
 async fn send_view(pool: &SqlitePool, meeting_id: &str) -> Option<SendView> {
     sqlx::query_as::<_, (String, Option<String>, Option<String>, Option<i64>, Option<String>)>(
         "SELECT state, sent_at, next_try_at, kept_as_edited, last_error FROM citadel_sends WHERE meeting_id = ?",
@@ -796,6 +807,7 @@ pub async fn preview(pool: &SqlitePool, meeting_id: &str, blocks: &[Block], me: 
         title,
         started_at: local(started),
         ended_at: local(ended),
+        link: folder.as_deref().and_then(meet_link_of),
         people,
         skipped,
         sent: send_view(pool, meeting_id).await,
@@ -819,6 +831,8 @@ struct MeetingOut<'a> {
     title: String,
     started_at: &'a str,
     ended_at: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<&'a str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     dry_run: bool,
     people: Vec<PersonOut<'a>>,
@@ -840,6 +854,7 @@ fn body(p: &Preview, external_id: &str, dry_run: bool) -> Result<Vec<u8>, String
         title: clip(if p.title.trim().is_empty() { "Нарада" } else { p.title.trim() }, MAX_TITLE),
         started_at: &p.started_at,
         ended_at: &p.ended_at,
+        link: p.link.as_deref(),
         dry_run,
         people: p
             .people
@@ -1315,6 +1330,7 @@ mod tests {
             title: "Нарада".into(),
             started_at: "2026-12-14T18:00:00+02:00".into(),
             ended_at: "2026-12-14T18:45:00+02:00".into(),
+            link: None,
             problems: meeting_problems(&people),
             people,
             skipped: vec![],
@@ -1336,6 +1352,11 @@ mod tests {
         assert_eq!(v["people"][0]["text"], "– Зроблено.");
         assert!(v["people"][0].get("email").is_none());
         assert!(v.get("dry_run").is_none());
+        assert!(v.get("link").is_none());
+        let mut with = preview_of(p.people.clone());
+        with.link = Some("https://meet.google.com/abc-defg-hij".into());
+        let w: serde_json::Value = serde_json::from_slice(&body(&with, "x", false).unwrap()).unwrap();
+        assert_eq!(w["link"], "https://meet.google.com/abc-defg-hij");
         let dry: serde_json::Value = serde_json::from_slice(&body(&p, "x", true).unwrap()).unwrap();
         assert_eq!(dry["dry_run"], true);
     }

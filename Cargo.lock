@@ -5245,7 +5245,7 @@ dependencies = [
 
 [[package]]
 name = "protokol"
-version = "0.4.28"
+version = "0.4.29"
 dependencies = [
  "age",
  "anyhow",
@@ -5285,6 +5285,7 @@ dependencies = [
  "nnnoiseless",
  "objc",
  "objc2",
+ "objc2-foundation",
  "once_cell",
  "ort",
  "rand 0.8.6",

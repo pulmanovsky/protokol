@@ -929,7 +929,7 @@ export default function PageContent({
         review={reviewProgress}
         onCheck={showFirstUnread}
       />
-      <div className="flex flex-1 min-h-0 min-w-0 flex-col gap-3 px-3 pb-3">
+      <div className="meeting-pane flex flex-1 min-h-0 min-w-0 flex-col gap-3">
       {askUnchecked && reviewProgress && (
         <UncheckedQuestion
           percent={readPercent(reviewProgress)}

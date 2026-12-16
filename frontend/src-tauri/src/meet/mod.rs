@@ -753,6 +753,12 @@ async fn push<R: Runtime>(app: AppHandle<R>, webview: Webview<R>, report: serde_
         f.write_all(format!("{line}\n").as_bytes()).map_err(|e| e.to_string())?;
     }
 
+    if report.get("inCall").and_then(|v| v.as_bool()) == Some(true) {
+        if let Ok(url) = webview.url() {
+            note_call_link(url.as_str());
+        }
+    }
+
     // A short line in the app log now and then, to follow a meeting from the log
     let n = {
         let mut c = REPORTS.lock().unwrap();
@@ -781,6 +787,29 @@ async fn push<R: Runtime>(app: AppHandle<R>, webview: Webview<R>, report: serde_
         on_landing(&app);
     }
     Ok(live::on_report(&app, &report).await)
+}
+
+/// The meeting the Meet window was last in a call on («https://meet.google.com/abc-defg-hij»,
+/// nothing else of the address) and when it was last seen there (ms since 1970)
+static CALL_LINK: Mutex<Option<(String, i64)>> = Mutex::new(None);
+
+/// Only a meeting's own address is kept: the code, never its query (account, sign-in)
+fn call_link_of(url: &str) -> Option<String> {
+    let u = links::meet_link(url)?;
+    let code = u.path().trim_start_matches('/').trim_start_matches("meet/").to_ascii_lowercase();
+    links::is_meeting_code(&code).then(|| format!("https://meet.google.com/{code}"))
+}
+
+fn note_call_link(url: &str) {
+    if let Some(link) = call_link_of(url) {
+        *CALL_LINK.lock().unwrap() = Some((link, chrono::Utc::now().timestamp_millis()));
+    }
+}
+
+/// The Google Meet call the window was in at or after `from_ms` (a recording's
+/// start): kept with the recording, Citadel gets it as the meeting's link
+pub fn call_link_since(from_ms: i64) -> Option<String> {
+    CALL_LINK.lock().unwrap().as_ref().filter(|(_, at)| *at >= from_ms).map(|(l, _)| l.clone())
 }
 
 /// The Meet window as the last report saw it: in a call, page shown or
@@ -1144,5 +1173,19 @@ mod throttle_tests {
         assert!(first_in_a_while("throttle-test-a.example"));
         assert!(!first_in_a_while("throttle-test-a.example"));
         assert!(first_in_a_while("throttle-test-b.example"));
+    }
+}
+
+#[cfg(test)]
+mod call_link_tests {
+    use super::call_link_of;
+
+    #[test]
+    fn only_the_meeting_code_is_kept() {
+        assert_eq!(call_link_of("https://meet.google.com/abc-defg-hij?authuser=1&hs=122").as_deref(), Some("https://meet.google.com/abc-defg-hij"));
+        assert_eq!(call_link_of("https://meet.google.com/ABC-DEFG-HIJ").as_deref(), Some("https://meet.google.com/abc-defg-hij"));
+        assert_eq!(call_link_of("https://meet.google.com/"), None);
+        assert_eq!(call_link_of("https://meet.google.com/landing"), None);
+        assert_eq!(call_link_of("https://example.com/abc-defg-hij"), None);
     }
 }

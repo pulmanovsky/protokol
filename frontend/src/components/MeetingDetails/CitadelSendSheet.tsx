@@ -53,6 +53,8 @@ interface Preview {
   title: string;
   startedAt: string;
   endedAt: string;
+  /** The recording's Google Meet call, sent as the meeting's link */
+  link: string | null;
   people: Person[];
   skipped: string[];
   problems: string[];
@@ -220,6 +222,7 @@ export function CitadelSendSheet({ meetingId, open, onOpenChange, getMarkdown }:
             <p className="text-[12px] text-[color:var(--muted-text)]">
               {preview.title} · {new Date(preview.startedAt).toLocaleDateString('uk-UA')} {timeOnly(preview.startedAt)}–{timeOnly(preview.endedAt)} ·{' '}
               {preview.people.length} {preview.people.length === 1 ? 'людина' : preview.people.length > 1 && preview.people.length < 5 ? 'людини' : 'людей'}
+              {preview.link ? ` · ${preview.link.replace('https://', '')}` : ''}
             </p>
             <div className="min-h-0 flex-1 overflow-y-auto rounded-[10px] bg-[var(--card-bg)]">
               {preview.people.map((p) => (
