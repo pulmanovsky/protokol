@@ -26,6 +26,17 @@ export interface WhatsNewRelease {
 /** Newest first */
 export const RELEASES: WhatsNewRelease[] = [
   {
+    version: '0.4.28',
+    date: '2026-12-16',
+    items: [
+      {
+        icon: 'mic',
+        title: 'Запис завершується без очікування',
+        text: 'Якщо новий запис почато, поки програма ще визначає спікерів попередньої наради, чернетка наживо більше не відстає, а завершення запису не затримується на кілька хвилин.',
+      },
+    ],
+  },
+  {
     version: '0.4.27',
     date: '2026-12-15',
     items: [

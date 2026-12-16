@@ -128,8 +128,9 @@ pub struct WhisperEngine {
     active_downloads: Arc<Mutex<HashMap<String, Arc<ActiveDownload>>>>,
     /// One piece of sound at a time: whisper.cpp is not safe with one loaded
     /// model used by two threads at once (whisper.h), and a recording's live
-    /// text can run while the speakers of the previous one are recognised
-    hearing: Arc<tokio::sync::Mutex<()>>,
+    /// text can run while the speakers of the previous one are recognised.
+    /// The live text goes first (`hearing.rs`)
+    hearing: Arc<super::hearing::Hearing>,
     #[cfg(test)]
     download_state_test_hook: std::sync::Mutex<Option<Arc<DownloadStateTestHook>>>,
 }
@@ -246,7 +247,7 @@ impl WhisperEngine {
             // Performance optimization: reduce logging frequency
             transcription_count: Arc::new(RwLock::new(0)),
             active_downloads: Arc::new(Mutex::new(HashMap::new())),
-            hearing: Arc::new(tokio::sync::Mutex::new(())),
+            hearing: Arc::new(super::hearing::Hearing::default()),
             #[cfg(test)]
             download_state_test_hook: std::sync::Mutex::new(None),
         };
@@ -767,7 +768,13 @@ impl WhisperEngine {
         let (num_segments, state) = {
             // let _suppressor = crate::whisper_engine::StderrSuppressor::new();
 
-            let _one_at_a_time = self.hearing.lock().await;
+            // A live piece (no word times wanted) goes before passes that
+            // can wait: the speakers step, a second hearing
+            let _one_at_a_time = if want_words || again {
+                self.hearing.background().await
+            } else {
+                self.hearing.live().await
+            };
             let mut state = ctx.create_state()?;
             state.full(params, &audio_data)?;
             log_detected_language(&state, auto_detect);
@@ -962,7 +969,7 @@ impl WhisperEngine {
             log::info!("Starting transcription #{} of {} samples ({:.1}s duration)",
                       transcription_count, audio_data.len(), duration_seconds);
         }
-        let _one_at_a_time = self.hearing.lock().await;
+        let _one_at_a_time = self.hearing.background().await;
         let mut state = ctx.create_state()?;
         state.full(params, &audio_data)?;
         log_detected_language(&state, auto_detect);

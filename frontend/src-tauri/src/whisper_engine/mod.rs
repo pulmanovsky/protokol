@@ -10,4 +10,6 @@ pub use commands::*;
 // pub use stderr_suppressor::*;
 
 mod dtw_eval;
+mod hearing;
+mod hearing_eval;
 mod concurrency_eval;
