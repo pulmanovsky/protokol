@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { Check, Pause, Play, Search } from 'lucide-react';
 import { toast } from '@/lib/notice';
-import { confirmNative } from '@/lib/confirm';
+import { confirmDelete } from '@/lib/confirm';
 import { plural } from '@/lib/plural';
 import { speakerColorMap } from '@/lib/speakerColors';
 import { Switch } from '@/components/ui/switch';
@@ -240,7 +240,7 @@ export function SavedSpeakers({ onChanged, onDone, focus }: { onChanged?: () => 
     if (names.length === 0) return;
     const title = names.length === 1 ? `Забути «${names[0]}»?` : `Забути ${names.length} ${plural(names.length, 'людину', 'людей', 'людей')}?`;
     const list = names.length > 1 ? `${names.map((n) => `«${n}»`).join(', ')}\n\n` : '';
-    const ok = await confirmNative(
+    const ok = await confirmDelete(
       title,
       `${list}Голоси більше не впізнаються в нових записах, імена не пропонуються в підказках. Наявні стенограми та документи залишаються без змін.`,
       'Забути',

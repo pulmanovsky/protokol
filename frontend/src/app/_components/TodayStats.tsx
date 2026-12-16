@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
+import { recordedTime, shortTime } from '@/lib/recordedTime';
 import { MIN_HOURS, STATUS_CHANGED, loadStatus, num, type Quality, type QualityMeeting, type Status } from '@/lib/learning';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -40,10 +41,10 @@ function Tile({ label, value, lines }: { label: string; value: string; lines: (s
 
 /**
  * «Сьогодні»: the week in four numbers, tiles as in «Словник» — meetings
- * recorded and hours of recording this week (beside last week's), the share
- * of words corrected in checked transcripts over the last seven days
- * (beside the seven before) and the checked speech gathered towards the next
- * training of recognition on this Mac.
+ * recorded and time recorded since Monday (beside the same days of last
+ * week), the share of words corrected in checked transcripts over the last
+ * seven days (beside the seven before) and the checked speech gathered
+ * towards the next training of recognition on this Mac.
  */
 export function TodayStats({ meetings, now }: { meetings: CurrentMeeting[]; now: Date }) {
   const [quality, setQuality] = useState<Quality | null>(null);
@@ -57,12 +58,16 @@ export function TodayStats({ meetings, now }: { meetings: CurrentMeeting[]; now:
     return () => window.removeEventListener(STATUS_CHANGED, read);
   }, []);
 
+  // This week so far beside the same days of last week (Monday up to this
+  // moment a week ago), so a week that has just begun does not look like a fall
   const thisWeek = weekStart(now).getTime();
   const lastWeek = thisWeek - 7 * DAY;
+  const weekAgo = now.getTime() - 7 * DAY;
   const at = (m: CurrentMeeting) => (m.createdAt ? new Date(m.createdAt).getTime() : NaN);
   const inThis = meetings.filter((m) => at(m) >= thisWeek);
-  const inLast = meetings.filter((m) => at(m) >= lastWeek && at(m) < thisWeek);
-  const hours = (ms: CurrentMeeting[]) => ms.reduce((n, m) => n + (m.durationSeconds ?? 0), 0) / 3600;
+  const inLast = meetings.filter((m) => at(m) >= lastWeek && at(m) < weekAgo);
+  const seconds = (ms: CurrentMeeting[]) => ms.reduce((n, m) => n + (m.durationSeconds ?? 0), 0);
+  const recorded = recordedTime(seconds(inThis));
 
   // Checked meetings of the last seven days, and of the seven before
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -84,8 +89,12 @@ export function TodayStats({ meetings, now }: { meetings: CurrentMeeting[]; now:
 
   return (
     <div className="today-stats" aria-label="Статистика">
-      <Tile label="Наради" value={String(inThis.length)} lines={['записано цього тижня', `минулого тижня ${inLast.length}`]} />
-      <Tile label="Запис" value={num(hours(inThis))} lines={['годин цього тижня', `минулого тижня ${num(hours(inLast))}`]} />
+      <Tile label="Наради" value={String(inThis.length)} lines={['записано з понеділка', `тиждень тому ${inLast.length}`]} />
+      <Tile
+        label="Запис"
+        value={recorded.value}
+        lines={[`${recorded.unit} з понеділка`, `тиждень тому ${shortTime(seconds(inLast))}`]}
+      />
       <Tile
         label="Виправлено"
         value={recent == null ? '—' : `${num(recent)}%`}

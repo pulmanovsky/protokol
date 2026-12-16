@@ -145,7 +145,7 @@ export default function ProtocolsPage() {
                   text line (16 in): the filter keeps its size on the right, the
                   field fills the rest up to 12 pt before it */}
               <div className="rec-search-in flex items-center justify-between gap-3">
-                <label className="sidebar-search flex flex-1 min-w-[120px] items-center gap-2 h-7 px-2.5">
+                <label className="sidebar-search flex flex-1 min-w-[120px] items-center gap-2 px-3">
                   <SearchIcon className="w-3.5 h-3.5 text-[color:var(--muted-text)] flex-shrink-0" />
                   <input
                     type="search"
@@ -165,7 +165,7 @@ export default function ProtocolsPage() {
                     </button>
                   )}
                 </label>
-                <div role="radiogroup" aria-label="Фільтр за статусом" className="segmented flex flex-none gap-0.5">
+                <div role="radiogroup" aria-label="Фільтр за статусом" className="segmented segmented-36 flex flex-none gap-0.5">
                   {FILTERS.map((f) => (
                     <button
                       key={f.value}
@@ -174,7 +174,7 @@ export default function ProtocolsPage() {
                       aria-checked={filter === f.value}
                       data-active={filter === f.value}
                       onClick={() => setFilter(f.value)}
-                      className="segmented-item h-6 px-3 text-[13px]"
+                      className="segmented-item px-3 text-[13px]"
                     >
                       {f.label}
                     </button>

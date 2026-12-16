@@ -19,8 +19,8 @@ export function About({ checkNow = false }: { checkNow?: boolean }) {
     }, []);
 
     return (
-        <div className="flex flex-col gap-6">
-            <div className="flex flex-col gap-3">
+        <div className="settings-stack">
+            <div className="settings-list settings-card settings-plain flex flex-col gap-3">
                 <div className="flex items-center gap-4">
                     <Image
                         src="icon_128x128.png"
@@ -34,7 +34,7 @@ export function About({ checkNow = false }: { checkNow?: boolean }) {
                         <span className="text-sm text-gray-500 tabular-nums">Версія {currentVersion}</span>
                     </div>
                 </div>
-                <p className="text-sm text-gray-600 leading-relaxed">
+                <p className="text-[13px] text-[color:var(--muted-text)] leading-[1.45]">
                     Запис розмов, стенограма та документ українською. Розпізнавання мовлення та документ створюються на цьому Mac.
                     Програма нічого не надсилає назовні без дії користувача.
                 </p>

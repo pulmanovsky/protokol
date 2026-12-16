@@ -55,7 +55,7 @@ export function GeneralSettings() {
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="settings-stack">
       <SettingsGroup
         title="Запуск"
         help="Якщо значок сховано, а вікно закрито, Протокол відкривається з Launchpad або Dock."

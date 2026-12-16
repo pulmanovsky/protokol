@@ -6,6 +6,8 @@ import { openAccessGuide } from '@/lib/access';
 interface PermissionWarningProps {
   hasMicrophone: boolean;
   hasSystemAudio: boolean;
+  /** Off when the person chose to record without the microphone */
+  micEnabled?: boolean;
   /** macOS has not allowed something: the guide tells how to give it */
   needsAccess?: boolean;
   onRecheck: () => void;
@@ -15,6 +17,7 @@ interface PermissionWarningProps {
 export function PermissionWarning({
   hasMicrophone,
   hasSystemAudio,
+  micEnabled = true,
   needsAccess = false,
   onRecheck,
   isRechecking = false
@@ -48,7 +51,9 @@ export function PermissionWarning({
           <p className="text-sm leading-[1.5] text-[color:var(--muted-text)]">
             {!hasMicrophone
               ? 'Без мікрофона запис не вийде. Перевірте, що мікрофон підключений і що Протокол має до нього доступ.'
-              : 'Мікрофон працює, але Протокол не має доступу до звуку Mac: голоси учасників дзвінка не потраплять у запис.'}
+              : !micEnabled
+                ? 'Мікрофон у джерелах звуку вимкнено, а доступу до звуку Mac немає: запис буде без звуку.'
+                : 'Мікрофон працює, але Протокол не має доступу до звуку Mac: голоси учасників дзвінка не потраплять у запис.'}
           </p>
         </div>
       </div>

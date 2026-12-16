@@ -1,0 +1,857 @@
+/* The sizes of controls and the layout of the pages, over everything before it (the last style file). */
+
+/* ---------- One set of control sizes everywhere (macOS 26, see .ctl-*) ----------
+   Later in the file than each control's own rule, so it sets only the size,
+   corners and label; colours and padding stay with each control. */
+.tb-btn,
+.settings-button,
+.sheet-btn,
+.mbar-btn,
+.mstart-btn,
+.notice-button,
+.mpop-btn,
+.doc-banner-action,
+.tv-strip-actions button {
+  height: var(--ctl-m);
+  border-radius: calc(var(--ctl-m) / 2);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.settings-button,
+.sheet-btn,
+.mstart-btn,
+.tv-strip-actions button {
+  padding: 0 15px;
+}
+/* Dense places: the regular 24 pt control with 6 pt corners */
+.tl-btn,
+.tl-buttons button,
+.tv-assign button,
+.tl-zoom button {
+  height: var(--ctl-s);
+  border-radius: var(--corner-field);
+  font-weight: 400;
+}
+.tv-queue button {
+  width: var(--ctl-s);
+  height: var(--ctl-s);
+  border-radius: var(--corner-field);
+}
+.sidebar-search {
+  border-radius: calc(var(--ctl-m) / 2);
+}
+.sidebar .sidebar-search {
+  border-radius: calc(var(--ctl-l) / 2);
+}
+/* The meeting's step switch sits in the top bar: a 36 pt capsule */
+.step-switch button {
+  height: var(--ctl-s);
+  padding: 0 12px;
+  border-radius: calc(var(--ctl-s) / 2);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.step-switch button[data-on='true'] {
+  background: var(--segment-on);
+  color: rgb(var(--gray-900));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+.step-switch.step-switch-lg {
+  border-radius: calc(var(--ctl-l) / 2);
+}
+.step-switch.step-switch-lg button {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: var(--corner-panel);
+}
+/* «Потребують уваги» on Сьогодні: the rows share one grid (subgrid), so every
+   button takes the width of the widest one; in a narrow window the button
+   moves under the text and keeps that width */
+.attention-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 14px;
+}
+.attention-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: 10px;
+}
+.attention-action {
+  justify-self: stretch;
+  min-width: 180px;
+}
+@container (max-width: 680px) {
+  .attention-list {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .attention-action {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+.voice-accept,
+.line-tool {
+  height: var(--ctl-s);
+  padding: 0 10px;
+  border-radius: var(--corner-field);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+/* Player bar under the document: 28 pt circles and capsules */
+.player-icon {
+  width: var(--ctl-m);
+  height: var(--ctl-m);
+  border-radius: calc(var(--ctl-m) / 2);
+}
+
+/* A Mac app keeps the arrow over its controls (no hand over buttons, rows or
+   switches, and no «no entry» sign over a disabled one). Text fields keep the
+   text cursor, resize edges their own; only a link to a web page shows the hand. */
+button,
+[role="button"],
+[role="tab"],
+[role="switch"],
+[role="menuitem"],
+[role="option"],
+summary,
+label,
+select,
+a,
+.cursor-pointer,
+.cursor-not-allowed,
+button:disabled,
+[aria-disabled="true"] {
+  cursor: default;
+}
+a.web-link,
+a[target="_blank"] {
+  cursor: pointer;
+}
+
+/* «Записи»: icon and text start at the same x in each row */
+.rec-chip-cell .rs-chip { max-width: 100%; }
+
+/* ---------- macOS 27 system (14.12): one size and one corner per kind ----------
+   Measured on macOS 27.2.1 (AppKit, offscreen): buttons and pop-ups 24 (corner 6),
+   28 and 36 (capsule); text fields 24 with corner 6 at every size from regular up;
+   search fields a capsule at every size; segmented 28 capsule (toolbar 36); menu
+   items 24 with 5 pt above and below; sheets corner 16; grouped sections corner 12.
+   Text: 10, 11, 12, 13, 15, 17, 22, 26 only. */
+.field {
+  height: var(--ctl-s);
+  padding: 0 8px;
+  border-radius: var(--corner-field);
+  border: 1px solid var(--card-border);
+  background-color: var(--selected);
+  color: rgb(var(--gray-900));
+  font-size: var(--text-body);
+  line-height: 18px;
+  outline: none;
+}
+textarea.field {
+  height: auto;
+  padding: 4px 8px;
+  resize: vertical;
+}
+/* Keyboard focus: the macOS focus ring, the accent colour around the shape */
+.field:focus,
+.settings-pane select:focus,
+.settings-pane input:focus,
+.popup-28:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-color: var(--blue);
+}
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="radio"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="switch"]:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+
+/* Buttons: one side padding per size, as AppKit draws them (regular 12,
+   large 15, extra large 19), labels 13 regular */
+.tb-btn,
+.notice-button,
+.mbar-btn,
+.mpop-btn,
+.mstart-btn,
+.sheet-btn,
+.settings-button,
+.doc-banner-action {
+  padding-left: 15px;
+  padding-right: 15px;
+}
+.tl-btn,
+.tl-buttons button,
+.tv-assign button {
+  padding: 0 12px;
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.tv-auto-pop button,
+.num-popover button,
+.tv-learned button {
+  height: var(--ctl-s);
+  padding: 0 12px;
+  border-radius: var(--corner-field);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+
+/* Menus: corner 12, 5 pt above and below, items 24 with corner 6 */
+.tl-rate-menu,
+.tpl-menu,
+[role='menu'].glass-dialog,
+[data-radix-menu-content] {
+  border-radius: var(--corner-card);
+  padding: 5px;
+}
+.tl-rate-menu button,
+[role='menu'].glass-dialog > button,
+[data-radix-menu-content] [role^='menuitem'] {
+  height: var(--ctl-s);
+  padding: 0 10px;
+  border-radius: var(--corner-field);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.tpl-menu-item {
+  height: auto;
+  min-height: 24px;
+  padding: 3px 10px;
+  border-radius: var(--corner-field);
+  line-height: 18px;
+}
+.speaker-picker {
+  border-radius: var(--corner-card);
+}
+
+/* Floating panels (sheets, popovers, open notices): corner 16.
+   Content groups (cards): corner 12, as macOS 27 grouped sections. */
+.card,
+.mstart-card,
+.doc-banner-slot > * {
+  border-radius: var(--corner-card);
+}
+.mpop,
+.notice-open,
+.notice-custom {
+  border-radius: var(--corner-panel);
+}
+
+/* Recording island: a 44 capsule with 28 controls, 8 pt from its edge
+   (concentric: 44 − 2 × 8 = 28) */
+.isl {
+  padding: 0 8px 0 14px;
+}
+.isl-btn {
+  width: 28px;
+  height: 28px;
+}
+.isl-src,
+.isl-pill,
+.isl-open,
+.isl-lost {
+  height: var(--ctl-m);
+  border-radius: calc(var(--ctl-m) / 2);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+
+/* Google Meet window: the same toolbar text as the main window */
+.mcap-src {
+  height: var(--ctl-m);
+  border-radius: calc(var(--ctl-m) / 2);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.mcap-rec,
+.mcap-paused {
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.mstart-join input {
+  font-size: var(--text-body);
+}
+
+/* Collapsed sidebar: rows 36 high across the rail with corner 8, as the
+   rows of the open sidebar */
+.icon-btn {
+  width: 100%;
+  height: 36px;
+  border-radius: 8px;
+}
+/* Its search: the open panel's 36 pt search capsule with only the glass, on
+   the same row, so the rows under it keep their height */
+.rail-search {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 100%;
+  padding: 0;
+  transition: background-color 120ms ease;
+}
+.rail-search:hover {
+  background: var(--control-fill-hover);
+}
+
+/* A button in the same row as a text field takes the field's size: macOS pairs
+   a regular text field with a regular push button, both 24 with corner 6
+   (Settings → Наради «Зберегти», report server «Підключити») */
+input:is([type='text'], [type='url'], [type='password'], [type='number'], :not([type])) ~ :is(.settings-button, .sheet-btn) {
+  height: var(--ctl-s);
+  border-radius: var(--corner-field);
+  padding: 0 12px;
+}
+
+/* Citadel's mark while a meeting is being sent: the two squares run round the
+   four corners, one after the other (CitadelMark, CitadelSendSheet.tsx) */
+@keyframes citadel-a {
+  0%, 15% { transform: translate(0, 0); }
+  25%, 40% { transform: translate(0, -74.3px); }
+  50%, 65% { transform: translate(74.3px, -74.3px); }
+  75%, 90% { transform: translate(74.3px, 0); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes citadel-b {
+  0%, 15% { transform: translate(0, 0); }
+  25%, 40% { transform: translate(0, 74.3px); }
+  50%, 65% { transform: translate(-74.3px, 74.3px); }
+  75%, 90% { transform: translate(-74.3px, 0); }
+  100% { transform: translate(0, 0); }
+}
+.citadel-mark-moving .citadel-sq-a { animation: citadel-a 1.6s ease-in-out infinite; }
+.citadel-mark-moving .citadel-sq-b { animation: citadel-b 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .citadel-mark-moving .citadel-sq-a,
+  .citadel-mark-moving .citadel-sq-b { animation-duration: 4s; }
+}
+
+/* ---------- Design 16.12: every page on the lines of «Сьогодні» ----------
+   Agreed on the mockup «Сторінки за правилами «Сьогодні»» (15–16.12): the
+   page's left line 20 pt from the sidebar, the right one 20 from the
+   window's edge; cards 10 apart with their text 16 in; every text button
+   one size, 224 × 36 (the widest label with its icons), an icon alone a 36
+   circle; buttons stand in two columns that end 16 inside the cards' right
+   edge (in a 1059 pt window 565–789 and 799–1023), in the top row as in the
+   cards. Below 840 pt of page the buttons take their own width again. */
+
+/* Round and wide buttons of the top rows: glass */
+.page-toolbar .secondary-button,
+.bar-glass {
+  background: var(--bar-glass);
+  box-shadow: inset 0 0 0 0.5px var(--bar-glass-edge), inset 0 1px 0 var(--bar-glass-top);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  color: rgb(var(--gray-900));
+}
+.page-toolbar .secondary-button:hover,
+.bar-glass:hover {
+  background: var(--bar-glass-hover);
+}
+/* «Почати запис» on the glass: its own edge, no shadow under it */
+.page-toolbar .record-button {
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+/* The sidebar's toggle and, narrowed, its «Розгорнути»: a 36 glass circle */
+.bar-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctl-l);
+  height: var(--ctl-l);
+  border-radius: calc(var(--ctl-l) / 2);
+}
+
+/* A narrow page keeps the page's name and its buttons; the line beside the
+   name goes rather than be cut to a few letters */
+@container (max-width: 699px) {
+  .page-toolbar .page-toolbar-title p {
+    display: none;
+  }
+}
+
+/* Every text button: 224 × 36, its label centred (doubled class: over the
+   padding a control may set for its own narrow size) */
+.btn-224.btn-224 {
+  width: var(--btn-w);
+  min-width: var(--btn-w);
+  max-width: var(--btn-w);
+  height: var(--ctl-l);
+  padding: 0 12px;
+  border-radius: calc(var(--ctl-l) / 2);
+  justify-content: center;
+}
+@container (max-width: 839px) {
+  .btn-224.btn-224 {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0 15px;
+  }
+}
+
+/* «Сьогодні»: four numbers of the week under «Потребують уваги», tiles as in
+   «Словник»; the middle gap is the gap between the two cards under them */
+.today-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap);
+}
+.today-stats .memory-tile {
+  padding: var(--card-pad);
+}
+.today-stats .memory-tile span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (max-width: 639px) {
+  .today-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* «З календаря» and «Останні записи»: rows of one height (39), so the lines
+   between the rows of the two cards meet */
+.today-row {
+  height: 39px;
+  padding-top: 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+.today-row:last-child {
+  border-bottom: 0;
+}
+
+/* «Записи»: the search and the filter inside the list's card */
+.rec-search-in {
+  padding: 8px var(--card-pad) 4px;
+}
+/* Both 36 high, as every control of the pages */
+.rec-search-in .sidebar-search {
+  border-radius: calc(var(--ctl-l) / 2);
+}
+.segmented-36 .segmented-item {
+  height: 32px;
+}
+
+/* «Календар»: «Записати» is seen on today's meetings; on the next days only
+   in the row under the pointer or with the keyboard's focus, as nobody
+   records them yet. The place and size stay */
+.cal-later .cal-record {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.cal-later .cal-row:hover .cal-record,
+.cal-later .cal-row:focus-within .cal-record {
+  opacity: 1;
+}
+@media (hover: none) {
+  .cal-later .cal-record {
+    opacity: 1;
+  }
+}
+
+/* «Словник»: the switch in the buttons' column; the third tile as wide as
+   the column, so its edge is under the switch. «Забути» is a quiet word at
+   the row's end: the rows are about the words */
+.dict-switch {
+  width: var(--btn-w);
+  padding: 2px;
+  border-radius: calc(var(--ctl-l) / 2);
+}
+.dict-switch button {
+  width: 110px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--corner-panel);
+}
+.memory-tiles.dict-tiles {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 240px;
+  gap: var(--gap);
+}
+@container (max-width: 639px) {
+  .memory-tiles.dict-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+}
+.dict-tiles .memory-tile {
+  padding: var(--card-pad);
+}
+.memory-table.dict-table {
+  width: calc(100% - 32px);
+  margin: 0 16px;
+}
+.dict-table th,
+.dict-table td {
+  padding-left: 0;
+}
+.dict-table td {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.dict-table th:last-child,
+.dict-table td:last-child {
+  width: 80px;
+  padding-right: 0;
+  text-align: right;
+}
+.dict-table .memory-forget {
+  height: var(--ctl-m);
+  margin-right: -12px;
+  padding: 0 12px;
+  border-radius: calc(var(--ctl-m) / 2);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+
+/* The meeting's page: the same top row. A meeting's name is longer than a
+   page's, so it has the row's left part to itself: the name 20 with its line
+   12 under it, together as high as the buttons (36), and the two columns of
+   buttons are 200 here, in the top row and under it */
+.protocol-bar .page-toolbar-title {
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding-top: 0;
+}
+.protocol-bar .page-toolbar-title h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 20px;
+  line-height: 22px;
+  letter-spacing: -0.2px;
+}
+.page-toolbar.protocol-bar .page-toolbar-title p {
+  display: block;
+  font-size: var(--text-small);
+  line-height: 14px;
+}
+.protocol-bar .step-switch.step-switch-lg {
+  width: var(--btn-w-meeting);
+  height: var(--ctl-l);
+  padding: 2px;
+  border-radius: calc(var(--ctl-l) / 2);
+}
+.protocol-bar .step-switch.step-switch-lg button {
+  width: 98px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--corner-panel);
+}
+.protocol-main {
+  width: var(--btn-w-meeting);
+  padding: 0 12px;
+}
+@container (max-width: 640px) {
+  .protocol-bar .page-toolbar-title h1 {
+    font-size: var(--text-heading);
+  }
+  .protocol-bar .step-switch.step-switch-lg {
+    width: auto;
+  }
+  .protocol-bar .step-switch.step-switch-lg button {
+    width: 92px;
+  }
+  .protocol-main {
+    width: 136px;
+  }
+}
+.meeting-pane {
+  padding: 0 var(--edge) var(--edge);
+}
+.meeting-pane .tv-toolbar {
+  height: 46px;
+  padding: 0 16px 10px 0;
+  gap: var(--gap);
+  align-items: center;
+}
+.meeting-pane .tv-toolbar .tb-sep {
+  display: none;
+}
+.meeting-pane .tv-toolbar .tv-icon {
+  width: 36px;
+  height: 36px;
+}
+/* Everything in the row keeps its size; only «Копіювати» and «Експорт» give way
+   (down to their content) when «Перевірте» needs the room, so nothing is cut */
+.meeting-pane .tv-toolbar > * {
+  flex-shrink: 0;
+}
+.meeting-pane .tv-toolbar > .flex-1 {
+  flex-shrink: 1;
+}
+.meeting-pane .tv-toolbar > .tb-btn:not(.tb-side) {
+  flex-shrink: 1;
+}
+/* «Звірка слів зі звуком… N%» is temporary: it gives way too, with an ellipsis */
+.meeting-pane .tv-toolbar > .tv-aligning {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The two chips («Виправлено автоматично», «У пам'яті») only where the row has room
+   for them beside the 224 buttons; the same facts stay in the text and in «Словник» */
+@container tvbar (max-width: 1100px) {
+  .meeting-pane .tv-chip-auto,
+  .meeting-pane .tv-chip-memory {
+    display: none;
+  }
+}
+@container tvbar (max-width: 1340px) {
+  .meeting-pane .tv-toolbar:has(.tv-queue) .tv-chip-auto,
+  .meeting-pane .tv-toolbar:has(.tv-queue) .tv-chip-memory {
+    display: none;
+  }
+}
+/* «Перевірте: 1 з 3» is a control group: a 36 capsule like the buttons beside it */
+.meeting-pane .tv-toolbar .tv-queue {
+  height: var(--ctl-l);
+  border-radius: calc(var(--ctl-l) / 2);
+  padding: 0 4px 0 14px;
+  gap: 4px;
+}
+.meeting-pane .tv-toolbar .tv-queue button {
+  width: var(--ctl-m);
+  height: var(--ctl-m);
+  border-radius: calc(var(--ctl-m) / 2);
+}
+.meeting-pane .tv-toolbar .tb-btn:not(.tb-side) {
+  width: var(--btn-w-meeting);
+  height: var(--ctl-l);
+  border-radius: calc(var(--ctl-l) / 2);
+  justify-content: center;
+}
+@container tvbar (max-width: 640px) {
+  .meeting-pane .tv-toolbar .tb-btn:not(.tb-side) {
+    width: auto;
+  }
+}
+/* The document's template and language: a 36 icon with its small chevron */
+.meeting-pane .tv-toolbar .tb-btn.tb-side {
+  width: var(--ctl-l);
+  min-width: var(--ctl-l);
+  height: var(--ctl-l);
+  padding: 0;
+  gap: 1px;
+  justify-content: center;
+  border-radius: calc(var(--ctl-l) / 2);
+  background: transparent;
+}
+.meeting-pane .tv-toolbar .tb-btn.tb-side .tb-label {
+  display: none;
+}
+.meeting-pane .tv-toolbar .tb-btn.tb-side .tb-chevron {
+  width: 9px;
+  height: 9px;
+}
+.meeting-pane .tv-toolbar .tb-btn.tb-side:hover:not(:disabled),
+.meeting-pane .tv-toolbar .tb-btn.tb-side[aria-expanded='true'],
+.meeting-pane .tv-toolbar .tb-btn.tb-side[data-state='open'] {
+  background: var(--selected);
+}
+.meeting-pane .tv-surface,
+.meeting-pane .doc-surface {
+  padding: 16px 12px 20px 0;
+}
+.meeting-pane .doc-copy {
+  right: 4px;
+}
+.meeting-pane .tl-top {
+  padding: 0 16px;
+}
+
+/* ---------- Design 0.4.30: Settings and the Meet start screen on the same
+   rules: cards with corner 12 and no shadow, 10 apart, text 16 in; buttons
+   are capsules ---------- */
+.settings-list {
+  border-radius: var(--corner-card);
+}
+.settings-button {
+  border-radius: calc(var(--ctl-m) / 2);
+  font-weight: 400;
+}
+.mstart {
+  gap: var(--gap);
+  padding: var(--edge) var(--edge) var(--edge);
+}
+.mstart-card {
+  padding: var(--card-pad);
+  border: 0;
+  border-radius: var(--corner-card);
+  box-shadow: none;
+}
+.mstart-card p,
+.mstart-join label {
+  font-size: var(--text-body);
+}
+.mstart-join input {
+  height: var(--ctl-l);
+  padding: 0 14px;
+  border-radius: calc(var(--ctl-l) / 2);
+}
+.mstart-btn {
+  justify-content: center;
+  height: var(--ctl-l);
+  padding: 0 16px;
+  border-radius: calc(var(--ctl-l) / 2);
+  font-weight: 400;
+}
+.mstart-list {
+  gap: 0;
+  padding: 16px 16px 6px;
+  box-sizing: border-box;
+  border-radius: var(--corner-card);
+  background: var(--m-card);
+}
+.mstart-list h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-body);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--m-fg);
+}
+.mstart-row {
+  padding: 10px 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--m-line);
+  background: transparent;
+}
+.mstart-row:last-child {
+  border-bottom: 0;
+}
+
+/* ---------- Settings on the rules of the pages: the title and the help text
+   stand inside the card, as on «Сьогодні»; cards 10 apart; every row 52 high
+   or more; controls 36, those alone in a row of one width, so their edges
+   make one line down the window ---------- */
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.settings-card {
+  padding-bottom: 4px;
+}
+.settings-card > .settings-group-title {
+  margin: 0;
+  padding: 14px var(--card-pad) 4px;
+  font-weight: 700;
+  color: rgb(var(--gray-900));
+}
+.settings-card > .settings-row:first-child {
+  margin-top: 4px;
+}
+.settings-card .settings-row {
+  position: relative;
+  min-height: 52px;
+  padding: 8px var(--card-pad);
+}
+/* Lines start and end with the text, not at the card's edge */
+.settings-card .settings-row + .settings-row,
+.settings-card .settings-row + .settings-block,
+.settings-card .settings-block + .settings-row,
+.settings-card .settings-block + .settings-block {
+  border-top: 0;
+  background-image: linear-gradient(var(--hairline), var(--hairline));
+  background-repeat: no-repeat;
+  background-position: var(--card-pad) 0;
+  background-size: calc(100% - 2 * var(--card-pad)) 1px;
+}
+.settings-card > .settings-help {
+  padding: 8px var(--card-pad) 12px;
+  font-size: var(--text-small);
+}
+.settings-card > :not(.settings-group-title) + .settings-help {
+  background: linear-gradient(var(--hairline), var(--hairline)) var(--card-pad) 0 / calc(100% - 2 * var(--card-pad)) 1px no-repeat;
+}
+/* A card without rows: the same 16 on every side */
+.settings-card.settings-plain {
+  padding: var(--card-pad);
+}
+.settings-card.settings-plain > .settings-row {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+/* Text of a tab's own, outside the cards */
+.settings-pane > .settings-help,
+.settings-lead {
+  padding: 4px var(--card-pad);
+}
+.settings-actions {
+  justify-content: flex-start;
+  gap: var(--gap);
+}
+
+.settings-pane .settings-button,
+.settings-pane .accent-button.ctl-28 {
+  justify-content: center;
+  height: var(--ctl-l);
+  padding: 0 16px;
+  border-radius: calc(var(--ctl-l) / 2);
+  white-space: nowrap;
+}
+.settings-pane input ~ .settings-button {
+  height: var(--ctl-l);
+  padding: 0 16px;
+  border-radius: calc(var(--ctl-l) / 2);
+}
+.settings-pane select,
+.settings-pane button[role="combobox"] {
+  width: var(--btn-w);
+  max-width: 100%;
+  height: var(--ctl-l);
+  padding: 0 30px 0 16px;
+  border-color: transparent;
+  border-radius: calc(var(--ctl-l) / 2);
+  background-position: right 13px center;
+}
+.settings-pane input[type="text"],
+.settings-pane input[type="url"],
+.settings-pane input[type="password"],
+.settings-pane input[type="number"] {
+  height: var(--ctl-l);
+  padding: 0 14px;
+  border-color: transparent;
+  border-radius: calc(var(--ctl-l) / 2);
+}
+.settings-pane .settings-row input[type="text"],
+.settings-pane .settings-row input[type="url"],
+.settings-pane .settings-row input[type="password"] {
+  width: var(--btn-w);
+  max-width: 100%;
+}
+/* A button alone in its row */
+.settings-pane .settings-row > .ml-auto > .settings-button:only-child,
+.settings-pane .settings-row > .ml-auto > .accent-button:only-child,
+.settings-pane .model-row .settings-button:only-child,
+.settings-actions > .settings-button {
+  width: var(--btn-w);
+}
+/* Beside the bin both together are as wide as a button alone */
+.settings-pane .model-row .settings-button:not(:only-child) {
+  width: calc(var(--btn-w) - var(--ctl-l) - 8px);
+}
+.settings-pane .settings-icon-button {
+  width: var(--ctl-l);
+  height: var(--ctl-l);
+  border-radius: calc(var(--ctl-l) / 2);
+}
+.learn-card .settings-help {
+  padding: 0;
+  font-size: var(--text-small);
+}

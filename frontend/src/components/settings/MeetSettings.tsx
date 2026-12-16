@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Switch } from '@/components/ui/switch';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
 import { accountsSummary, useMeetAccounts } from '@/components/MeetAccounts';
-import { confirmNative } from '@/lib/confirm';
+import { confirmDelete } from '@/lib/confirm';
 import { loadMeetSettings, type MeetSettingKey, type MeetSettings as Switches } from '@/lib/meet';
 import { plural } from '@/lib/plural';
 import { toast } from '@/lib/notice';
@@ -60,7 +60,7 @@ export function MeetSettings() {
   );
 
   const signOut = async () => {
-    const ok = await confirmNative(
+    const ok = await confirmDelete(
       'Вийти з Google у вікні Meet?',
       'Вікно Meet закриється, а вхід і дані сайтів Google у ньому буде видалено. Chrome і Safari це не зачіпає.',
       'Вийти',
@@ -76,7 +76,7 @@ export function MeetSettings() {
 
   const deleteData = async () => {
     if (!data) return;
-    const ok = await confirmNative(
+    const ok = await confirmDelete(
       'Видалити дані нарад Google Meet?',
       `Буде видалено дані ${data.meetings} ${plural(data.meetings, 'наради', 'нарад', 'нарад')}, що зберігаються окремо від записів. Записи і розпізнані в них спікери не зміняться.`,
       'Видалити',
@@ -101,7 +101,7 @@ export function MeetSettings() {
   const open = accounts?.filter((a) => !a.person && !a.shared).length ?? 0;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="settings-stack">
       <SettingsGroup title="Запис">
         <SettingsRow label={<Label title="Нагадувати почати запис, коли нарада почалась" sub="Якщо у вікні Meet почалась нарада, а запис не йде" />}>
           {toggle('remindStart', 'Нагадувати почати запис')}
@@ -175,7 +175,7 @@ export function MeetSettings() {
         />
       </SettingsGroup>
 
-      <p className="settings-help" style={{ marginTop: -8 }}>
+      <p className="settings-help settings-lead">
         Записувати мікрофон і звук Mac:{' '}
         <button type="button" className="text-[var(--blue)] hover:underline" onClick={() => openSettings('section=recording')}>
           Запис

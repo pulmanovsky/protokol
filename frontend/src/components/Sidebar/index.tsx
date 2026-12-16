@@ -5,7 +5,7 @@ import { Settings, Home, Trash2, Pencil, SearchIcon, X, FileText, CalendarDays, 
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
-import { confirmNative } from '@/lib/confirm';
+import { confirmDelete } from '@/lib/confirm';
 import { ModelConfig } from '@/components/ModelSettingsModal';
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import { invoke } from '@tauri-apps/api/core';
@@ -349,7 +349,7 @@ const Sidebar: React.FC = () => {
   };
 
   const askDelete = async (itemId: string) => {
-    if (await confirmNative('Видалити запис?', 'Стенограму та документ буде видалено, а папку зі звуком переміщено в Кошик.', 'Видалити')) {
+    if (await confirmDelete('Видалити запис?', 'Стенограму та документ буде видалено, а папку зі звуком переміщено в Кошик.', 'Видалити')) {
       handleDelete(itemId);
     }
   };

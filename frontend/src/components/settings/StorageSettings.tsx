@@ -39,7 +39,7 @@ function UsageBar() {
   // app on a roomy disk shows as a short strip, not as a full disk
   const whole = usage?.free != null ? total + usage.free : total;
   return (
-    <div className="settings-list">
+    <div className="settings-list settings-card settings-plain">
       <div className="settings-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
         <div className="flex justify-between gap-4 text-[13px]">
           <span>Протокол займає {usage ? formatBytes(total) : '…'}</span>
@@ -92,7 +92,7 @@ function ModelsFolderRow() {
 /** Settings → Сховище: what takes space, the recordings folder, models from a folder */
 export function StorageSettings() {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="settings-stack">
       <UsageBar />
       <RecordingSettings part="storage" />
       <SettingsGroup title="Моделі" help="База даних і моделі зберігаються разом у папці даних програми.">

@@ -1,0 +1,1723 @@
+/* A record's page: the player, the transcript, the timeline; the dictionary's tiles and table. */
+
+/* ---------- Stenogram: docked player, compact icon buttons ---------- */
+.player-bar {
+  background: var(--card-bg);
+  container-type: inline-size;
+}
+/* A narrow panel: skip and speed go into the «…» menu */
+.player-bar .player-wide {
+  display: none;
+}
+.player-bar .player-narrow {
+  display: block;
+}
+@container (min-width: 380px) {
+  .player-bar .player-wide {
+    display: inline-flex;
+  }
+  .player-bar .player-narrow {
+    display: none;
+  }
+}
+.player-icon,
+.icon-28 {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: rgb(var(--gray-900));
+  transition: background-color 120ms ease;
+}
+.player-icon:hover,
+.icon-28:hover:not(:disabled) {
+  background: var(--selected);
+}
+.icon-28:disabled {
+  opacity: 0.4;
+}
+/* The app's own tooltip (no native title): shown on hover, never over the list */
+.player-tip,
+.icon-tip {
+  position: absolute;
+  z-index: 40;
+  white-space: nowrap;
+  pointer-events: none;
+  padding: 3px 7px;
+  border-radius: var(--corner-field);
+  font-size: var(--text-mini);
+  font-weight: 500;
+  color: rgb(var(--gray-900));
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  opacity: 0;
+  transition: opacity 120ms ease 300ms;
+}
+.player-tip {
+  bottom: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.icon-tip {
+  top: 32px;
+  right: 0;
+}
+.player-icon:hover .player-tip,
+.icon-28:hover .icon-tip,
+.icon-28:focus-visible .icon-tip {
+  opacity: 1;
+}
+.player-rate {
+  height: var(--ctl-m);
+  min-width: 40px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--gray-900));
+  border-radius: calc(var(--ctl-m) / 2);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.player-rate:hover {
+  background: var(--selected);
+}
+/* The line being played */
+.segment-playing {
+  background: var(--blue-tint);
+  border-radius: 10px;
+}
+/* Time column: ▶ appears on hover, inside the column */
+.time-mark .time-play {
+  display: none;
+}
+.time-mark:hover .time-play {
+  display: inline-flex;
+}
+.time-mark:hover .time-text {
+  color: var(--blue);
+}
+
+/* The speaker of a transcript line: click to change it */
+.speaker-name {
+  border-radius: 4px;
+  cursor: default;
+}
+.speaker-name:hover {
+  color: var(--blue);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/* Working on transcript lines */
+.segment-active {
+  box-shadow: inset 3px 0 0 var(--blue);
+  border-radius: var(--corner-field);
+}
+.line-word {
+  border-radius: 3px;
+  cursor: default;
+}
+.line-word:hover {
+  background: var(--selected);
+}
+.line-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--selected);
+  color: var(--muted-text);
+  white-space: nowrap;
+}
+.line-tool:hover {
+  color: var(--blue);
+}
+.line-tool-on {
+  background: rgba(52, 168, 83, 0.16);
+  color: #2e9e4b;
+}
+
+/* The transcript workplace (step 1) */
+.work-row {
+  display: grid;
+  grid-template-columns: 64px 22px minmax(0, 1fr);
+  align-items: start;
+  gap: 0 6px;
+  padding: 4px 8px 4px 0;
+  border-radius: 10px;
+}
+.work-row-active,
+.work-row-playing {
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+}
+.work-row-voice {
+  background: color-mix(in srgb, var(--warn-line) 12%, transparent);
+}
+.work-time {
+  justify-self: end;
+  padding-top: 3px;
+  font-size: var(--text-small);
+  color: var(--muted-text);
+  cursor: default;
+}
+.work-time:hover {
+  color: var(--blue);
+}
+.work-status {
+  display: flex;
+  justify-content: center;
+  padding-top: 5px;
+}
+.work-body {
+  border-left: 3px solid var(--muted-text);
+  padding-left: 12px;
+  min-width: 0;
+}
+.work-text {
+  font-size: var(--text-callout);
+  line-height: 1.6;
+  color: var(--text-primary, inherit);
+}
+.word-current {
+  background: var(--blue);
+  color: var(--on-accent);
+  border-radius: var(--corner-field);
+  padding: 0 3px;
+  margin: 0 -3px;
+}
+.word-doubt {
+  text-decoration: underline dotted var(--warn-line);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.word-voice {
+  background: color-mix(in srgb, var(--warn-line) 22%, transparent);
+  border-radius: 3px;
+}
+.cut-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 4px;
+  padding: 0 6px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px dashed var(--warn-line);
+  color: var(--warn-text);
+  font-size: var(--text-mini);
+  font-weight: 600;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.voice-chip {
+  font-size: var(--text-mini);
+  font-weight: 600;
+  color: var(--warn-text);
+  background: color-mix(in srgb, var(--warn-line) 18%, transparent);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.voice-accept {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--warn-line);
+  color: var(--on-accent);
+}
+.name-pill {
+  font-size: var(--text-small);
+  font-weight: 600;
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--muted-text);
+  color: var(--muted-text);
+}
+.name-pill:hover {
+  color: var(--blue);
+  border-color: var(--blue);
+}
+/* Small tools inside transcript rows and panels: the 24 pt size (corner 6) */
+.row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-text);
+  width: var(--ctl-s);
+  height: var(--ctl-s);
+  border-radius: var(--corner-field);
+}
+.row-icon:hover {
+  background: var(--selected);
+  color: var(--blue);
+}
+.row-icon-on {
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+  color: var(--blue);
+}
+.reviewed-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px 0 10px;
+  background: color-mix(in srgb, var(--ok-line) 14%, transparent);
+  color: var(--ok-line);
+  height: var(--ctl-s);
+  font-size: var(--text-body);
+  font-weight: 400;
+  border-radius: var(--corner-field);
+}
+.reviewed-on {
+  background: var(--ok-line);
+  color: var(--on-accent);
+}
+kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  color: var(--muted-text);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+}
+/* Segmented control (two or three tabs): 28 pt like a macOS segmented
+   control, the chosen half a raised light tile in both themes; the step
+   switch in the meeting's top bar is the 36 pt toolbar size */
+.step-switch {
+  display: inline-flex;
+  background: var(--selected);
+  padding: 2px;
+  border-radius: calc(var(--ctl-m) / 2);
+}
+.step-switch button {
+  color: var(--muted-text);
+}
+.review-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--selected);
+  overflow: hidden;
+}
+.review-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ok-line);
+  border-radius: 999px;
+}
+.inspector-card {
+  border-radius: calc(var(--ctl-m) / 2);
+  padding: 12px;
+  background: color-mix(in srgb, var(--warn-line) 12%, var(--card-bg));
+  border: 1px solid color-mix(in srgb, var(--warn-line) 35%, transparent);
+}
+.filter-chip {
+  border-radius: 999px;
+  color: var(--muted-text);
+  background: var(--selected);
+  height: 24px;
+  padding: 0 12px;
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.filter-chip[data-on='true'] {
+  background: var(--blue);
+  color: var(--on-accent);
+}
+.doc-banner {
+  border-radius: var(--corner-card);
+  padding: 9px 14px;
+  font-size: var(--text-body);
+}
+.doc-banner-ok {
+  background: color-mix(in srgb, var(--ok-line) 14%, transparent);
+  color: #2a8f5c;
+}
+.doc-banner-warn {
+  background: color-mix(in srgb, var(--warn-line) 15%, transparent);
+  color: #b06d00;
+}
+
+/* A point of the document whose source was not found */
+.no-source {
+  background: color-mix(in srgb, var(--warn-line) 18%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn-line) 18%, transparent);
+  border-radius: var(--corner-field);
+}
+
+/* Transcript v2: one editable text over the recording */
+/* More room for the text */
+/* The transcript's toolbar in a narrow window: the hint goes first, then the
+   icons fold into «…», then the alignment note keeps only its percent */
+.tv-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--hairline, rgba(127, 127, 127, 0.18));
+  height: 44px;
+  padding: 0 12px;
+  gap: 6px;
+  container-type: inline-size;
+  container-name: tvbar;
+  min-width: 0;
+}
+/* Icons in the transcript's toolbar: 28 pt circles, as the buttons beside them */
+.tv-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary, inherit);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.tv-icon:hover:not(:disabled) {
+  background: var(--selected);
+}
+.tv-icon:disabled {
+  opacity: 0.35;
+}
+.tv-aligning {
+  margin-left: 10px;
+  font-size: var(--text-small);
+  color: var(--muted-text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tv-hint {
+  margin-left: 6px;
+  font-size: var(--text-small);
+  color: var(--muted-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.tv-queue {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--selected);
+  border-radius: 8px;
+  padding: 3px 4px 3px 10px;
+  font-size: var(--text-body);
+  white-space: nowrap;
+}
+.tv-queue button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tv-queue .tv-queue-next {
+  background: var(--card-bg);
+}
+/* Search is a capsule at every size */
+.tv-search {
+  width: 180px;
+  background: var(--selected);
+  font-size: var(--text-body);
+  outline: none;
+  height: var(--ctl-m);
+  border-radius: calc(var(--ctl-m) / 2);
+  padding: 0 12px;
+}
+/* Пошук, як ⌘F у браузері: поле з лічильником і стрілками */
+/* Search fields are capsules at every size (28 in content) */
+.find-field {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--selected);
+  flex: none;
+  height: var(--ctl-m);
+  padding: 0 2px 0 10px;
+  border-radius: calc(var(--ctl-m) / 2);
+}
+.find-field:focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #0a84ff) 55%, transparent);
+}
+.find-field-icon {
+  color: var(--muted-text);
+  flex: none;
+}
+.find-field .find-input {
+  width: 150px;
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: none;
+  height: 24px;
+}
+.find-count {
+  font-size: var(--text-small);
+  color: var(--muted-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+.find-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-text);
+  width: var(--ctl-s);
+  height: var(--ctl-s);
+  border-radius: calc(var(--ctl-s) / 2);
+}
+.find-step:hover:not(:disabled) {
+  background: var(--hover, rgba(127, 127, 127, 0.16));
+  color: inherit;
+}
+.find-step:disabled {
+  opacity: 0.35;
+}
+/* Збіги: усі жовті, поточний помаранчевий (як у Safari) */
+::highlight(find-all) {
+  background-color: rgba(255, 214, 10, 0.42);
+  color: inherit;
+}
+::highlight(find-current) {
+  background-color: var(--warn);
+  color: #1d1d1f;
+}
+.tv-surface {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  container-type: inline-size;
+  padding: 12px 16px 20px 4px;
+}
+.tv-row {
+  display: grid;
+  border-radius: 8px;
+  /* One layout at every width: the name column is as wide as the meeting's
+     longest name on one line (TranscriptWorkspace sets --tv-who, 96–184) */
+  grid-template-columns: var(--tv-who, 120px) minmax(0, 760px);
+  column-gap: 16px;
+}
+.tv-flash {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+}
+.tv-who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  padding-top: 2px;
+  min-width: 0;
+}
+.tv-name {
+  font-weight: 600;
+  font-size: var(--text-body);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-name:hover {
+  text-decoration: underline;
+}
+.speaker-confirm {
+  background: var(--blue);
+  color: var(--on-accent);
+}
+.speaker-confirm:hover {
+  filter: brightness(1.08);
+}
+/* A copy button in the document's right margin (the editor's own row tools are on the left) */
+.doc-copy {
+  position: absolute;
+  right: 14px;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  opacity: 0;
+  color: var(--muted-text);
+}
+.doc-copy-on,
+.doc-copy:focus-visible {
+  opacity: 1;
+}
+/* The name and, in a slot kept for it inside the column, its copy button:
+   seen on hover or focus; a name longer than the column ends with «…» */
+.tv-name-line {
+  position: relative;
+  display: inline-flex;
+  max-width: calc(100% - 24px);
+  min-width: 0;
+}
+.tv-name-line .tv-name {
+  min-width: 0;
+}
+.tv-name-line .tv-name-pill {
+  border-radius: 10px;
+}
+.tv-copy-speaker {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-right: 4px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: var(--muted-text);
+  opacity: 0;
+}
+.tv-who:hover .tv-copy-speaker,
+.tv-copy-speaker:focus-visible {
+  opacity: 1;
+}
+.tv-copy-speaker:hover {
+  background: var(--selected);
+  color: var(--text, inherit);
+}
+/* «Спікер 1» and «назвати»: side by side where they fit, else the second
+   under the first; each part stays whole, so nothing is left hanging */
+.tv-name-pill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 5px;
+  max-width: 100%;
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--muted-text);
+  border: 1px dashed var(--muted-text);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.tv-name-pill-act {
+  font-weight: 400;
+}
+/* Sound and text together */
+.tv-time {
+  font-size: var(--text-small);
+  color: var(--muted-text);
+  font-variant-numeric: tabular-nums;
+  border-radius: 5px;
+  padding: 0 4px;
+  margin-right: -4px;
+  cursor: default;
+}
+.tv-note {
+  font-size: var(--text-mini);
+  color: var(--muted-text);
+}
+.tv-note-voice {
+  color: var(--warn-text);
+}
+/* A line left out of the document («Не включати в документ»): still in the
+   transcript, quieter and struck through */
+.tv-row-excluded .tv-text {
+  color: var(--muted-text);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted-text) 60%, transparent);
+}
+.tv-note-excluded {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: default;
+  text-align: right;
+}
+.tv-note-excluded:hover {
+  color: var(--blue);
+}
+.tv-text {
+  margin: 0;
+  font-size: calc(16px * var(--reading-scale, 1));
+  line-height: 1.65;
+  color: var(--text-primary, inherit);
+  outline: none;
+  border-radius: var(--corner-field);
+  padding: 0 4px;
+  margin-left: -4px;
+  cursor: text;
+  white-space: pre-wrap;
+}
+.tv-text:focus {
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
+}
+/* A word recognition is not sure of: amber, so it is seen at a glance
+   (the grey dotted line was easy to miss, in dark mode especially) */
+.tv-text .tw-doubt {
+  text-decoration: underline dotted #d08a12;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.tv-text .tw-now {
+  box-shadow: inset 2px 0 0 var(--blue);
+  padding-left: 3px;
+}
+/* The word asked for, exactly while it sounds */
+.tv-text .tw-heard {
+  background: color-mix(in srgb, var(--blue) 35%, transparent);
+  border-radius: 3px;
+}
+.tv-text ::selection {
+  background: color-mix(in srgb, var(--blue) 30%, transparent);
+}
+.tv-assign {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: var(--corner-card);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+  font-size: var(--text-body);
+  max-width: calc(100vw - 16px);
+  flex-wrap: wrap;
+}
+.tv-assign-q {
+  padding: 0 6px;
+  color: var(--muted-text);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+.tv-assign button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.tv-assign button:hover {
+  background: var(--selected);
+}
+.tv-assign .tv-other {
+  color: var(--blue);
+}
+/* Words chosen over several lines (the system's selection stays inside one line) */
+.tw-chosen {
+  background: color-mix(in srgb, var(--blue) 30%, transparent);
+  box-shadow: 0.3em 0 0 color-mix(in srgb, var(--blue) 30%, transparent);
+}
+.tw-chosen:last-child,
+.tw-chosen + :not(.tw-chosen) {
+  box-shadow: none;
+}
+.tv-crossing .tv-text {
+  -webkit-user-select: none;
+  user-select: none;
+  caret-color: transparent;
+}
+.tv-assign-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 4px 2px;
+  background: var(--card-border);
+}
+.tv-assign .tv-exclude {
+  color: var(--muted-text);
+}
+.tv-assign .tv-exclude:hover {
+  color: inherit;
+}
+.tv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  flex: none;
+}
+.tv-likely {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.tv-strip {
+  position: fixed;
+  z-index: 40;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-radius: var(--corner-card);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.25);
+  font-size: var(--text-body);
+}
+.tv-strip > button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  text-align: left;
+}
+.tv-strip > button:hover,
+.tv-strip > button:first-of-type {
+  background: var(--selected);
+}
+.tv-strip-what,
+.tv-strip-keys {
+  font-size: var(--text-small);
+  color: var(--muted-text);
+  padding: 0 4px;
+}
+.tv-strip-why {
+  font-size: var(--text-mini);
+  color: var(--muted-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* A word the learned rules fixed by themselves: a thin dashed green underline */
+.tw-auto {
+  text-decoration: underline dashed var(--ok-text);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.tv-auto-pop {
+  position: fixed;
+  z-index: 46;
+  width: 290px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--corner-card);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.25);
+  font-size: var(--text-body);
+}
+.tv-auto-pop b {
+  font-weight: 600;
+  color: var(--ok-text);
+}
+.tv-auto-pop span {
+  color: var(--muted-text);
+}
+.tv-auto-pop div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+.tv-auto-pop button {
+  background: var(--selected);
+}
+.tv-auto-pop button + button {
+  background: transparent;
+  color: var(--blue);
+}
+.tv-chip-auto,
+.tv-chip-memory {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  height: var(--ctl-s);
+  padding: 0 12px;
+  border-radius: var(--corner-field);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.tv-chip-auto {
+  color: var(--ok-text);
+  background: rgba(61, 154, 90, 0.12);
+}
+.tv-chip-memory {
+  color: var(--muted-text);
+  background: var(--selected);
+}
+.tv-chip-memory:hover {
+  color: inherit;
+}
+
+/* «Додано в пам'ять»: a dark note at the bottom of the transcript for a few seconds */
+.tv-learned {
+  position: absolute;
+  left: 50%;
+  bottom: 68px;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 10px 12px 10px 14px;
+  border-radius: var(--corner-card);
+  background: rgba(28, 28, 30, 0.94);
+  color: #f5f5f7;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
+  font-size: var(--text-body);
+  animation: tv-learned-in 0.18s ease-out;
+}
+@keyframes tv-learned-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.tv-learned-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: #34c759;
+  color: var(--on-accent);
+  font-size: var(--text-small);
+  font-weight: 700;
+}
+.tv-learned-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tv-learned-text b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-learned-text span {
+  font-size: var(--text-small);
+  color: rgba(245, 245, 247, 0.7);
+}
+.tv-learned button {
+  flex: none;
+  color: #64d2ff;
+}
+.tv-learned button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.tv-strip-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.tv-strip-head .tv-strip-what {
+  flex: 1;
+  min-width: 0;
+}
+.tv-strip-close {
+  flex: none;
+  margin: -3px -3px 0 0;
+  font-size: var(--text-mini);
+  color: var(--muted-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctl-s);
+  height: var(--ctl-s);
+  border-radius: var(--corner-field);
+}
+.tv-strip-close:hover {
+  background: var(--selected);
+  color: inherit;
+}
+/* «Правильно: ___»: the word to type, focused as the strip opens */
+.tv-strip-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 4px;
+  font-size: var(--text-body);
+  color: var(--muted-text);
+}
+.tv-strip-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 9px;
+  border: 1px solid var(--card-border);
+  background: var(--bg, transparent);
+  color: var(--text, inherit);
+  height: var(--ctl-s);
+  border-radius: var(--corner-field);
+  font-size: var(--text-body);
+}
+.tv-strip-field input:focus {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
+}
+.tv-strip-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  border-radius: 10px;
+  font-size: 10px;
+  color: var(--blue);
+  background: var(--selected);
+  vertical-align: middle;
+}
+/* The strip's two answers; the blue one is what Enter does */
+.tv-strip-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 4px 2px;
+}
+.tv-strip-actions button {
+  border: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--text, inherit);
+}
+.tv-strip-actions button:hover:not(:disabled) {
+  background: var(--selected);
+}
+.tv-strip-actions button:disabled {
+  opacity: 0.45;
+}
+.tv-strip-actions button.is-default,
+.tv-strip-actions button.is-default:hover {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: var(--on-accent);
+}
+.tv-strip-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-body);
+  padding: 4px 4px 0;
+}
+
+/* The recording: transport and one lane per person */
+/* 0.2.22: slim player row, compact / expanded timeline */
+.tl {
+  flex: none;
+  grid-template-rows: minmax(0, 1fr);
+  /* A panel of its own under the transcript: corner 12 as every card */
+  border-radius: var(--corner-card);
+  background: color-mix(in srgb, var(--selected) 45%, var(--card-bg));
+  display: flex !important;
+  flex-direction: column;
+  grid-template-columns: none !important;
+  height: auto;
+  transition: height 0.2s ease;
+  overflow: hidden;
+}
+.tl-transport {
+  min-height: 0;
+  justify-content: center;
+  flex: none;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px;
+  padding: 0 !important;
+  border-right: 0 !important;
+  overflow: visible !important;
+}
+.tl-play {
+  background: var(--blue);
+  color: var(--on-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 16px !important;
+}
+.tl-time {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-body) !important;
+  margin: 0 4px;
+  white-space: nowrap;
+}
+.tl-time span {
+  color: var(--muted-text);
+}
+.tl-buttons {
+  display: flex;
+  gap: 4px;
+}
+.tl-buttons button {
+  background: var(--selected);
+  font-variant-numeric: tabular-nums;
+}
+.tl-hint {
+  font-size: var(--text-mini);
+  color: var(--muted-text);
+  text-align: center;
+}
+.tl-lanes {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 12px 8px 0;
+}
+.tl-names {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tl-ruler-gap {
+  height: 22px;
+  flex: none;
+}
+.tl-name {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 14px;
+  font-size: var(--text-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  height: var(--ctl-m);
+}
+.tl-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  flex: none;
+}
+.tl-scroll {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.tl-inner {
+  position: relative;
+  min-height: 100%;
+}
+.tl-ruler {
+  position: relative;
+  height: 22px;
+  font-size: 10px;
+  color: var(--muted-text);
+  font-variant-numeric: tabular-nums;
+}
+.tl-ruler span {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+}
+.tl-lane {
+  position: relative;
+}
+.tl-lane::before {
+  content: '';
+  position: absolute;
+  background: var(--hairline, rgba(127, 127, 127, 0.18));
+}
+.tl-bar {
+  position: absolute;
+  height: 14px;
+  border-radius: 3px;
+  opacity: 0.85;
+  top: 7px;
+}
+.tl-border {
+  position: absolute;
+  width: 6px;
+  border-radius: 3px;
+  cursor: col-resize;
+  background: transparent;
+  z-index: 2;
+}
+.tl-border:hover {
+  background: color-mix(in srgb, var(--blue) 60%, transparent);
+}
+.tl-band {
+  position: absolute;
+  top: 22px;
+  bottom: 0;
+  background: color-mix(in srgb, var(--blue) 20%, transparent);
+  border-left: 1px solid var(--blue);
+  border-right: 1px solid var(--blue);
+  pointer-events: none;
+}
+.tl-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  will-change: transform;
+  background: currentColor;
+  pointer-events: none;
+}
+.tv-time:hover {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+}
+.tv-row-playing .tv-time {
+  color: var(--blue);
+  font-weight: 600;
+}
+.tv-row-hover .tv-text {
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+}
+.tv-text .tw-said {
+  background: rgba(10, 132, 255, 0.16);
+  border-radius: 3px;
+}
+/* «Підсвічувати кожне слово» off: the line being heard is lit whole */
+.tv-row-lit .tv-text {
+  background: rgba(10, 132, 255, 0.16);
+  border-radius: var(--corner-field);
+  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.16);
+}
+.tl-bar-playing {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+  opacity: 1;
+}
+.tl-bar:hover {
+  opacity: 1;
+  filter: brightness(1.15);
+}
+.tv-follow {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--blue);
+  color: var(--on-accent);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  height: var(--ctl-m);
+  padding: 0 15px;
+  border-radius: calc(var(--ctl-m) / 2);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.tv-follow-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Scrubbing and the whole-meeting strip */
+.tl-right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.tl-overview-row {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  align-items: center;
+  padding: 8px 12px 0 0;
+}
+.tl-overview-label {
+  font-size: 10px;
+  color: var(--muted-text);
+  padding-left: 14px;
+}
+.tl-overview {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--hairline, rgba(127, 127, 127, 0.18));
+  cursor: ew-resize;
+  touch-action: none;
+}
+.tl-overview > span:not(.tl-overview-window):not(.tl-overview-head) {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  opacity: 0.75;
+}
+.tl-overview-window {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  border: 1.5px solid var(--blue);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.tl-overview-head {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: currentColor;
+  pointer-events: none;
+}
+.tl-playhead::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--corner-field);
+  background: currentColor;
+}
+.tl-bubble {
+  position: absolute;
+  top: 14px;
+  left: 8px;
+  padding: 2px 6px;
+  border-radius: var(--corner-field);
+  background: var(--blue);
+  color: var(--on-accent);
+  font-size: var(--text-mini);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tl-right .tl-lanes {
+  flex: 1;
+  padding-top: 4px;
+}
+.tl-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  min-width: 0;
+}
+.tl-top-compact {
+  height: 52px;
+  padding: 0 12px;
+  gap: 12px;
+}
+/* The simple timeline: a thin bar, the played part filled, a knob to drag */
+.tl-scrub {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  cursor: default;
+  touch-action: none;
+  border-radius: var(--corner-field);
+}
+.tl-scrub:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+/* The waveform: grey bars, the played part in the accent colour, silence a flat line */
+.tl-scrub-wave {
+  height: 36px;
+  --wave-bar: rgba(92, 92, 100, 0.55);
+  --wave-silent: rgba(92, 92, 100, 0.3);
+}
+.tl-wave {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  pointer-events: none;
+}
+.tl-wave-played {
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.tl-wave-range {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-text);
+  pointer-events: none;
+}
+.tl-zoom {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.tl-zoom button {
+  width: 24px;
+  font-size: var(--text-callout);
+  line-height: 1;
+  color: var(--muted-text);
+}
+.tl-zoom button:hover:not(:disabled) {
+  background: var(--selected);
+  color: inherit;
+}
+.tl-zoom button:disabled {
+  opacity: 0.35;
+}
+.tl-wave-quiet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.tl-scrub-wave .tl-scrub-head {
+  width: 2px;
+  height: 36px;
+  border-radius: 1px;
+  border: none;
+  background: var(--blue);
+  box-shadow: none;
+}
+.tl-scrub-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--hairline, rgba(127, 127, 127, 0.22));
+  transition: height 0.12s ease;
+}
+.tl-scrub:hover .tl-scrub-track {
+  height: 6px;
+}
+.tl-scrub-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--blue);
+}
+.tl-scrub-head {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--corner-field);
+  background: #fff;
+  border: 1px solid var(--card-border);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.tl-btn {
+  background: var(--selected);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tl-chevron {
+  flex: none;
+  width: var(--ctl-s);
+  height: var(--ctl-s);
+  border-radius: var(--corner-field);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-text);
+}
+.tl-chevron:hover {
+  background: var(--selected);
+  color: inherit;
+}
+.tl-compact-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tl-compact .tl-overview {
+  height: 6px;
+}
+.tl-compact .tl-scroll {
+  overflow-y: hidden;
+}
+.tl-lane-one {
+  height: 20px !important;
+}
+.tl-lane-one::before {
+  inset: 9px 0 !important;
+}
+.tl-lane-one .tl-bar {
+  top: 3px;
+  height: 14px;
+}
+.tl-compact .tl-playhead::before {
+  top: -3px;
+  width: 10px;
+  height: 10px;
+  left: -4px;
+}
+.tl-compact .tl-bubble {
+  top: -22px;
+}
+.tl-expanded .tl-overview-row {
+  grid-template-columns: 170px minmax(0, 1fr);
+  padding-top: 0;
+}
+.tl-expanded .tl-lanes {
+  grid-template-columns: 170px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.tl-lane {
+  height: 28px;
+}
+.tl-lane::before {
+  inset: 13px 0;
+}
+.tl-rate-menu {
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 96px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
+}
+.tl-rate-menu button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.tl-rate-menu button:hover,
+.tl-rate-menu button:focus-visible {
+  background: var(--selected);
+  outline: none;
+}
+.tv-name {
+  text-align: right;
+  line-height: 1.25;
+}
+
+/* The meeting's top bar is the shared .page-toolbar (title + subtitle on the
+   left, switch and main action on the right): the title gives way (cut with
+   «…»), the switch and the main action keep their place and width */
+.protocol-bar .step-switch button {
+  width: 112px;
+  padding: 0;
+}
+.protocol-main-short {
+  display: none;
+}
+
+/* The toolbar under the header, the same on both pages: the page's own
+   controls on the left; search, people, «again», «Копіювати» and
+   «Експорт» on the right */
+.tb-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--hairline, rgba(127, 127, 127, 0.25));
+}
+.tb-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  /* Toolbar buttons are capsules in macOS 26 */
+  white-space: nowrap;
+  color: rgb(var(--gray-900));
+  background: var(--control-fill);
+  transition: background-color 120ms ease;
+}
+.tb-btn:hover:not(:disabled) {
+  background: var(--control-fill-hover);
+}
+.tb-btn:disabled {
+  opacity: 0.45;
+}
+.tb-btn .tb-chevron {
+  margin-left: -2px;
+  color: var(--muted-text);
+}
+/* The transcript's own toolbar (its panel is the container): «Копіювати» and
+   «Експорт» keep only their icons when the panel is narrow */
+/* Without its word a button is a bare icon on the 28 pt row, as .tv-icon beside
+   it: a 28 pt circle, or a 42 pt capsule with the menu's chevron */
+@container (max-width: 600px) {
+  .transcript-bar .tb-btn .tb-label {
+    display: none;
+  }
+  .transcript-bar .tb-btn {
+    padding: 0 6px;
+    gap: 2px;
+    background: transparent;
+  }
+  .transcript-bar .tb-btn:hover:not(:disabled),
+  .transcript-bar .tb-btn[aria-expanded='true'] {
+    background: var(--selected);
+  }
+}
+@container tvbar (max-width: 640px) {
+  .tb-btn .tb-label {
+    display: none;
+  }
+  .tb-btn {
+    padding: 0 6px;
+    gap: 2px;
+    background: transparent;
+  }
+  .tb-btn:hover:not(:disabled),
+  .tb-btn[aria-expanded='true'] {
+    background: var(--selected);
+  }
+}
+@container tvbar (max-width: 520px) {
+  .tv-aligning-label {
+    display: none;
+  }
+}
+
+/* A number of the document not found in the transcript */
+::highlight(num-missing) {
+  background-color: rgba(255, 159, 10, 0.35);
+  text-decoration: underline wavy rgba(255, 159, 10, 0.9);
+}
+.num-missing-block {
+  background: rgba(255, 159, 10, 0.12);
+  border-radius: var(--corner-field);
+}
+.num-popover {
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.2);
+  font-size: var(--text-body);
+  color: var(--muted-text);
+}
+.num-popover button {
+  background: var(--blue);
+  color: var(--on-accent);
+}
+
+/* «можливо, X?»: a quiet hint on a line that may be someone else's */
+.tv-maybe {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.tv-maybe button {
+  color: inherit;
+  font: inherit;
+}
+.tv-maybe button:first-child:hover {
+  text-decoration: underline;
+}
+.tv-maybe-x {
+  padding: 0 4px;
+  border-radius: 4px;
+  opacity: 0.7;
+}
+.tv-maybe-x:hover {
+  opacity: 1;
+  background: var(--selected);
+}
+
+/* A narrow transcript: the memory chips give way to the tools */
+@container tvbar (max-width: 720px) {
+  .tv-chip-auto,
+  .tv-chip-memory {
+    display: none;
+  }
+}
+
+/* Словник → «Пам'ять»: three tiles and the latest rules */
+.memory-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.memory-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 20px;
+  font-size: var(--text-body);
+  color: var(--muted-text);
+}
+/* Numbers on tiles 22/28, as the meeting's name: the page's name (26) stays
+   the largest text */
+.memory-tile b {
+  font-weight: 700;
+  color: rgb(var(--gray-900));
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-number);
+  line-height: 28px;
+  letter-spacing: -0.3px;
+}
+.memory-tile-label {
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.memory-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-body);
+}
+.memory-table th {
+  text-align: left;
+  font-size: var(--text-mini);
+  font-weight: 600;
+  color: var(--muted-text);
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--card-border);
+}
+.memory-table td {
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--card-border);
+  vertical-align: middle;
+}
+.memory-table tr:last-child td {
+  border-bottom: none;
+}
+.memory-from {
+  color: var(--muted-text);
+  text-decoration: line-through;
+  text-decoration-color: rgba(127, 127, 127, 0.5);
+}
+.memory-muted {
+  color: var(--muted-text);
+  white-space: nowrap;
+}
+.memory-forget {
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--muted-text);
+}
+.memory-forget:hover {
+  background: var(--selected);
+  color: #e5352b;
+}
+
+.dark .tl-scrub-wave {
+  --wave-bar: rgba(214, 214, 222, 0.5);
+  --wave-silent: rgba(214, 214, 222, 0.25);
+}

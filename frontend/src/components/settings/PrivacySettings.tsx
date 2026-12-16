@@ -6,7 +6,7 @@ import { Shield } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { useRouter } from 'next/navigation';
 import { SettingsGroup, SettingsLinkRow, SettingsRow } from '@/components/settings/SettingsGroup';
-import { confirmNative } from '@/lib/confirm';
+import { confirmDelete } from '@/lib/confirm';
 import { plural } from '@/lib/plural';
 import { toast } from '@/lib/notice';
 import { formatBytes } from '@/components/settings/StorageSettings';
@@ -57,7 +57,7 @@ export function PrivacySettings({ part }: { part?: 'screen' | 'note' | 'data' } 
   };
 
   const clearLog = async () => {
-    if (!(await confirmNative('Очистити журнал роботи програми?', 'Технічні записи і позначки проблем буде видалено, також журнали біля кожного запису. Записи, стенограми й документи не зміняться.', 'Очистити'))) return;
+    if (!(await confirmDelete('Очистити журнал роботи програми?', 'Технічні записи і позначки проблем буде видалено, також журнали біля кожного запису. Записи, стенограми й документи не зміняться.', 'Очистити'))) return;
     try {
       await invoke('api_log_clear');
       load();
@@ -68,7 +68,7 @@ export function PrivacySettings({ part }: { part?: 'screen' | 'note' | 'data' } 
 
   const deleteVoices = async () => {
     const n = voices ?? 0;
-    if (!(await confirmNative(
+    if (!(await confirmDelete(
       `Видалити голосові відбитки ${n} ${plural(n, 'людини', 'людей', 'людей')}?`,
       'Імена залишаються, але голоси в нових записах доведеться підписати знову. Скасувати не можна.',
       'Видалити',
@@ -83,7 +83,7 @@ export function PrivacySettings({ part }: { part?: 'screen' | 'note' | 'data' } 
 
   const clearRules = async () => {
     const n = rules ?? 0;
-    if (!(await confirmNative(
+    if (!(await confirmDelete(
       `Очистити пам'ять виправлень: ${n} ${plural(n, 'правило', 'правила', 'правил')}?`,
       'Нові записи більше не виправлятимуться за цими правилами. Словник не зміниться. Скасувати не можна.',
       'Очистити',
@@ -97,9 +97,9 @@ export function PrivacySettings({ part }: { part?: 'screen' | 'note' | 'data' } 
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="settings-stack">
       {show('note') && (
-      <div className="settings-list">
+      <div className="settings-list settings-card settings-plain">
         <div className="settings-row" style={{ justifyContent: 'flex-start', gap: 12 }}>
           <span className="flex-none w-7 h-7 rounded-[7px] bg-[#0a84ff] flex items-center justify-center" aria-hidden="true">
             <Shield className="w-4 h-4 text-white" />

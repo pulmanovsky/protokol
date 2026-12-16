@@ -1,0 +1,273 @@
+/* Every size and colour that more than one place uses, light and dark. First of the style files (app/layout.tsx). */
+
+:root {
+  --background: 0 0% 100%;
+  --foreground: 240 3% 12%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 3% 12%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 3% 12%;
+  --primary: 240 3% 12%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 240 11% 96%;
+  --secondary-foreground: 240 3% 12%;
+  --muted: 240 11% 96%;
+  --muted-foreground: 240 2% 44%;
+  --accent: 240 11% 96%;
+  --accent-foreground: 240 3% 12%;
+  --destructive: 4 70% 52%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 240 6% 90%;
+  --input: 240 6% 88%;
+  --ring: 240 2% 44%;
+  --radius: 0.75rem;
+  --chart-1: 240 3% 12%;
+  --chart-2: 240 2% 44%;
+  --chart-3: 240 3% 66%;
+  --chart-4: 240 5% 82%;
+  --chart-5: 4 70% 52%;
+
+  /* Neutral ramp behind gray/slate/zinc/neutral utilities (RGB triplets) */
+  --gray-50: 247 247 249;
+  --gray-100: 242 242 245;
+  --gray-200: 229 229 234;
+  --gray-300: 209 209 214;
+  --gray-400: 174 174 178;
+  --gray-500: 142 142 147;
+  --gray-600: 110 110 115;
+  --gray-700: 72 72 74;
+  --gray-800: 44 44 46;
+  --gray-900: 29 29 31;
+  --gray-950: 17 17 18;
+
+  /* Legacy blue-* utilities now render the graphite accent */
+  --accent-50: 242 242 245;
+  --accent-100: 232 232 237;
+  --accent-200: 209 209 214;
+  --accent-300: 174 174 178;
+  --accent-400: 110 110 115;
+  --accent-500: 58 58 60;
+  --accent-600: 29 29 31;
+  --accent-700: 17 17 18;
+  --accent-800: 8 8 8;
+  --accent-900: 0 0 0;
+  --accent-950: 0 0 0;
+  --surface: rgba(255, 255, 255, 0.94);
+  --glass-fill: rgba(255, 255, 255, 0.5);
+  --glass-pill: rgba(255, 255, 255, 0.62);
+  --glass-stroke: rgba(255, 255, 255, 0.6);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --glass-rim: rgba(255, 255, 255, 0.95);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+  --pill-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+  --system-fill: rgba(120, 120, 128, 0.12);
+  --system-fill-strong: rgba(120, 120, 128, 0.2);
+  --segment-on: #ffffff;
+  --record: #e5352b;
+
+  /* Liquid Glass shell: plain window, inset sidebar panel, flat grouped cards */
+  --window-bg: #ffffff;
+  --content-bg: var(--window-bg);
+  --side-bg: rgba(235, 236, 240, 0.94);
+
+  /* The window's corner with a toolbar: 26 pt on macOS 26, 16 pt on 27; the
+       app sets it from window_shape.rs at start. The sidebar panel, inset 8 px,
+       keeps its corner concentric with it */
+  --window-radius: 26px;
+  --sidebar-inset: 8px;
+
+  /* Narrowed to its icons the panel spans 100 pt of the window: 20 + the
+       window buttons (60) + 20; floating, less its 8 pt insets */
+  --sidebar-collapsed-w: calc(100px - 2 * var(--sidebar-inset));
+
+  /* The open sidebar's width: the user drags its edge (lib/sidebarWidth.ts
+       sets --sidebar-saved-w). Never narrower than 180 or wider than 320, and
+       never so wide that the content column is narrower than in a 760 pt
+       window with the standard 212 pt sidebar */
+  --sidebar-saved-w: 212px;
+  --sidebar-open-w: max(180px, min(var(--sidebar-saved-w), 320px, calc(100vw - 532px - 2 * var(--sidebar-inset))));
+  --sidebar-radius: max(6px, calc(var(--window-radius) - var(--sidebar-inset)));
+  --surface-bg: #f4f4f6;
+  --card-bg: #ffffff;
+  --card-border: rgba(60, 60, 67, 0.12);
+  --card-shadow: 0 1px 2px rgba(20, 30, 60, 0.06), 0 8px 24px rgba(20, 30, 60, 0.06);
+  --control-fill: rgba(0, 0, 0, 0.06);
+  --control-fill-hover: rgba(0, 0, 0, 0.1);
+
+  /* Round and wide buttons of the top rows (page and sidebar): macOS 27
+       glass, a light fill with a hairline edge and a highlight on top */
+  --bar-glass: rgba(236, 236, 239, 0.85);
+  --bar-glass-hover: rgba(224, 224, 228, 0.9);
+  --bar-glass-edge: rgba(0, 0, 0, 0.1);
+  --bar-glass-top: rgba(255, 255, 255, 0.7);
+  --hairline: rgba(0, 0, 0, 0.08);
+  --sidebar-divider: rgba(0, 0, 0, 0.08);
+
+  /* macOS 27 line: 244 / 225 / 254 */
+  --muted-text: #5e5e64;
+  --selected: rgba(60, 60, 67, 0.1);
+  --hover: rgba(60, 60, 67, 0.06);
+  --sidebar-tint: rgba(255, 255, 255, 0.18);
+  --dialog-fill: rgba(250, 250, 252, 0.9);
+  --scrim: rgba(0, 0, 0, 0.24);
+
+  /* One accent: blue, for the main action and selection */
+  --blue: #0a64e0;
+  --blue-strong: #0a4fb0;
+  --blue-tint: rgba(10, 100, 224, 0.12);
+  --green-text: #166b31;
+  --green-tint: rgba(29, 138, 63, 0.14);
+  --notice-bg: rgba(255, 255, 255, 0.72);
+  --notice-border: rgba(255, 255, 255, 0.85);
+  --notice-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --notice-fg: #1d1d1f;
+  --notice-fg2: #5e5e64;
+  --notice-button-bg: rgba(0, 0, 0, 0.06);
+  --notice-link: #0a64e0;
+  --notice-error: #c4320a;
+  --notice-warning: #b35400;
+  --focus-ring: rgba(0, 122, 255, 0.45);
+
+  /* ---- Sizes (macOS 27, design 16.12): change them here, not at a control ---- */
+
+  /* Controls: 24 in dense places, 28 in tools and settings, 36 on the pages. A capsule's corner is half its height */
+  --ctl-s: 24px;
+  --ctl-m: 28px;
+  --ctl-l: 36px;
+  --corner-field: 6px;
+  --corner-card: 12px;
+  --corner-panel: 16px;
+
+  /* A page: 20 from its edges to the cards, 10 between blocks, 16 in a card */
+  --edge: 20px;
+  --gap: 10px;
+  --card-pad: 16px;
+
+  /* A text button of a page, and of a meeting's page, where the name needs the room */
+  --btn-w: 224px;
+  --btn-w-meeting: 200px;
+
+  /* Text */
+  --text-title: 26px;
+  --text-number: 22px;
+  --text-heading: 17px;
+  --text-callout: 15px;
+  --text-body: 13px;
+  --text-small: 12px;
+  --text-mini: 11px;
+
+  /* ---- Colours of meaning ---- */
+  --on-accent: #fff;
+  --record-tint: rgba(229, 53, 43, 0.12);
+  --record-tint-hover: rgba(229, 53, 43, 0.18);
+  --record-line: rgba(229, 53, 43, 0.35);
+  --warn: #ff9f0a;
+  --warn-line: #e0912b;
+  --warn-text: #c27a00;
+  --ok-line: #2fa66a;
+  --ok-text: #3d9a5a;
+  }
+
+.dark {
+  --background: 240 3% 11%;
+  --foreground: 240 11% 96%;
+  --card: 240 3% 11%;
+  --card-foreground: 240 11% 96%;
+  --popover: 240 2% 16%;
+  --popover-foreground: 240 11% 96%;
+  --primary: 240 11% 96%;
+  --primary-foreground: 240 3% 12%;
+  --secondary: 240 2% 18%;
+  --secondary-foreground: 240 11% 96%;
+  --muted: 240 2% 18%;
+  --muted-foreground: 240 2% 64%;
+  --accent: 240 2% 18%;
+  --accent-foreground: 240 11% 96%;
+  --destructive: 3 100% 61%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 240 2% 20%;
+  --input: 240 2% 24%;
+  --ring: 240 2% 64%;
+  --chart-1: 240 11% 96%;
+  --chart-2: 240 2% 64%;
+  --chart-3: 240 2% 44%;
+  --chart-4: 240 2% 28%;
+  --chart-5: 3 100% 61%;
+  --gray-50: 36 36 38;
+  --gray-100: 44 44 46;
+  --gray-200: 58 58 60;
+  --gray-300: 72 72 74;
+  --gray-400: 99 99 102;
+  --gray-500: 142 142 147;
+  --gray-600: 161 161 166;
+  --gray-700: 199 199 204;
+  --gray-800: 229 229 234;
+  --gray-900: 245 245 247;
+  --gray-950: 250 250 252;
+  --accent-50: 44 44 46;
+  --accent-100: 58 58 60;
+  --accent-200: 72 72 74;
+  --accent-300: 99 99 102;
+  --accent-400: 174 174 178;
+  --accent-500: 124 124 128;
+  --accent-600: 99 99 102;
+
+  /* 700+ are used for text on dark surfaces, so they turn light */
+  --accent-700: 199 199 204;
+  --accent-800: 229 229 234;
+  --accent-900: 245 245 247;
+  --accent-950: 250 250 252;
+  --surface: rgba(28, 28, 30, 0.94);
+  --glass-fill: rgba(44, 44, 48, 0.55);
+  --glass-pill: rgba(58, 58, 62, 0.6);
+  --glass-stroke: rgba(255, 255, 255, 0.12);
+  --glass-highlight: rgba(255, 255, 255, 0.18);
+  --glass-rim: rgba(255, 255, 255, 0.35);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  --pill-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --system-fill: rgba(120, 120, 128, 0.24);
+  --system-fill-strong: rgba(120, 120, 128, 0.34);
+  --segment-on: rgba(235, 235, 245, 0.22);
+  --record: #e5352b;
+  --window-bg: #1e1e20;
+  --content-bg: var(--window-bg);
+  --side-bg: rgba(40, 40, 44, 0.94);
+  --surface-bg: #2a2a2d;
+  --card-bg: #2c2c2f;
+  --card-border: rgba(235, 235, 245, 0.1);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+  --control-fill: rgba(255, 255, 255, 0.1);
+  --control-fill-hover: rgba(255, 255, 255, 0.16);
+  --bar-glass: rgba(64, 64, 68, 0.8);
+  --bar-glass-hover: rgba(78, 78, 83, 0.85);
+  --bar-glass-edge: rgba(255, 255, 255, 0.12);
+  --bar-glass-top: rgba(255, 255, 255, 0.1);
+  --hairline: rgba(255, 255, 255, 0.08);
+  --sidebar-divider: rgba(255, 255, 255, 0.15);
+
+  /* lighter than both sides, as on macOS 27 */
+  --muted-text: #a1a1a8;
+  --selected: rgba(235, 235, 245, 0.1);
+  --hover: rgba(235, 235, 245, 0.06);
+  --sidebar-tint: rgba(0, 0, 0, 0.12);
+  --dialog-fill: rgba(44, 45, 50, 0.86);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --blue: #0a84ff;
+  --blue-strong: #64a8ff;
+  --blue-tint: rgba(10, 132, 255, 0.18);
+  --green-text: #4cd964;
+  --green-tint: rgba(48, 209, 88, 0.16);
+  --notice-bg: rgba(48, 48, 52, 0.66);
+  --notice-border: rgba(255, 255, 255, 0.14);
+  --notice-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --notice-fg: #f2f2f4;
+  --notice-fg2: #a1a1a6;
+  --notice-button-bg: rgba(255, 255, 255, 0.1);
+  --notice-link: #5aa2ff;
+  --notice-error: #ff8a3d;
+  --notice-warning: #ffb340;
+  --focus-ring: rgba(10, 132, 255, 0.55);
+  --record-tint: rgba(255, 69, 58, 0.2);
+  --record-tint-hover: rgba(255, 69, 58, 0.26);
+  --record-line: rgba(255, 69, 58, 0.45);
+  }

@@ -5,7 +5,7 @@ import { invoke } from '@/lib/settingsInvoke';
 import { listen } from '@tauri-apps/api/event';
 import { Switch } from '@/components/ui/switch';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
-import { confirmNative } from '@/lib/confirm';
+import { confirmDelete } from '@/lib/confirm';
 import { toast } from '@/lib/notice';
 import { serverName, type Delivery } from '@/components/ProblemReport';
 
@@ -78,7 +78,7 @@ export function ReportServerSettings() {
   };
 
   const disconnect = async () => {
-    if (!(await confirmNative('Відключити сервер звітів?', 'Звіти більше не надсилатимуться, ключ цього Mac буде видалено. Підключити знову можна лише новим кодом.', 'Відключити'))) return;
+    if (!(await confirmDelete('Відключити сервер звітів?', 'Звіти більше не надсилатимуться, ключ цього Mac буде видалено. Підключити знову можна лише новим кодом.', 'Відключити'))) return;
     try {
       setD(await invoke<Delivery>('api_report_delivery_disconnect'));
     } catch (e) {

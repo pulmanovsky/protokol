@@ -117,7 +117,7 @@ export function CalendarSettings() {
   const configured = !!settings.ics_url || status.has_imported_file;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="settings-stack">
       <SettingsGroup
         title="Джерело календаря"
         help={

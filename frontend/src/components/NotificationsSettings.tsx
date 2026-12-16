@@ -108,7 +108,7 @@ export function NotificationsSettings({ part }: { part?: 'background' | 'meeting
         : { dot: 'var(--muted-text)', title: 'Сповіщення macOS', sub: 'Стиль, звук і «Не турбувати» задаються в Системних параметрах' };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="settings-stack">
       {show('background') && (
       <>
       <SettingsGroup title={part ? 'Сповіщення' : undefined}>
@@ -147,7 +147,7 @@ export function NotificationsSettings({ part }: { part?: 'background' | 'meeting
           label={
             <Label
               title="Нарада з календаря починається"
-              sub={`${remindBefore !== null ? `За ${remindBefore} хв до початку · ` : ''}час і календарі задаються в групі «Календар»`}
+              sub={`${remindBefore !== null ? `За ${remindBefore} хв до початку · ` : ''}час задається вище, у «Перед нарадою»`}
             />
           }
         >

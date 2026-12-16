@@ -181,7 +181,7 @@ export function RecordingSettings({ onSave, part = 'recording' }: RecordingSetti
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="settings-stack">
       <SettingsGroup
         title="Джерела звуку"
         help="Потрібне хоча б одне джерело. Під час запису мікрофон можна тимчасово вимкнути кнопкою на панелі запису або ⇧⌘M."

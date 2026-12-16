@@ -87,7 +87,7 @@ function WholeSection({ children }: { children: React.ReactNode }) {
   const [shown, setShown] = useState(false);
   useEffect(() => whenSettled(() => setShown(true), REVEAL_MAX_MS), []);
   return (
-    <div className={`settings-pane w-full flex flex-col gap-5 pb-5 ${shown ? '' : 'invisible'}`} aria-busy={!shown}>
+    <div className={`settings-pane settings-stack w-full pb-5 ${shown ? '' : 'invisible'}`} aria-busy={!shown}>
       {children}
     </div>
   );

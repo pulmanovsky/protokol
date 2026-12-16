@@ -31,8 +31,8 @@ export function LearningHistory() {
   const base = !s.tuned_in_use;
 
   return (
-    <div className="flex flex-col gap-6">
-      <p className="settings-help" style={{ marginTop: -8 }}>
+    <div className="settings-stack">
+      <p className="settings-help settings-lead">
         Помилки рахуються на останніх перевірених нарадах, які не брали участі в навчанні.
       </p>
 

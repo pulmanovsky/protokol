@@ -1,5 +1,5 @@
 'use client';
-import { confirmNative } from '@/lib/confirm';
+import { confirmDelete } from '@/lib/confirm';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -141,7 +141,7 @@ export function DocumentTemplatesSettings() {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="settings-stack">
       <SettingsGroup
         title="Створення"
         help="Документ створюється на цьому Mac за основним шаблоном. Для ранкового запису пропонується шаблон попереднього ранкового."
@@ -184,12 +184,8 @@ export function DocumentTemplatesSettings() {
         </SettingsRow>
       </SettingsGroup>
 
-      <section className="flex flex-col gap-1.5">
+      <section className="settings-list settings-card">
         <h3 className="settings-group-title">Шаблони</h3>
-        <p className="settings-help !mt-0 !mb-1">
-          Шаблон визначає, що буде в документі. Вибрати його можна у вкладці «Документ» кожного запису.
-        </p>
-        <div className="settings-list">
           {templates.map((t) => (
             <button
               key={t.id}
@@ -207,8 +203,7 @@ export function DocumentTemplatesSettings() {
               </span>
             </button>
           ))}
-        </div>
-        <div className="flex gap-2 pt-1">
+        <div className="settings-row settings-actions">
           <button type="button" className="settings-button" onClick={() => void createNew()}>
             <Plus className="w-3.5 h-3.5" /> Новий шаблон
           </button>
@@ -216,6 +211,9 @@ export function DocumentTemplatesSettings() {
             <FileDown className="w-3.5 h-3.5" /> Імпортувати…
           </button>
         </div>
+        <p className="settings-help">
+          Шаблон визначає, що буде в документі. Вибрати його можна у вкладці «Документ» кожного запису.
+        </p>
       </section>
 
 
@@ -339,7 +337,7 @@ function TemplateEditor({
 
   const remove = async () => {
     if (!form.id || form.builtIn) return;
-    if (!(await confirmNative(`Видалити шаблон «${form.name}»?`, 'Документи, уже створені за ним, не зміняться.', 'Видалити'))) return;
+    if (!(await confirmDelete(`Видалити шаблон «${form.name}»?`, 'Документи, уже створені за ним, не зміняться.', 'Видалити'))) return;
     try {
       await invoke('api_delete_meeting_type', { id: form.id });
       toast.success('Шаблон видалено');

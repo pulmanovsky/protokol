@@ -297,14 +297,19 @@ function StartScreen() {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    invoke<{ upcoming: CalendarEvent[] }>('api_calendar_status')
-      .then((s) => setEvents(s?.upcoming ?? []))
-      .catch(() => {});
+    const read = () =>
+      invoke<{ upcoming: CalendarEvent[] }>('api_calendar_status')
+        .then((s) => setEvents(s?.upcoming ?? []))
+        .catch(() => {});
+    void read();
     invoke<{ signedIn: boolean | null }>('get_meet_data')
       .then((d) => setSignedIn(d.signedIn))
       .catch(() => {});
     const un = listen<boolean>('meet-signed-in', (e) => setSignedIn(e.payload === true));
-    const tick = setInterval(() => setNow(new Date()), 30_000);
+    const tick = setInterval(() => {
+      setNow(new Date());
+      void read();
+    }, 30_000);
     return () => {
       clearInterval(tick);
       un.then((f) => f());

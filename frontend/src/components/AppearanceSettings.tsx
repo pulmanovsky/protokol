@@ -28,13 +28,15 @@ export function AppearanceSettings() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-2">
+    <section className="settings-list settings-card">
       {/* «Вигляд» is a group of «Загальні» since 0.4.19 */}
       <h3 className="settings-group-title">Вигляд</h3>
-      <div className="settings-list">
         <div className="settings-row">
-          <span id="appearance-theme">Тема</span>
-          <div role="radiogroup" aria-labelledby="appearance-theme" className="segmented flex gap-0.5">
+          <span id="appearance-theme" className="flex flex-col min-w-0">
+            <span>Тема</span>
+            <span className="settings-sub">«Як у системі» перемикається разом із macOS</span>
+          </span>
+          <div role="radiogroup" aria-labelledby="appearance-theme" className="segmented segmented-36 flex gap-0.5">
             {OPTIONS.map(({ value, label, icon: Icon }) => (
               <button
                 key={value}
@@ -43,7 +45,7 @@ export function AppearanceSettings() {
                 aria-checked={mode === value}
                 data-active={mode === value}
                 onClick={() => setMode(value)}
-                className="segmented-item h-6 px-3 gap-1.5 flex items-center text-[13px]"
+                className="segmented-item px-3 gap-1.5 flex items-center text-[13px]"
               >
                 <Icon className="w-3.5 h-3.5" />
                 {label}
@@ -51,17 +53,12 @@ export function AppearanceSettings() {
             ))}
           </div>
         </div>
-      </div>
-      <p className="settings-help">
-        «Як у системі» перемикає світлу й темну тему разом із macOS. Скло вікна теж підлаштовується під тему.
-      </p>
-      <div className="settings-list mt-4">
         <div className="settings-row">
           <span id="appearance-text-size" className="flex flex-col min-w-0">
             <span>Розмір тексту</span>
             <span className="text-xs text-[color:var(--muted-text)]">Стенограма і документ. Також ⌘+, ⌘− і ⌘0 у меню «Вигляд»</span>
           </span>
-          <div role="radiogroup" aria-labelledby="appearance-text-size" className="segmented flex gap-0.5">
+          <div role="radiogroup" aria-labelledby="appearance-text-size" className="segmented segmented-36 flex gap-0.5">
             {SIZES.map(({ value, label }) => (
               <button
                 key={value}
@@ -70,7 +67,7 @@ export function AppearanceSettings() {
                 aria-checked={size === value}
                 data-active={size === value}
                 onClick={() => setTextSize(value)}
-                className="segmented-item h-6 px-3 flex items-center text-[13px]"
+                className="segmented-item px-3 flex items-center text-[13px]"
               >
                 {label}
               </button>
@@ -82,7 +79,6 @@ export function AppearanceSettings() {
             Так виглядатиме текст стенограми й документа.
           </p>
         </div>
-      </div>
-    </div>
+    </section>
   );
 }

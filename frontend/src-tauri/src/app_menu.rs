@@ -229,13 +229,23 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
 
 /// A native «are you sure?» (the web view's own `confirm()` shows nothing and says yes)
 #[tauri::command]
-pub async fn api_confirm<R: Runtime>(app: AppHandle<R>, title: String, message: String, ok: String, cancel: String) -> bool {
+pub async fn api_confirm<R: Runtime>(app: AppHandle<R>, window: tauri::WebviewWindow<R>, title: String, message: String, ok: String, cancel: String, destructive: Option<bool>) -> bool {
     // Test runs only: the answer without a system dialog
     #[cfg(feature = "test-hooks")]
     if let Ok(a) = std::env::var("PROTOKOL_TEST_CONFIRM") {
         log::info!("api_confirm «{}»: {} (test answer)", title, a);
         return a == "yes";
     }
+    #[cfg(target_os = "macos")]
+    if destructive == Some(true) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let (parent, heading) = (window.clone(), title.clone());
+        let shown = app.run_on_main_thread(move || unsafe { confirm_delete(parent.ns_window().ok(), &heading, &message, &ok, &cancel, tx) });
+        let answer = shown.is_ok() && rx.await.unwrap_or(false);
+        log::info!("api_confirm «{}»: {}", title, if answer { "yes" } else { "no" });
+        return answer;
+    }
+    let _ = (&window, destructive);
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     let mut builder = app.dialog().message(message).title(title.clone()).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(ok, cancel));
     if let Some(window) = app.get_webview_window("main") {
@@ -244,6 +254,102 @@ pub async fn api_confirm<R: Runtime>(app: AppHandle<R>, title: String, message: 
     let answer = tauri::async_runtime::spawn_blocking(move || builder.blocking_show()).await.unwrap_or(false);
     log::info!("api_confirm «{}»: {}", title, if answer { "yes" } else { "no" });
     answer
+}
+
+/// NSAlertFirstButtonReturn (the deleting button) and NSAlertSecondButtonReturn («Скасувати»)
+#[cfg(target_os = "macos")]
+const ALERT_DELETE: isize = 1000;
+#[cfg(target_os = "macos")]
+const ALERT_CANCEL: isize = 1001;
+
+/// The system's alert before something is deleted. «Скасувати» is the default
+/// button: Enter and Esc cancel, the deleting button is red and takes a click.
+#[cfg(target_os = "macos")]
+unsafe fn delete_alert(title: &str, message: &str, ok: &str, cancel: &str) -> objc2::rc::Retained<objc2::runtime::AnyObject> {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_foundation::NSString;
+    let alert: Retained<AnyObject> = msg_send![class!(NSAlert), new];
+    let _: () = msg_send![&*alert, setMessageText: &*NSString::from_str(title)];
+    let _: () = msg_send![&*alert, setInformativeText: &*NSString::from_str(message)];
+    let delete: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(ok)];
+    let keep: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(cancel)];
+    let _: () = msg_send![&*delete, setHasDestructiveAction: true];
+    default_to_cancel(&delete, &keep);
+    alert
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn default_to_cancel(delete: &objc2::runtime::AnyObject, keep: &objc2::runtime::AnyObject) {
+    use objc2::msg_send;
+    use objc2_foundation::NSString;
+    let _: () = msg_send![delete, setKeyEquivalent: &*NSString::from_str("")];
+    let _: () = msg_send![keep, setKeyEquivalent: &*NSString::from_str("\r")];
+}
+
+/// Shows it on the window that asked (main thread only) and sends the answer
+#[cfg(target_os = "macos")]
+unsafe fn confirm_delete(parent: Option<*mut std::ffi::c_void>, title: &str, message: &str, ok: &str, cancel: &str, tx: tokio::sync::oneshot::Sender<bool>) {
+    use block2::RcBlock;
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    use std::{cell::{Cell, RefCell}, rc::Rc};
+    const KEY_DOWN: u64 = 1 << 10;
+    const ENTER_ESC: [u16; 3] = [36, 76, 53]; // Return, Enter of the number pad, Esc
+
+    let alert = delete_alert(title, message, ok, cancel);
+    let sheet: Retained<AnyObject> = msg_send![&*alert, window];
+    let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+    let parent = parent.and_then(|p| Retained::retain(p as *mut AnyObject)).filter(|p| {
+        let visible: bool = msg_send![&**p, isVisible];
+        visible
+    });
+
+    // An alert takes Esc only for a button named «Cancel» in English. Enter too is
+    // answered here, so that it can never delete, whatever the system makes the default.
+    let on_key = {
+        let (sheet, app, parent) = (sheet.clone(), app.clone(), parent.clone());
+        RcBlock::new(move |event: *mut AnyObject| -> *mut AnyObject {
+            let code: u16 = msg_send![event, keyCode];
+            let window: *mut AnyObject = msg_send![event, window];
+            if !ENTER_ESC.contains(&code) || !std::ptr::eq(window, &*sheet) {
+                return event;
+            }
+            match &parent {
+                Some(p) => { let _: () = msg_send![&**p, endSheet: &*sheet, returnCode: ALERT_CANCEL]; }
+                None => { let _: () = msg_send![&*app, stopModalWithCode: ALERT_CANCEL]; }
+            }
+            std::ptr::null_mut()
+        })
+    };
+    let monitor: Option<Retained<AnyObject>> = msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: KEY_DOWN, handler: &*on_key];
+    let monitor = Rc::new(RefCell::new(monitor));
+    let tx = Cell::new(Some(tx));
+    let finish = move |code: isize| {
+        if let Some(m) = monitor.borrow_mut().take() {
+            let _: () = msg_send![class!(NSEvent), removeMonitor: &*m];
+        }
+        if let Some(tx) = tx.take() {
+            let _ = tx.send(code == ALERT_DELETE);
+        }
+    };
+    match parent {
+        Some(p) => {
+            let held = alert.clone(); // kept until the answer
+            let done = RcBlock::new(move |code: isize| {
+                let _ = &held;
+                finish(code)
+            });
+            let _: () = msg_send![&*alert, beginSheetModalForWindow: &*p, completionHandler: &*done];
+            // The system takes the key off the second button as the sheet opens
+            let buttons: Retained<AnyObject> = msg_send![&*alert, buttons];
+            let delete: Retained<AnyObject> = msg_send![&*buttons, objectAtIndex: 0usize];
+            let keep: Retained<AnyObject> = msg_send![&*buttons, objectAtIndex: 1usize];
+            default_to_cancel(&delete, &keep);
+        }
+        None => {
+            let code: isize = msg_send![&*alert, runModal];
+            finish(code)
+        }
+    }
 }
 
 /// A folder chosen in the system's panel (None: cancelled)

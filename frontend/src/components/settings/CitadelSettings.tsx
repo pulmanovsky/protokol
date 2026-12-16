@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@/lib/settingsInvoke';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
-import { confirmNative } from '@/lib/confirm';
+import { confirmDelete, confirmNative } from '@/lib/confirm';
 import { toast } from '@/lib/notice';
 import { CITADEL_UNTRUSTED_PREFIX, type CitadelStatus } from '@/components/MeetingDetails/CitadelSendSheet';
 
@@ -79,6 +79,8 @@ export function CitadelSettings() {
         'Довіряти новому сертифікату Citadel?',
         `Новий відбиток:\n${accept}\n\nПідтверджуйте лише після того, як адміністратор Citadel повідомив про заміну сертифіката та цей самий відбиток. Інакше з’єднання може перехоплювати сторонній сервер.`,
         'Довіряти',
+        'Скасувати',
+        true,
       ))
     )
       return;
@@ -94,7 +96,7 @@ export function CitadelSettings() {
   };
 
   const disconnect = async () => {
-    if (!(await confirmNative('Відключити Citadel?', 'Секрет буде видалено з Keychain. Наради, що чекають на зв’язок, не будуть надіслані. Підключити знову можна з новим або тим самим ключем.', 'Відключити'))) return;
+    if (!(await confirmDelete('Відключити Citadel?', 'Секрет буде видалено з Keychain. Наради, що чекають на зв’язок, не будуть надіслані. Підключити знову можна з новим або тим самим ключем.', 'Відключити'))) return;
     try {
       setS(await invoke<CitadelStatus>('api_citadel_disconnect'));
     } catch (e) {

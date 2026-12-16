@@ -28,7 +28,7 @@ interface CalendarStatusLite {
 
 const RECENT_LIMIT = 5;
 /** «Потребують уваги» lists this many; the rest are a filter in «Записи» */
-const ATTENTION_LIMIT = 5;
+const ATTENTION_LIMIT = 3;
 
 function formatDuration(seconds?: number | null): string {
   if (!seconds || seconds <= 0) return '';
@@ -92,13 +92,20 @@ export function TodayHome() {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    invoke<CalendarStatusLite>('api_calendar_status')
-      .then((status) => {
-        setEvents(status?.upcoming ?? []);
-        setCalendarSet(!!status?.settings?.ics_url || !!status?.has_imported_file);
-      })
-      .catch((error) => console.error('Failed to load calendar', error));
-    const timer = setInterval(() => setNow(new Date()), 30_000);
+    const read = () =>
+      invoke<CalendarStatusLite>('api_calendar_status')
+        .then((status) => {
+          setEvents(status?.upcoming ?? []);
+          setCalendarSet(!!status?.settings?.ics_url || !!status?.has_imported_file);
+        })
+        .catch((error) => console.error('Failed to load calendar', error));
+    void read();
+    // The calendar is read again every few minutes in the background: a page
+    // left open takes what it has now (kept in memory, no network here)
+    const timer = setInterval(() => {
+      setNow(new Date());
+      void read();
+    }, 30_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -107,11 +114,11 @@ export function TodayHome() {
     [events, now],
   );
 
-  // Next = the first event that has not ended yet
+  // Next = the first event that has not ended yet, up to a day ahead
   const next = useMemo(
     () =>
       events
-        .filter((e) => new Date(e.end ?? e.start).getTime() >= now.getTime())
+        .filter((e) => new Date(e.end ?? e.start).getTime() >= now.getTime() && new Date(e.start).getTime() < now.getTime() + 24 * 60 * 60 * 1000)
         .sort((a, b) => a.start.localeCompare(b.start))[0] ?? null,
     [events, now],
   );
@@ -164,6 +171,7 @@ export function TodayHome() {
           <PermissionWarning
             hasMicrophone={hasMicrophone}
             hasSystemAudio={hasSystemAudio}
+            micEnabled={audioSources.micEnabled}
             needsAccess={micNotAllowed || soundNotAllowed}
             onRecheck={() => {
               void lookAtAccess(true);
@@ -279,8 +287,6 @@ export function TodayHome() {
           </section>
         )}
 
-        {meetings.length > 0 && <TodayStats meetings={meetings} now={now} />}
-
         {/* Two equal cards side by side where both have room (the content's
             width, not the window's) */}
         <div className="flex-1 grid gap-2.5 grid-cols-1 @[640px]:grid-cols-2">
@@ -318,7 +324,7 @@ export function TodayHome() {
           <section aria-label="Останні записи" className="card p-4 flex flex-col min-w-0">
             <h2 className="text-[13px] font-bold text-gray-900 mb-2">Останні записи</h2>
             {recent.length === 0 ? (
-              <p className="py-2 text-sm text-[color:var(--muted-text)]">Ще немає записів</p>
+              <p className="py-2 text-sm text-[color:var(--muted-text)]">{meetings.length > 0 ? 'Усі записи зараз у списку «Потребують уваги»' : 'Ще немає записів'}</p>
             ) : (
               recent.map((meeting) => (
                 <button
@@ -340,6 +346,9 @@ export function TodayHome() {
             )}
           </section>
         </div>
+
+        {/* The day first, the week's numbers under it */}
+        {meetings.length > 0 && <TodayStats meetings={meetings} now={now} />}
       </div>
       </div>
     </div>

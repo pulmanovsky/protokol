@@ -1,6 +1,12 @@
 'use client'
 
+// In this order: a later file decides over an earlier one
+import './styles/tokens.css'
 import './globals.css'
+import './styles/windows.css'
+import './styles/meeting.css'
+import './styles/document.css'
+import './styles/controls.css'
 import Sidebar from '@/components/Sidebar'
 import { SidebarProvider, useSidebar } from '@/components/Sidebar/SidebarProvider'
 import MainContent from '@/components/MainContent'

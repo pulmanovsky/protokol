@@ -59,10 +59,16 @@ export default function CalendarPage() {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    invoke<CalendarStatus>('api_calendar_status')
-      .then(setStatus)
-      .catch((error) => console.error('Failed to load calendar', error));
-    const timer = setInterval(() => setNow(new Date()), 30_000);
+    const read = () =>
+      invoke<CalendarStatus>('api_calendar_status')
+        .then(setStatus)
+        .catch((error) => console.error('Failed to load calendar', error));
+    void read();
+    // What the background reading brought since (no network here)
+    const timer = setInterval(() => {
+      setNow(new Date());
+      void read();
+    }, 30_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -142,7 +148,7 @@ export default function CalendarPage() {
         ) : (
           days.map(({ offset, date, events }) => (
             // Each day its own card with its name inside, as the cards of «Сьогодні»
-            <section key={offset} aria-label={dayTitle(offset, date)} className="card pt-4 pb-1.5">
+            <section key={offset} aria-label={dayTitle(offset, date)} className={`card pt-4 pb-1.5 ${offset > 0 ? 'cal-later' : ''}`}>
               <h2 className="px-4 pb-1 text-[13px] font-bold text-gray-900">{dayTitle(offset, date)}</h2>
               <div>
                 {events.length === 0 ? (
@@ -169,7 +175,7 @@ export default function CalendarPage() {
                               {isMeetUrl(event.meeting_url) ? 'Приєднатися в Протоколі' : 'Відкрити дзвінок'}
                             </button>
                           ) : (
-                            // Shown in the row under the pointer or with the keyboard's focus
+                            // On the days after today: in the row under the pointer or with the keyboard's focus
                             <button type="button" onClick={() => record(event)} className="secondary-button ctl-36 btn-224 cal-record">
                               <span className="w-2 h-2 rounded-full record-dot" aria-hidden="true" />
                               Записати

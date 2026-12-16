@@ -213,13 +213,13 @@ export function LearningQuality() {
   }, []);
 
   const lead = (
-    <p className="settings-help" style={{ marginTop: -8 }}>
+    <p className="settings-help settings-lead">
       Частка слів стенограми, які довелося виправити під час перевірки. Рахуються лише перевірені наради.
     </p>
   );
   if (failed) {
     return (
-      <div className="flex flex-col gap-6">
+      <div className="settings-stack">
         {lead}
         <p className="settings-help">Не вдалося порахувати. Спробуйте відкрити сторінку ще раз.</p>
       </div>
@@ -228,7 +228,7 @@ export function LearningQuality() {
   if (!q) return lead;
   if (q.meetings.length === 0) {
     return (
-      <div className="flex flex-col gap-6">
+      <div className="settings-stack">
         {lead}
         <p className="settings-help">Перевірених нарад ще немає. Числа з'являться після перевірки першої стенограми.</p>
       </div>
@@ -241,7 +241,7 @@ export function LearningQuality() {
   const shown = q.meetings.slice(-CHART_MEETINGS);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="settings-stack">
       {lead}
       <div className="grid grid-cols-2 gap-3">
         {tuned.length > 0 ? (

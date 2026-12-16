@@ -1,0 +1,858 @@
+/* The small windows: the recording island and the Google Meet window. */
+
+/* ---------------------------------------------------------------------------
+   Floating recording island (separate transparent window, see island.rs)
+   --------------------------------------------------------------------------- */
+.island-body {
+  background: transparent !important;
+  overflow: hidden;
+  margin: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Liquid Glass capsule. With the native macOS material behind the window
+   (island.rs) the page only adds a light tint;
+   without it (.isl-fallback) the page paints its own translucent fill. */
+/* Never wider than its window can be (island.rs MAX_WIDTH): a text that does
+   not fit ends with «…» instead of running out of the capsule */
+.isl {
+  --isl-fg: #1d1d1f;
+  --isl-fg2: #6e6e73;
+  --isl-ctl: rgba(0, 0, 0, 0.06);
+  --isl-ctl-hover: rgba(0, 0, 0, 0.1);
+  --isl-sep: rgba(0, 0, 0, 0.12);
+  --isl-red: #e5352b;
+  --isl-muted-bg: #ff9500;
+  --isl-muted-fg: #ffffff;
+  --isl-warn: #b35400;
+  --isl-tint: rgba(255, 255, 255, 0.18);
+  --isl-fill: rgba(246, 246, 248, 0.86);
+  --isl-done-check: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  height: 44px;
+  box-sizing: border-box;
+  border-radius: 22px;
+  color: var(--isl-fg);
+  background: var(--isl-tint);
+  white-space: nowrap;
+  cursor: default;
+  font-size: var(--text-callout);
+  /* No transition of its size: the window takes the capsule's width at once
+     (island/page.tsx), so an animated padding left its edge cut off */ max-width: 720px;
+}
+.dark .isl {
+  --isl-fg: #ffffff;
+  --isl-fg2: #a1a1a6;
+  --isl-ctl: rgba(255, 255, 255, 0.14);
+  --isl-ctl-hover: rgba(255, 255, 255, 0.22);
+  --isl-sep: rgba(255, 255, 255, 0.18);
+  --isl-red: #ff453a;
+  --isl-muted-bg: #ff9f0a;
+  --isl-muted-fg: #1d1d1f;
+  --isl-warn: #ffb340;
+  --isl-tint: rgba(30, 30, 34, 0.12);
+  --isl-fill: rgba(36, 36, 40, 0.86);
+  --isl-done-check: #1d1d1f;
+}
+.isl-fallback {
+  background: var(--isl-fill);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+.dark .isl-fallback { border-color: rgba(255, 255, 255, 0.14); }
+
+.isl-compact { padding-right: 12px; }
+.isl-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--isl-red);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--isl-red) 20%, transparent);
+  animation: island-pulse 1.6s ease-in-out infinite;
+}
+.isl-dot-paused {
+  background: #8e8e93;
+  box-shadow: none;
+  animation: none;
+}
+@keyframes island-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+.isl-time {
+  font-size: var(--text-callout);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  font-family: inherit; width: 50px; flex: none; text-align: center;
+}
+.isl-time-paused { color: var(--isl-fg2); }
+.isl-sep {
+  width: 1px;
+  height: 20px;
+  flex: none;
+  background: var(--isl-sep);
+}
+/* The capsule keeps its width while recording: nothing inside changes size */
+.isl-src {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  line-height: 16px;
+  font-family: inherit;
+  transition: background 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.3s ease; width: 56px; padding: 0 6px; gap: 4px; justify-content: center; flex: none; white-space: nowrap;
+}
+.isl-src:hover { background: var(--isl-ctl); }
+.isl-src-muted,
+.isl-src-muted:hover {
+  background: var(--isl-muted-bg);
+  color: var(--isl-muted-fg);
+}
+.isl-src-warn { color: var(--isl-warn); }
+/* The recording goes on, but its sound is not kept */
+.isl-lost {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--isl-red);
+  color: var(--on-accent);
+  cursor: default;
+}
+.isl-lost-compact { width: 30px; padding: 0; justify-content: center; }
+.isl-src-off { color: var(--isl-fg2); opacity: 0.7; }
+.isl-src-off:hover,
+.isl-src-static:hover { background: transparent; }
+.isl-src:disabled,
+.isl-src-static { cursor: default; }
+.isl-mini { display: inline-flex; align-items: center; }
+.isl-mini-muted { color: var(--isl-muted-bg); }
+.isl-src-paused { width: 118px; }
+.isl-time-hours { width: 66px; }
+.isl-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+.isl-bars i {
+  display: block;
+  width: 3px;
+  min-height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: height 90ms ease-out, opacity 0.2s ease;
+}
+.isl-bars-quiet i { opacity: 0.35; }
+.isl-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  padding: 0;
+  color: inherit;
+  background: var(--isl-ctl);
+}
+.isl-btn:hover { background: var(--isl-ctl-hover); }
+.isl-btn-stop,
+.isl-btn-stop:hover {
+  background: var(--isl-red);
+  color: var(--on-accent);
+}
+.isl-btn-stop:hover { filter: brightness(1.08); }
+.isl-btn-ghost {
+  width: 20px;
+  background: transparent;
+  color: var(--isl-fg2);
+}
+.isl-btn-ghost:hover { background: transparent; color: inherit; }
+.isl-text { font-size: var(--text-body); font-weight: 600; }
+.isl-sub { font-size: var(--text-body); color: var(--isl-fg2); }
+.isl-text,
+.isl-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.isl-open {
+  padding: 0 14px;
+  margin-left: 4px;
+  border: 0;
+  background: var(--isl-fg);
+  color: var(--isl-muted-fg);
+  line-height: 16px;
+  font-family: inherit;
+}
+.dark .isl-open { color: #1d1d1f; }
+.isl-ring { animation: notice-spin 1.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .isl-dot { animation: none; }
+  .isl-bars i { transition: none; }
+  .isl-ring { animation: none; }
+  .isl, .isl-src { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .isl-fallback {
+    background: #f5f5f7;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .dark .isl-fallback { background: #1c1c1e; }
+}
+
+/* Google Meet offers in the island: the text and capsule buttons, red only
+   for recording */
+.isl-prompt { padding: 0 6px 0 16px; gap: 8px; }
+.isl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 0 14px;
+  border: 0;
+  background: var(--isl-ctl);
+  color: inherit;
+  font-family: inherit;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.isl-pill:hover { background: var(--isl-ctl-hover); }
+.isl-pill-red,
+.isl-pill-red:hover {
+  background: var(--isl-red);
+  color: var(--on-accent);
+}
+.isl-pill-red:hover { filter: brightness(1.08); }
+.isl-x { width: 24px; }
+/* The white record dot inside a red button */
+.isl-pill-red i,
+.mcap-rec i,
+.mpop-red i,
+.mstart-red i,
+.sheet-btn-red i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 4px;
+  background: #ffffff;
+}
+
+/* Capsule buttons of a question sheet in the main window (MeetPrompt) */
+.sheet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
+  background: var(--system-fill);
+  color: inherit;
+  white-space: nowrap;
+}
+.sheet-btn:hover { background: var(--system-fill-strong); }
+.sheet-btn-red,
+.sheet-btn-red:hover {
+  background: #e5352b;
+  color: var(--on-accent);
+}
+.dark .sheet-btn-red { background: #ff453a; }
+.sheet-btn-red:hover { filter: brightness(1.08); }
+/* The one thing to press in a sheet that is not a recording */
+.sheet-btn-blue,
+.sheet-btn-blue:hover {
+  background: var(--blue);
+  color: var(--on-accent);
+}
+.sheet-btn-blue:hover { filter: brightness(1.08); }
+.sheet-btn:disabled { opacity: 0.5; }
+
+/* Settings → Пам'ять → «Розпізнавання мовлення» (components/learning) */
+.learn-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  white-space: nowrap;
+  color: #1f8a3b;
+  background: rgba(52, 199, 89, 0.16);
+}
+.dark .learn-pill {
+  color: #4cd964;
+}
+.learn-track {
+  width: 120px;
+  height: 4px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--system-fill-strong);
+  overflow: hidden;
+}
+.learn-track-wide {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+}
+.learn-fill {
+  height: 100%;
+  background: var(--blue);
+  transition: width 400ms ease;
+}
+
+/* «Історія донавчання»: one run per row */
+.learn-grid {
+  display: grid;
+  grid-template-columns: 46px 62px 142px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 44px;
+  padding: 6px 16px;
+  font-size: var(--text-body);
+  color: rgb(var(--gray-900));
+}
+.learn-grid + .learn-grid {
+  border-top: 1px solid var(--hairline);
+}
+.learn-grid-head {
+  min-height: 32px;
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--muted-text);
+}
+
+/* «Якість розпізнавання» */
+.learn-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: calc(var(--ctl-m) / 2);
+  background: var(--surface-bg);
+}
+.learn-tile-value {
+  font-size: var(--text-title);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--gray-900));
+}
+.learn-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  border-radius: calc(var(--ctl-m) / 2);
+  background: var(--surface-bg);
+}
+.learn-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+.learn-bar-base {
+  background: #8e8e93;
+}
+.dark .learn-bar-base {
+  background: #636366;
+}
+.learn-bar-tuned {
+  background: var(--blue);
+}
+
+/* A capsule in two parts, as in macOS updates: the action on the left,
+   ⌄ on the right to choose it (LearningPrompts) */
+.learn-split {
+  display: inline-flex;
+  gap: 1px;
+  height: var(--ctl-m);
+  border-radius: calc(var(--ctl-m) / 2);
+  font-size: var(--text-body);
+  font-weight: 400;
+}
+.learn-split-main,
+.learn-split-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border: 0;
+  background: var(--blue);
+  color: var(--on-accent);
+  font-size: var(--text-body);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.learn-split-main {
+  padding: 0 12px 0 14px;
+  border-radius: 16px 0 0 16px;
+}
+.learn-split-chev {
+  width: 30px;
+  padding-right: 2px;
+  border-radius: 0 16px 16px 0;
+}
+.learn-split-main:hover,
+.learn-split-chev:hover,
+.learn-split-chev[data-state="open"] {
+  filter: brightness(1.08);
+}
+
+/* ---------------------------------------------------------------------------
+   Google Meet window (meet/mod.rs): Protokol's toolbar over the Meet page,
+   with the start screen under it until a meeting is chosen (meet-bar), and
+   the offer under the toolbar's capsule (meet-pop)
+   --------------------------------------------------------------------------- */
+.mshell {
+  --m-bg: #f5f5f7;
+  --m-bar: #ececee;
+  --m-line: rgba(0, 0, 0, 0.08);
+  --m-fg: #1d1d1f;
+  --m-fg2: #6e6e73;
+  --m-glass: rgba(255, 255, 255, 0.78);
+  --m-glass-line: rgba(0, 0, 0, 0.08);
+  --m-glass-shadow: inset 0 1px 0 #ffffff, 0 3px 10px rgba(0, 0, 0, 0.08);
+  --m-ctl: rgba(0, 0, 0, 0.06);
+  --m-ctl-hover: rgba(0, 0, 0, 0.1);
+  --m-sep: rgba(0, 0, 0, 0.12);
+  --m-red: #e5352b;
+  --m-blue: #007aff;
+  --m-muted-bg: #ff9500;
+  --m-muted-fg: #ffffff;
+  --m-warn: #b35400;
+  --m-card: rgba(255, 255, 255, 0.85);
+  --m-card-line: rgba(0, 0, 0, 0.06);
+  --m-card-shadow: inset 0 1px 0 #ffffff, 0 6px 18px rgba(30, 40, 70, 0.08);
+  --m-row: rgba(255, 255, 255, 0.85);
+  --m-input: #ffffff;
+  --m-input-line: rgba(0, 0, 0, 0.12);
+  --isl-red: var(--m-red);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--m-bg);
+  color: var(--m-fg);
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  cursor: default;
+}
+.dark .mshell {
+  --m-bg: #1c1c1e;
+  --m-bar: #2a2a2d;
+  --m-line: rgba(255, 255, 255, 0.07);
+  --m-fg: #f5f5f7;
+  --m-fg2: #a1a1a6;
+  --m-glass: rgba(255, 255, 255, 0.09);
+  --m-glass-line: rgba(255, 255, 255, 0.14);
+  --m-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 3px 10px rgba(0, 0, 0, 0.25);
+  --m-ctl: rgba(255, 255, 255, 0.14);
+  --m-ctl-hover: rgba(255, 255, 255, 0.22);
+  --m-sep: rgba(255, 255, 255, 0.18);
+  --m-red: #ff453a;
+  --m-blue: #0a84ff;
+  --m-muted-bg: #ff9f0a;
+  --m-muted-fg: #1d1d1f;
+  --m-warn: #ffb340;
+  --m-card: rgba(255, 255, 255, 0.07);
+  --m-card-line: rgba(255, 255, 255, 0.12);
+  --m-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --m-row: rgba(255, 255, 255, 0.05);
+  --m-input: rgba(0, 0, 0, 0.25);
+  --m-input-line: rgba(255, 255, 255, 0.16);
+}
+.mshell button { font-family: inherit; }
+
+/* The toolbar: room on the left for the window's traffic lights */
+.mbar {
+  height: 52px;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 84px;
+  background: var(--m-bar);
+  border-bottom: 1px solid var(--m-line);
+}
+.mbar-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.mbar-title b,
+.mbar-title span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mbar-title b { font-size: var(--text-callout); font-weight: 700; }
+.mbar-title span { font-size: var(--text-mini); color: var(--m-fg2); }
+.mbar-title .mbar-warn { color: var(--m-warn); font-weight: 600; }
+.mbar-btn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 0 12px;
+  border: 1px solid var(--m-glass-line);
+  background: var(--m-glass);
+  color: inherit;
+  white-space: nowrap;
+}
+.mbar-btn:hover { background: var(--m-ctl-hover); }
+
+/* The recording capsule in the toolbar: the island's controls on the same glass */
+.mcap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--ctl-l);
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--m-glass-line);
+  border-radius: calc(var(--ctl-l) / 2);
+  background: var(--m-glass);
+  box-shadow: var(--m-glass-shadow);
+  white-space: nowrap;
+}
+.mcap-idle { padding: 0 4px; }
+.mcap .isl-dot {
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--m-red) 22%, transparent);
+}
+.mcap .isl-dot-paused { box-shadow: none; }
+.mcap-time {
+  width: 46px;
+  flex: none;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-body);
+}
+.mcap-time-hours { width: 62px; }
+.mcap-sep {
+  width: 1px;
+  height: 18px;
+  flex: none;
+  margin: 0 2px;
+  background: var(--m-sep);
+}
+.mcap-src {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 48px;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 7px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  white-space: nowrap;
+  transition: background 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.3s ease;
+}
+.mcap-src:hover { background: var(--m-ctl); }
+.mcap-src .isl-bars { height: 14px; }
+.mcap-muted,
+.mcap-muted:hover {
+  background: var(--m-muted-bg);
+  color: var(--m-muted-fg);
+}
+.mcap-muted span { padding-right: 3px; }
+/* The camera: off is the quiet state; on is marked, since the secretary is seen */
+/* A 28 pt circle, as the other icon buttons on the toolbar */
+.mcap-cam { min-width: 28px; padding: 0 6px; }
+.mcap-cam-off { color: var(--m-fg2); }
+.mcap-cam-on,
+.mcap-cam-on:hover {
+  background: color-mix(in srgb, var(--m-blue) 22%, transparent);
+  color: var(--m-blue);
+}
+.mcap-paused {
+  padding: 0 8px;
+  color: var(--m-fg2);
+}
+.mcap-btn {
+  width: var(--ctl-m);
+  height: var(--ctl-m);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--ctl-m) / 2);
+  background: var(--m-ctl);
+  color: inherit;
+}
+.mcap-btn:hover { background: var(--m-ctl-hover); }
+.mcap-stop,
+.mcap-stop:hover {
+  background: var(--m-red);
+  color: var(--on-accent);
+}
+.mcap-stop:hover { filter: brightness(1.08); }
+.mcap-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--ctl-m);
+  flex: none;
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--ctl-m) / 2);
+  background: var(--m-red);
+  color: var(--on-accent);
+  white-space: nowrap;
+}
+.mcap-rec:hover { filter: brightness(1.08); }
+/* A call runs and nothing is recorded: the button keeps asking softly */
+.mcap-rec-ask { animation: mcap-ask 2s ease-in-out infinite; }
+@keyframes mcap-ask {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--m-red) 45%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--m-red) 0%, transparent); }
+}
+
+/* The start screen, in the app's theme instead of Google's white page */
+.mstart {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.mstart > * { width: 100%; max-width: 720px; }
+.mstart-h {
+  margin: 0;
+  font-weight: 700;
+  margin-bottom: 10px;
+  font-size: var(--text-title);
+  line-height: 32px;
+  letter-spacing: -0.2px;
+  text-align: left;
+}
+.mstart-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--gap);
+}
+.mstart-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--m-card);
+}
+.mstart-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 700;
+  font-size: var(--text-body);
+}
+.mstart-card p {
+  flex: 1;
+  margin: 0;
+  line-height: 1.45;
+  color: var(--m-fg2);
+}
+.mstart-join { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.mstart-join label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--m-fg2);
+}
+.mstart-join input {
+  width: 100%;
+  /* A text field on the 28 pt row, with the corner of the app's other fields */
+  box-sizing: border-box;
+  border: 1px solid var(--m-input-line);
+  background: var(--m-input);
+  color: var(--m-fg);
+  font: inherit;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.mstart-join input:focus {
+  border-color: var(--m-blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--m-blue) 25%, transparent);
+}
+.mstart-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  align-self: flex-start;
+  border: 0;
+  background: var(--m-ctl);
+  color: inherit;
+  white-space: nowrap;
+}
+.mstart-btn:hover { background: var(--m-ctl-hover); }
+.mstart-join .mstart-btn { margin-top: auto; }
+.mstart-blue,
+.mstart-blue:hover {
+  background: var(--m-blue);
+  color: var(--on-accent);
+}
+.mstart-red,
+.mstart-red:hover {
+  background: var(--m-red);
+  color: var(--on-accent);
+}
+.mstart-blue:hover,
+.mstart-red:hover { filter: brightness(1.08); }
+.mstart-error {
+  margin: 0;
+  text-align: center;
+  font-size: var(--text-small);
+  color: var(--m-red);
+}
+.mstart-list { display: flex; flex-direction: column; }
+.mstart-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mstart-row .mstart-btn { align-self: center; }
+.mstart-time {
+  width: 44px;
+  flex: none;
+  font-size: var(--text-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mstart-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mstart-name b,
+.mstart-name span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mstart-name b { font-size: var(--text-body); font-weight: 600; }
+.mstart-name span { font-size: var(--text-small); color: var(--m-fg2); }
+.mstart-foot {
+  margin: auto 0 0;
+  text-align: center;
+  font-size: var(--text-small);
+  color: #8e8e93;
+}
+.mstart-foot .mstart-btn { align-self: auto; }
+
+/* The offer under the toolbar's capsule: a glass card with a tip pointing up
+   at the capsule. Its own transparent webview over the Meet page, so the
+   card is nearly opaque instead of blurring what is behind it. */
+.mpop {
+  --p-bg: rgba(250, 250, 252, 0.97);
+  --p-tip: #fafafc;
+  --p-line: rgba(0, 0, 0, 0.1);
+  --p-fg: #1d1d1f;
+  --p-fg2: #6e6e73;
+  --p-ctl: rgba(0, 0, 0, 0.06);
+  --p-ctl-hover: rgba(0, 0, 0, 0.1);
+  --p-red: #e5352b;
+  --p-shadow: inset 0 1px 0 #ffffff, 0 6px 14px rgba(30, 40, 70, 0.18);
+  position: relative;
+  box-sizing: border-box;
+  margin: 8px 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px 12px;
+  border: 1px solid var(--p-line);
+  background: var(--p-bg);
+  box-shadow: var(--p-shadow);
+  color: var(--p-fg);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  cursor: default;
+  animation: mpop-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dark .mpop {
+  --p-bg: rgba(48, 48, 52, 0.97);
+  --p-tip: #303034;
+  --p-line: rgba(255, 255, 255, 0.16);
+  --p-fg: #ffffff;
+  --p-fg2: #c7c7cc;
+  --p-ctl: rgba(255, 255, 255, 0.14);
+  --p-ctl-hover: rgba(255, 255, 255, 0.22);
+  --p-red: #ff453a;
+  --p-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 14px rgba(0, 0, 0, 0.5);
+}
+/* The tip points at «Почати запис»; for the end offer, at the stop button */
+.mpop::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  right: 50px;
+  width: 12px;
+  height: 12px;
+  background: var(--p-tip);
+  border-left: 1px solid var(--p-line);
+  border-top: 1px solid var(--p-line);
+  border-top-left-radius: 3px;
+  transform: rotate(45deg);
+}
+.mpop-stop::before { right: 16px; }
+@keyframes mpop-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.mpop-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
+/* At most two lines: the card's window has a fixed height (meet/mod.rs POP_HEIGHT) */
+.mpop-sub {
+  margin: -6px 0 0;
+  font-size: var(--text-small);
+  line-height: 1.4;
+  color: var(--p-fg2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.mpop-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.mpop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--p-ctl);
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+.mpop-btn:hover { background: var(--p-ctl-hover); }
+.mpop-red,
+.mpop-red:hover {
+  background: var(--p-red);
+  color: var(--on-accent);
+}
+.mpop-red:hover { filter: brightness(1.08); }
+@media (prefers-reduced-motion: reduce) {
+  .mpop, .mcap-rec-ask { animation: none; }
+  .mcap-src { transition: none; }
+}

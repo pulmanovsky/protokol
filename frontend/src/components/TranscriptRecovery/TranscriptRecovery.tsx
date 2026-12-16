@@ -24,7 +24,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { MeetingMetadata, StoredTranscript } from '@/services/indexedDBService';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/notice';
-import { confirmNative } from '@/lib/confirm';
+import { confirmDelete } from '@/lib/confirm';
 
 interface TranscriptRecoveryProps {
   isOpen: boolean;
@@ -100,7 +100,7 @@ export function TranscriptRecovery({
     if (!selectedMeetingId) return;
 
     // Native dialog (confirm() shows nothing in the app's web view); no answer means no
-    if (!(await confirmNative('Видалити відновлений запис?', 'Це не можна скасувати.', 'Видалити'))) {
+    if (!(await confirmDelete('Видалити відновлений запис?', 'Це не можна скасувати.', 'Видалити'))) {
       return;
     }
 

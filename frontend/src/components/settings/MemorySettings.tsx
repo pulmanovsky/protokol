@@ -75,8 +75,8 @@ export function MemorySettings({ part }: { part?: 'transcription' | 'document' }
   const n = (v: number | null, one: string, few: string, many: string) => (v === null ? '…' : `${v} ${plural(v, one, few, many)}`);
 
   return (
-    <div className="flex flex-col gap-6">
-      {!part && <p className="settings-help" style={{ marginTop: -8 }}>Що програма бере з ваших виправлень. Усе зберігається лише на цьому Mac.</p>}
+    <div className="settings-stack">
+      {!part && <p className="settings-help settings-lead">Що програма бере з ваших виправлень. Усе зберігається лише на цьому Mac.</p>}
 
       {show('transcription') && (
       <>

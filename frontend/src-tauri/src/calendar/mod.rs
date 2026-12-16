@@ -178,12 +178,17 @@ pub fn has_imported_file() -> bool {
     with_state(|s| s.dir.as_ref().map(|d| d.join(IMPORT_FILE).exists()).unwrap_or(false))
 }
 
-/// Downloads or reads the calendar and keeps the next two days of meetings.
+/// How far ahead meetings are kept and told to the pages: «Календар» shows
+/// today and two more days, at most 72 hours to the end of the last one (73
+/// when the clocks go back)
+const SHOWN_HOURS: i64 = 73;
+
+/// Downloads or reads the calendar and keeps the meetings of the days shown.
 pub async fn refresh() -> Result<usize, String> {
     let (settings, dir) = with_state(|s| (s.settings.clone(), s.dir.clone()));
     let result = load_calendar_text(&settings, dir.as_deref()).await.map(|text| {
         let now = Utc::now();
-        ics::events_between(&text, now - Duration::hours(12), now + Duration::hours(48))
+        ics::events_between(&text, now - Duration::hours(12), now + Duration::hours(SHOWN_HOURS))
     });
     with_state(|s| {
         s.last_refresh = Some(Instant::now());
@@ -240,7 +245,7 @@ pub struct CalendarStatus {
     pub has_imported_file: bool,
     pub last_refresh_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
-    /// Meetings from now (including ones in progress) over the next 24 hours.
+    /// Meetings from now (including ones in progress) over the days «Календар» shows.
     pub upcoming: Vec<CalendarEvent>,
 }
 
@@ -251,13 +256,16 @@ pub fn status() -> CalendarStatus {
         has_imported_file: s.dir.as_ref().map(|d| d.join(IMPORT_FILE).exists()).unwrap_or(false),
         last_refresh_at: s.last_refresh_at,
         last_error: s.last_error.clone(),
-        upcoming: s
-            .events
-            .iter()
-            .filter(|e| e.end.unwrap_or(e.start + Duration::minutes(30)) > now && e.start < now + Duration::hours(24))
-            .cloned()
-            .collect(),
+        upcoming: upcoming(&s.events, now),
     })
+}
+
+fn upcoming(events: &[CalendarEvent], now: DateTime<Utc>) -> Vec<CalendarEvent> {
+    events
+        .iter()
+        .filter(|e| e.end.unwrap_or(e.start + Duration::minutes(30)) > now && e.start < now + Duration::hours(SHOWN_HOURS))
+        .cloned()
+        .collect()
 }
 
 /// Meetings that need a reminder now and have not had one yet.
@@ -374,6 +382,19 @@ mod tests {
 
         let reminded: HashSet<String> = due.iter().map(|e| e.occurrence_key()).collect();
         assert!(due_reminders(&events, &reminded, now, 2).is_empty());
+    }
+
+    #[test]
+    fn the_third_day_shown_has_its_meetings() {
+        let now = Utc::now();
+        let running = event("a", now - Duration::minutes(10));
+        let over = event("b", now - Duration::hours(2));
+        let tomorrow_evening = event("c", now + Duration::hours(34));
+        let third_day = event("d", now + Duration::hours(71));
+        let later = event("e", now + Duration::hours(80));
+        let shown = upcoming(&[running, over, tomorrow_evening, third_day, later], now);
+        let uids: Vec<&str> = shown.iter().map(|e| e.uid.as_str()).collect();
+        assert_eq!(uids, ["a", "c", "d"]);
     }
 
     #[test]

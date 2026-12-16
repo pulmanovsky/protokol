@@ -2,8 +2,8 @@ import React from 'react';
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
 
 /**
- * macOS-style grouped list: optional title above, one card with 44px rows
- * separated by hairlines, help text under the card.
+ * One card, as on the pages of the main window: the title, the rows with
+ * hairlines between them and the help text, all 16 from its edge.
  */
 export function SettingsGroup({
   title,
@@ -15,9 +15,9 @@ export function SettingsGroup({
   children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-1.5">
+    <section className="settings-list settings-card">
       {title && <h3 className="settings-group-title">{title}</h3>}
-      <div className="settings-list">{children}</div>
+      {children}
       {help && <div className="settings-help">{help}</div>}
     </section>
   );

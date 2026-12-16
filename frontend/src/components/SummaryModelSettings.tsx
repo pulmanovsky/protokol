@@ -96,7 +96,7 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
   };
 
   return (
-    <div className='flex flex-col gap-6'>
+    <div className='settings-stack'>
       <SettingsGroup
         title="Модель для документа"
         help="Модель працює на цьому Mac. Стенограма нікуди не надсилається."
