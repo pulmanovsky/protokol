@@ -102,7 +102,7 @@ export interface Quality {
 export const MIN_HOURS = 2;
 
 /** Fewer mistakes per 100 words a new model needs to replace the one in use (gate.rs) */
-export const MIN_GAIN = 0.5;
+export const MIN_GAIN = 0.3;
 
 /** Rejected as «not better» although it made fewer mistakes, only too few fewer */
 export function slightlyBetter(run: Run): boolean {
@@ -188,6 +188,7 @@ export function outcomeText(run: Run): string {
     case 'rejected':
       if (r === 'OneMeetingWorse') return 'Не прийнято: гірше на одній з нарад';
       if (r === 'TooLittleToTell') return 'Не прийнято: замало мовлення для перевірки';
+      if (r === 'NotSure') return 'Не прийнято: перевага може бути випадковою';
       if (slightlyBetter(run)) return 'Не прийнято: недостатньо точна';
       return 'Не прийнято: не точніша';
     case 'stopped':

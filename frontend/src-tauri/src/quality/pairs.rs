@@ -39,6 +39,8 @@ pub struct Line {
     pub id: String,
     pub checked: bool,
     pub words: Vec<(String, f64, f64)>,
+    /// Who says it, as the transcript has it
+    pub speaker: Option<String>,
 }
 
 /// A piece of the recording and the right text for it
@@ -49,6 +51,9 @@ pub struct Piece {
     pub text: String,
     /// The lines it comes from
     pub lines: Vec<String>,
+    /// Who says its first line, as the transcript has it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
 }
 
 /// Lines that only mark the microphone going off or on
@@ -59,6 +64,16 @@ fn is_marker(text: &str) -> bool {
 
 /// Pieces of up to [`MAX_PIECE_S`] from the checked lines, in order
 pub fn pieces_of(lines: &[Line]) -> Vec<Piece> {
+    pieces_with(lines, false)
+}
+
+/// The same, a piece never running from one speaker to another: for a call
+/// heard stream by stream, where each person's speech is on a stream of its own
+pub fn pieces_apart(lines: &[Line]) -> Vec<Piece> {
+    pieces_with(lines, true)
+}
+
+fn pieces_with(lines: &[Line], apart: bool) -> Vec<Piece> {
     // Each checked line cut into parts that fit (a part: index of its line, words)
     let mut runs: Vec<Vec<(usize, Vec<(String, f64, f64)>)>> = vec![Vec::new()];
     // Where each line sounds, to find the words another line sounds over
@@ -74,6 +89,11 @@ pub fn pieces_of(lines: &[Line]) -> Vec<Piece> {
                 runs.push(Vec::new());
             }
             continue;
+        }
+        // Another speaker: a run of its own
+        let previous = runs.last().unwrap().last().map(|(j, _)| *j);
+        if apart && previous.is_some_and(|j| lines[j].speaker != line.speaker) {
+            runs.push(Vec::new());
         }
         let mut part: Vec<(String, f64, f64)> = Vec::new();
         for w in &line.words {
@@ -136,6 +156,7 @@ pub fn pieces_of(lines: &[Line]) -> Vec<Piece> {
                 end: after,
                 text: words.iter().map(|w| w.0.as_str()).collect::<Vec<_>>().join(" "),
                 lines: ks.iter().map(|&k| lines[k].id.clone()).collect(),
+                speaker: lines[first].speaker.clone(),
             });
         }
     }
@@ -155,11 +176,14 @@ pub async fn lines_of(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Line>> 
         .into_iter()
         .collect();
     let left_out = crate::speakers::lines::excluded_ids(pool, meeting_id).await?;
+    let speakers: std::collections::HashMap<String, Option<String>> =
+        sqlx::query_as::<_, (String, Option<String>)>("SELECT id, speaker FROM transcripts WHERE meeting_id = ?").bind(meeting_id).fetch_all(pool).await?.into_iter().collect();
     Ok(words
         .into_iter()
         .map(|l| Line {
             checked: checked.contains(&l.id) && !left_out.contains(&l.id),
             words: l.words.into_iter().map(|w| (w.word, w.start, w.end)).collect(),
+            speaker: speakers.get(&l.id).cloned().flatten(),
             id: l.id,
         })
         .collect())
@@ -168,6 +192,11 @@ pub async fn lines_of(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Line>> 
 /// Pieces of a meeting's checked lines
 pub async fn checked_pieces(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Piece>> {
     Ok(pieces_of(&lines_of(pool, meeting_id).await?))
+}
+
+/// The same, each piece one speaker's (see [`pieces_apart`])
+pub async fn checked_pieces_apart(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Piece>> {
+    Ok(pieces_apart(&lines_of(pool, meeting_id).await?))
 }
 
 #[cfg(test)]
@@ -180,7 +209,12 @@ mod tests {
             .enumerate()
             .map(|(i, (t, s))| (t.to_string(), *s, words.get(i + 1).map(|n| n.1).unwrap_or(s + 0.4)))
             .collect();
-        Line { id: id.into(), checked, words: w }
+        Line { id: id.into(), checked, words: w, speaker: None }
+    }
+
+    fn said_by(mut l: Line, who: &str) -> Line {
+        l.speaker = Some(who.into());
+        l
     }
 
     #[test]
@@ -191,6 +225,20 @@ mod tests {
         assert_eq!(p[0].text, "Добрий день. Почнемо нараду.");
         assert_eq!(p[0].lines, vec!["a", "b"]);
         assert!((p[0].start - 0.85).abs() < 1e-9);
+    }
+
+    #[test]
+    fn apart_a_piece_never_runs_from_one_speaker_to_another() {
+        let lines = vec![
+            said_by(line("a", true, &[("Добрий", 1.0), ("день.", 1.4)]), "Олена"),
+            said_by(line("b", true, &[("Почнемо", 2.2), ("нараду.", 2.7)]), "Олена"),
+            said_by(line("c", true, &[("Доповідаю.", 3.4)]), "Петро"),
+        ];
+        assert_eq!(pieces_of(&lines).len(), 1);
+        let p = pieces_apart(&lines);
+        assert_eq!(p.iter().map(|x| x.lines.clone()).collect::<Vec<_>>(), vec![vec!["a", "b"], vec!["c"]]);
+        assert_eq!(p[1].speaker.as_deref(), Some("Петро"));
+        assert!(p[0].end <= 3.4 + 1e-9 && p[1].start >= 3.1 - 1e-9, "{p:?}");
     }
 
     #[test]

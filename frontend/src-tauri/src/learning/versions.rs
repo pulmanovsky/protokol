@@ -8,7 +8,8 @@
 //!   original model);
 //! - `tuned/history.jsonl`: every run, accepted or not, numbers only;
 //! - `tuned/changes.jsonl`: when recognition switched to which model, so
-//!   «Якість розпізнавання» can tell which model heard a meeting.
+//!   «Якість розпізнавання» can tell which model heard a meeting;
+//! - `tuned/control.json`: the control meetings (`dataset`), never trained on.
 //!
 //! At most [`KEEP`] accepted models are kept: the one in use and the one
 //! before it. The original model is never touched, so going back to it is
@@ -82,6 +83,25 @@ pub struct Run {
     /// The underline bars chosen for the new model (`measure::tune`)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<crate::ukrainian::doubt::Thresholds>,
+    /// How the run trained and was judged (`dataset::RECIPE`); 0 before 0.4.31
+    #[serde(default)]
+    pub recipe: u32,
+    /// Times the trainer went through the speech
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epochs: Option<u32>,
+    /// The gain (points) the new model surely has, chance aside (`gate::gain_low`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain_low: Option<f64>,
+    /// Of the speech trained on and of the control speech: hours taken from
+    /// a Meet call's own streams rather than the mixed recording (`sound`)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub train_stream_hours: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub held_stream_hours: f64,
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 /// Which model recognition uses
@@ -243,6 +263,35 @@ pub fn copied_at(models: &Path, filename: &str) -> Option<chrono::DateTime<chron
     m.created().or_else(|_| m.modified()).ok().map(chrono::DateTime::<chrono::Utc>::from)
 }
 
+const CONTROL: &str = "control.json";
+
+/// The control meetings (ids), as the last run left them
+pub fn control(models: &Path) -> Vec<String> {
+    std::fs::read_to_string(tuned_dir(models).join(CONTROL)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+pub fn set_control(models: &Path, ids: &[String]) -> Result<()> {
+    let dir = tuned_dir(models);
+    std::fs::create_dir_all(&dir)?;
+    write_atomic(&dir.join(CONTROL), &serde_json::to_string(ids)?)
+}
+
+/// When a run began, from its id (local time)
+pub fn started(id: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let at = chrono::NaiveDateTime::parse_from_str(id, "%Y-%m-%dT%H-%M").ok()?;
+    Some(at.and_local_timezone(chrono::Local).earliest()?.with_timezone(&chrono::Utc))
+}
+
+/// When the run that made the model in use began: meetings recorded before
+/// it may have been trained on. `None` for the original model and for the
+/// file copied by hand (made from meetings before 0.4.0, never learned from).
+pub fn in_use_since(models: &Path, filename: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    match active(models) {
+        Active::Version(id) if model_file(models, filename).is_some() => started(&id),
+        _ => None,
+    }
+}
+
 /// Accepted versions on disk, oldest first
 pub fn versions(models: &Path, filename: &str) -> Vec<String> {
     let mut ids: Vec<String> = std::fs::read_dir(tuned_dir(models))
@@ -366,6 +415,11 @@ pub fn sample_run(id: &str, outcome: Outcome) -> Run {
         before: None,
         after: None,
         thresholds: None,
+        recipe: super::dataset::RECIPE,
+        epochs: Some(2),
+        gain_low: Some(1.1),
+        train_stream_hours: 0.0,
+        held_stream_hours: 0.0,
     }
 }
 
@@ -400,6 +454,11 @@ mod tests {
             before: None,
             after: None,
             thresholds: None,
+            recipe: crate::learning::dataset::RECIPE,
+            epochs: Some(2),
+            gain_low: Some(1.1),
+            train_stream_hours: 2.0,
+            held_stream_hours: 0.5,
         }
     }
 
@@ -508,6 +567,34 @@ mod tests {
         assert!(tuned_by(&log, None, t(23, 9)));
         assert!(!tuned_by(&log, None, t(25, 9)));
         assert!(tuned_by(&[c(24, 12, "unset")], Some(t(15, 11)), t(25, 9)));
+    }
+
+    #[test]
+    fn control_meetings_are_kept_and_the_model_in_use_dates_what_it_heard() {
+        let m = tmp("control");
+        assert!(control(&m).is_empty());
+        set_control(&m, &["a".into(), "b".into()]).unwrap();
+        assert_eq!(control(&m), vec!["a", "b"]);
+        // The original model and the hand-copied file heard nothing learned from
+        assert_eq!(in_use_since(&m, FILE), None);
+        fake_model(&m.join("ggml-large-v3-tuned.bin"));
+        assert_eq!(in_use_since(&m, FILE), None);
+        let cand = m.join("w").join("new.bin");
+        fake_model(&cand);
+        accept(&m, FILE, &cand, &run("2026-11-18T01-30", Outcome::Accepted)).unwrap();
+        assert_eq!(in_use_since(&m, FILE), started("2026-11-18T01-30"));
+        assert!(started("2026-11-18T01-30").is_some() && started("not a run").is_none());
+        // Back to the original: nothing it heard
+        set_active(&m, FILE, &Active::Base).unwrap();
+        assert_eq!(in_use_since(&m, FILE), None);
+    }
+
+    #[test]
+    fn a_run_from_before_reads_with_the_new_fields_empty() {
+        let old = r#"{"id":"2026-11-18T01-30","outcome":"accepted","train_hours":2.4,"held_hours":0.5,"train_meetings":9,"held_meetings":2,"checked_hours":2.9,"data_rule":1,"minutes":70.0}"#;
+        let r: Run = serde_json::from_str(old).unwrap();
+        assert_eq!((r.recipe, r.epochs, r.gain_low, r.train_stream_hours), (0, None, None, 0.0));
+        assert!(!serde_json::to_string(&r).unwrap().contains("stream"));
     }
 
     #[test]

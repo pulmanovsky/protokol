@@ -116,7 +116,7 @@ export function LearningPrompts() {
     if (run.outcome === 'accepted') {
       const back = previousChoice(status);
       toast.success('Розпізнавання покращено', {
-        description: `На останніх нарадах помилок ${pct(run.wer_after)} замість ${pct(run.wer_before)}`,
+        description: `На контрольних нарадах помилок ${pct(run.wer_after)} замість ${pct(run.wer_before)}`,
         duration: Infinity,
         onDismiss: seen,
         action: {
@@ -134,21 +134,26 @@ export function LearningPrompts() {
     } else {
       const worseOnOne = run.reason === 'OneMeetingWorse';
       const tooLittle = run.reason === 'TooLittleToTell';
+      const notSure = run.reason === 'NotSure';
       const slight = slightlyBetter(run);
       const numbers = `${pct(run.wer_after)} помилок проти ${pct(run.wer_before)}`;
       const title = tooLittle
         ? 'Нову модель не прийнято'
         : worseOnOne
           ? 'Нова модель гірша на одній з нарад'
-          : slight
-            ? 'Нова модель недостатньо точна'
-            : 'Нова модель не точніша';
+          : notSure
+            ? 'Перевага нової моделі не доведена'
+            : slight
+              ? 'Нова модель недостатньо точна'
+              : 'Нова модель не точніша';
       toast.info(title, {
         description: tooLittle
           ? 'Замало перевіреного мовлення для оцінки. Залишено поточну'
-          : slight
-            ? `Залишено поточну. На останніх нарадах ${numbers}, а для заміни помилок має бути менше щонайменше на ${num(MIN_GAIN)}%`
-            : `Залишено поточну. ${worseOnOne ? 'Загалом' : 'На останніх нарадах'} ${numbers}`,
+          : notSure
+            ? `Залишено поточну. На контрольних нарадах ${numbers}, але різниця може бути випадковою`
+            : slight
+              ? `Залишено поточну. На контрольних нарадах ${numbers}, а для заміни помилок має бути менше щонайменше на ${num(MIN_GAIN)}%`
+              : `Залишено поточну. ${worseOnOne ? 'Загалом' : 'На контрольних нарадах'} ${numbers}`,
         duration: Infinity,
         onDismiss: seen,
         action: { label: 'Докладніше', onClick: () => openSettings('section=transcription&view=history') },
@@ -178,9 +183,9 @@ export function LearningPrompts() {
         </DialogDescription>
         <ul className="flex flex-col gap-2 text-[13px] leading-[1.45] text-gray-700">
           {[
-            'Навчання триває 30–40 хвилин. Його можна почати зараз або вночі, коли Mac підключено до живлення.',
+            'Навчання триває від 30 хвилин до кількох годин, залежно від обсягу. Його можна почати зараз або вночі, коли Mac підключено до живлення.',
             'Записи і тексти не залишають цей Mac.',
-            'Нова модель вмикається, лише якщо на останніх нарадах вона точніша за поточну.',
+            'Нова модель вмикається, лише якщо вона точніша за поточну на контрольних нарадах, на яких не навчалася.',
           ].map((t) => (
             <li key={t} className="flex gap-2.5">
               <span className="mt-[7px] h-1.5 w-1.5 flex-none rounded-full bg-[var(--blue)]" aria-hidden="true" />

@@ -52,6 +52,12 @@ impl TimeMap {
         }
     }
 
+    /// The same moments the other way round: a mix moment on the call
+    /// recording's timeline (the points rise in both, so they swap)
+    pub fn inverse(&self) -> TimeMap {
+        TimeMap { points: self.points.iter().map(|(a, b)| (*b, *a)).collect() }
+    }
+
     /// From measured (mix time, offset, correlation) points: reliable ones,
     /// outliers against their neighbours left out, kept monotonic
     pub fn from_measures(measures: &[(f64, f64, f32)]) -> TimeMap {
@@ -403,6 +409,11 @@ mod tests {
         let one = TimeMap::from_measures(&[(60.0, -0.4, 0.9)]);
         assert!((one.map(100.0) - 100.4).abs() < 1e-9);
         assert!(TimeMap::from_measures(&[(60.0, -0.4, 0.1)]).is_identity());
+        // And back: a mix moment on the call's timeline
+        let back = map.inverse();
+        assert!((back.map(1200.0) - 1198.5).abs() < 0.01);
+        assert!((back.map(map.map(437.0)) - 437.0).abs() < 1e-9);
+        assert!((one.inverse().map(100.4) - 100.0).abs() < 1e-9);
     }
 
     #[test]

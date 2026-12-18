@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::dataset::PieceFile;
-use super::gate::Score;
+use super::gate::{Pair, Score};
 use crate::ukrainian::doubt::{self, Thresholds};
 
 /// A folder where `filename` is the model at `model` (a link, no copy)
@@ -229,6 +229,27 @@ pub fn scores(heard: &[Vec<Heard>]) -> Vec<Score> {
         .collect()
 }
 
+/// Words and mistakes of one piece
+fn piece_score(h: &Heard) -> (usize, usize) {
+    let mut tally = crate::quality::score::Tally::default();
+    tally.add(h.seconds, &h.right, &h.words, &[]);
+    (tally.reference_words, tally.substituted + tally.deleted + tally.inserted)
+}
+
+/// Every piece of the control meetings with both models' mistakes on it:
+/// `current` and `candidate` heard the same pieces in the same order
+pub fn pairs(current: &[Vec<Heard>], candidate: &[Vec<Heard>]) -> Vec<Pair> {
+    current
+        .iter()
+        .flatten()
+        .zip(candidate.iter().flatten())
+        .map(|(c, n)| {
+            let (words, before) = piece_score(c);
+            Pair { words, before, after: piece_score(n).1 }
+        })
+        .collect()
+}
+
 /// Kinds of mistakes and how the underlines do under the bars `t`, over all meetings
 pub fn detail(heard: &[Vec<Heard>], t: Thresholds, dictionary: &HashSet<String>) -> Detail {
     let mut d = Detail::default();
@@ -329,6 +350,8 @@ mod tests {
             .collect();
         let meetings = vec![meeting];
         assert_eq!(scores(&meetings), vec![Score { words: 300, mistakes: 100 }]);
+        let pairs = pairs(&meetings, &[meetings[0].iter().cloned().map(|mut h| { h.words[1] = "виконано".into(); h }).collect()]);
+        assert_eq!((pairs.len(), pairs[0]), (100, Pair { words: 3, before: 1, after: 0 }));
         // Half the mistakes: the 50 least sure ones lie below 0.6
         assert_eq!(tune(&meetings, 0.5), Thresholds::from_normal(0.6));
         assert_eq!(tune(&meetings, 1.0), Thresholds::from_normal(0.9));

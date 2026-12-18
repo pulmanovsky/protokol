@@ -543,6 +543,11 @@ impl Clock {
     pub fn to_recording(&self, t: f64) -> f64 {
         self.fine.map(t - self.shift as f64 * 0.1)
     }
+
+    /// A moment of the call recording on the streams (seconds from their sample 0)
+    pub fn to_streams(&self, t: f64) -> f64 {
+        self.fine.inverse().map(t) + self.shift as f64 * 0.1
+    }
 }
 
 /// All the streams together (as the call recording hears them)

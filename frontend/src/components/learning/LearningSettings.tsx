@@ -111,7 +111,7 @@ function modelSub(s: Status): { sub: string; tuned: boolean } {
     if (s.running) return { sub: `${made} Працює, поки триває навчання нової`, tuned: true };
     const numbers =
       version.wer_before != null && version.wer_after != null
-        ? ` На останніх нарадах помилок ${pct(version.wer_after)} замість ${pct(version.wer_before)}`
+        ? ` На контрольних нарадах помилок ${pct(version.wer_after)} замість ${pct(version.wer_before)}`
         : '';
     return { sub: made + numbers, tuned: true };
   }
@@ -140,7 +140,7 @@ function RunBlock({ s }: { s: Status }) {
       on: stage.stage === 'training',
       text: stage.stage === 'training' ? `Навчання, прохід ${Math.max(1, Math.min(stage.epoch, stage.epochs))} з ${stage.epochs}` : 'Навчання',
     },
-    { on: stage.stage === 'checking' || stage.stage === 'finished', text: 'Перевірка на останніх нарадах' },
+    { on: stage.stage === 'checking' || stage.stage === 'finished', text: 'Перевірка на контрольних нарадах' },
   ];
 
   const stop = async () => {

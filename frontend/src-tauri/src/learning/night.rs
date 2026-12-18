@@ -19,6 +19,7 @@ use super::gate;
 use super::job::{Job, Progress};
 use super::measure;
 use super::runner::{self, End, Trainer};
+use super::sound;
 use super::versions::{self, Outcome, Run};
 
 /// Every this many training pieces one goes to watching the loss instead
@@ -50,12 +51,12 @@ pub enum Stage {
     Finished { outcome: Outcome },
 }
 
-/// New checked speech (hours) since the last run that got as far as the check
-/// and counted the speech as now; with none, all of it is new
+/// New checked speech (hours) since the last run that got as far as the check,
+/// counted the speech as now and trained as now; with none, all of it is new
 pub fn new_hours(history: &[Run], checked_hours: f64) -> f64 {
     history
         .iter()
-        .find(|r| matches!(r.outcome, Outcome::Accepted | Outcome::Rejected) && r.data_rule == super::dataset::DATA_RULE)
+        .find(|r| matches!(r.outcome, Outcome::Accepted | Outcome::Rejected) && r.data_rule == super::dataset::DATA_RULE && r.recipe == super::dataset::RECIPE)
         .map(|r| (checked_hours - r.checked_hours).max(0.0))
         .unwrap_or(checked_hours)
 }
@@ -73,6 +74,19 @@ pub fn since_unfinished_hours(history: &[Run], now: chrono::DateTime<chrono::Loc
 
 fn hours(pieces: &[PieceFile]) -> f64 {
     pieces.iter().map(|p| p.seconds).sum::<f64>() / 3600.0
+}
+
+fn stream_hours(pieces: &[PieceFile]) -> f64 {
+    pieces.iter().filter(|p| p.stream).map(|p| p.seconds).sum::<f64>() / 3600.0
+}
+
+/// A meeting's checked pieces: one speaker's each when its call's streams are there
+async fn pieces_of(pool: &sqlx::SqlitePool, meeting_id: &str, sound: &sound::Sound) -> Result<Vec<crate::quality::pairs::Piece>> {
+    if sound.has_streams() {
+        crate::quality::pairs::checked_pieces_apart(pool, meeting_id).await
+    } else {
+        crate::quality::pairs::checked_pieces(pool, meeting_id).await
+    }
 }
 
 /// Runs once. `prompt`: the prompt recognition uses now (dictionary words).
@@ -125,6 +139,11 @@ fn failed(id: &str, reason: String) -> Run {
         before: None,
         after: None,
         thresholds: None,
+        recipe: super::dataset::RECIPE,
+        epochs: None,
+        gain_low: None,
+        train_stream_hours: 0.0,
+        held_stream_hours: 0.0,
     }
 }
 
@@ -141,12 +160,17 @@ async fn prepare_and_train(
 ) -> Result<Run> {
     let meetings = dataset::meetings(pool).await?;
     let checked_hours = meetings.iter().map(|m| m.checked_s).sum::<f64>() / 3600.0;
-    let split = dataset::split(&meetings).ok_or_else(|| anyhow!("too little checked speech"))?;
+    let control = versions::control(&setup.models_dir);
+    let since = versions::in_use_since(&setup.models_dir, &setup.model_file);
+    let split = dataset::split(&meetings, &control, since).map_err(|short| match short {
+        dataset::Short::Train => anyhow!("too little checked speech"),
+        dataset::Short::Control => anyhow!("no control meeting the model in use has not heard"),
+    })?;
 
-    // Pieces of the training meetings (rewritten lines left out) and of the held-out ones
+    // Pieces of the training meetings (rewritten lines left out) and of the control ones
     let mut train: Vec<PieceFile> = Vec::new();
     for m in &split.train {
-        let samples = match dataset::recording(pool, m).await {
+        let sound = match sound::load(pool, m).await {
             Ok(s) => s,
             Err(e) => {
                 log::warn!("learning: a training meeting has no usable recording ({e})");
@@ -154,14 +178,27 @@ async fn prepare_and_train(
             }
         };
         let rewritten = dataset::rewritten_lines(pool, m).await?;
-        let pieces: Vec<_> = crate::quality::pairs::checked_pieces(pool, m).await?.into_iter().filter(|p| !p.lines.iter().any(|l| rewritten.contains(l))).collect();
-        train.extend(dataset::write_pieces(&samples, &pieces, &work.join("train").join(m))?);
+        let pieces: Vec<_> = pieces_of(pool, m, &sound).await?.into_iter().filter(|p| !p.lines.iter().any(|l| rewritten.contains(l))).collect();
+        train.extend(dataset::write_pieces(&sound, &pieces, &work.join("train").join(m))?);
     }
     let mut held: Vec<Vec<PieceFile>> = Vec::new();
+    let mut held_ids: Vec<String> = Vec::new();
     for m in &split.held {
-        let samples = dataset::recording(pool, m).await?;
-        let pieces = crate::quality::pairs::checked_pieces(pool, m).await?;
-        held.push(dataset::write_pieces(&samples, &pieces, &work.join("held").join(m))?);
+        let sound = match sound::load(pool, m).await {
+            Ok(s) => s,
+            // Not a control meeting any more: the set is topped up next time
+            Err(e) => {
+                log::warn!("learning: a control meeting has no usable recording ({e})");
+                continue;
+            }
+        };
+        let pieces = pieces_of(pool, m, &sound).await?;
+        held.push(dataset::write_pieces(&sound, &pieces, &work.join("held").join(m))?);
+        held_ids.push(m.clone());
+    }
+    versions::set_control(&setup.models_dir, &held_ids)?;
+    if held.is_empty() {
+        return Err(anyhow!("no control meeting has a usable recording"));
     }
     let (valid, train): (Vec<_>, Vec<_>) = train.into_iter().enumerate().partition(|(k, _)| k % VALID_EVERY == VALID_EVERY - 1);
     let valid: Vec<PieceFile> = valid.into_iter().map(|(_, p)| p).collect();
@@ -172,12 +209,24 @@ async fn prepare_and_train(
     run.checked_hours = checked_hours;
     run.train_hours = hours(&train) + hours(&valid);
     run.held_hours = held.iter().map(|h| hours(h)).sum();
+    run.train_stream_hours = stream_hours(&train) + stream_hours(&valid);
+    run.held_stream_hours = held.iter().map(|h| stream_hours(h)).sum();
     run.train_meetings = split.train.len();
-    run.held_meetings = split.held.len();
+    run.held_meetings = held.len();
+    log::info!(
+        "learning: {:.1} h to train on ({:.1} h from Meet streams), {:.1} h of control in {} meeting(s) ({:.1} h from streams)",
+        run.train_hours,
+        run.train_stream_hours,
+        run.held_hours,
+        run.held_meetings,
+        run.held_stream_hours
+    );
 
     // Training
     let mut job = Job::like_v5(setup.base_weights.clone(), work.to_path_buf(), prompt);
     job.precision = super::job::Precision::for_mac(setup.mac_memory_gb);
+    job.epochs = dataset::epochs_for(run.train_hours);
+    run.epochs = Some(job.epochs);
     dataset::write_jsonl(&job.train, &train)?;
     dataset::write_jsonl(&job.valid, &valid)?;
     let job_path = work.join("job.json");
@@ -216,9 +265,10 @@ async fn prepare_and_train(
     let (current, bars_now) = measure::hear(setup.models_dir.clone(), &setup.model_name, &held, recording).await?;
     let folder = measure::model_folder(work, "candidate", &setup.model_file, &job.ggml_out)?;
     let (candidate, _) = measure::hear(folder, &setup.model_name, &held, recording).await?;
-    let verdict = gate::decide(&measure::scores(&current), &measure::scores(&candidate));
+    let verdict = gate::decide(&measure::scores(&current), &measure::scores(&candidate), &measure::pairs(&current, &candidate));
     run.wer_before = Some(verdict.before);
     run.wer_after = Some(verdict.after);
+    run.gain_low = Some(verdict.gain_low);
     run.per_meeting = verdict.per_meeting.clone();
     // The new model's underlines point to as many of its mistakes as the
     // ones in use do now, with bars of its own
@@ -261,6 +311,10 @@ mod tests {
         let mut old = r("2026-11-16T01-30", Outcome::Rejected, 5.0);
         old.data_rule = 0;
         assert!((new_hours(&[old], 2.2) - 2.2).abs() < 1e-9);
+        // A run of 0.4.30 or before trained another way: the next one need not wait
+        let mut before = r("2026-12-11T01-30", Outcome::Rejected, 17.3);
+        before.recipe = 1;
+        assert!((new_hours(&[before], 18.6) - 18.6).abs() < 1e-9);
     }
 
     #[test]

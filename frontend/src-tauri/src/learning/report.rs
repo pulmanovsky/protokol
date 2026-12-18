@@ -75,6 +75,15 @@ fn num(x: f64, digits: usize) -> String {
     format!("{x:.digits$}").replace('.', ",")
 }
 
+/// A number with its sign, a real minus
+fn signed(x: f64) -> String {
+    if x < 0.0 {
+        format!("−{}", num(-x, 1))
+    } else {
+        num(x, 1)
+    }
+}
+
 /// «1 запис», «3 записи», «5 записів»
 fn recordings(n: usize) -> String {
     let word = match (n % 10, n % 100) {
@@ -162,10 +171,43 @@ pub fn lines(f: &Facts) -> Vec<Line> {
             training.push_str(&format!(", пам'ять до {} ГБ", num(m, 0)));
         }
         add("training", "Навчання", training);
+        // What it learned from and was judged on (from 0.4.31)
+        if r.recipe >= 2 {
+            let mut value = format!(
+                "навчання {} год (нарад {}, з окремих голосів Meet {} год); контроль {} год (нарад {}, з окремих голосів Meet {} год)",
+                num(r.train_hours, 1),
+                r.train_meetings,
+                num(r.train_stream_hours, 1),
+                num(r.held_hours, 1),
+                r.held_meetings,
+                num(r.held_stream_hours, 1)
+            );
+            if let Some(e) = r.epochs {
+                value.push_str(&format!("; проходів {e}"));
+            }
+            if let Some(g) = r.gain_low {
+                value.push_str(&format!("; нижня межа переваги {} пункту", signed(g)));
+            }
+            add("data", "Дані останнього запуску", value);
+        }
         // How the underlines do with the model in use after the run
         if let Some(u) = (if accepted { r.after.as_ref() } else { r.before.as_ref() }).and_then(underlines) {
             add("underlines", "Підкреслення", u);
         }
+    }
+    // Every run that got as far as the check, newest first: how much
+    // speech it learned from and what came of it
+    let checked: Vec<String> = f
+        .history
+        .iter()
+        .filter_map(|r| {
+            let (b, a) = (r.wer_before?, r.wer_after?);
+            Some(format!("{} год: {}% → {}%{}", num(r.train_hours, 1), num(b, 1), num(a, 1), if r.outcome == Outcome::Accepted { ", прийнято" } else { "" }))
+        })
+        .take(8)
+        .collect();
+    if !checked.is_empty() {
+        add("curve", "Запуски з перевіркою", checked.join("; "));
     }
     if let Some((meetings, words, e)) = f.edits.filter(|(_, words, _)| *words > 0) {
         let share = |n: usize| 100.0 * n as f64 / words as f64;
@@ -349,6 +391,11 @@ mod tests {
             before: Some(detail(60, 140, 200, 300, 130, 80, 400)),
             after: Some(detail(40, 120, 220, 252, 120, 74, 380)),
             thresholds: None,
+            recipe: crate::learning::dataset::RECIPE,
+            epochs: Some(2),
+            gain_low: Some(1.14),
+            train_stream_hours: 2.0,
+            held_stream_hours: 0.4,
         }
     }
 
@@ -382,6 +429,8 @@ mod tests {
         assert_eq!(value("after"), "15,8%");
         assert_eq!(value("kinds"), "числа −33%, словник −14%, закінчення +10%, інше −16%");
         assert_eq!(value("training"), "50 хв, пам'ять до 14 ГБ");
+        assert_eq!(value("data"), "навчання 3,0 год (нарад 10, з окремих голосів Meet 2,0 год); контроль 0,5 год (нарад 2, з окремих голосів Meet 0,4 год); проходів 2; нижня межа переваги 1,1 пункту");
+        assert_eq!(value("curve"), "3,0 год: 17,5% → 15,8%, прийнято");
         assert_eq!(value("underlines"), "240 на годину, з них помилки 62%, позначають 60% помилок");
         assert_eq!(value("auto_fixes"), "спрацювало 41, скасовано 3");
         assert_eq!(value("edits"), "5,0% слів: назви 2,0%, паразити 1,5%, числа 1,0%, закінчення 0,5%; іншому мовцю 7 рядків, лише розділові знаки 12");
@@ -440,6 +489,14 @@ mod tests {
         let f = Facts { app_version: "0.4.0".into(), history: vec![r], ..Default::default() };
         let l = lines(&f);
         assert!(l.iter().any(|x| x.key == "after" && x.value.ends_with("(модель не прийнято)")));
+        assert!(l.iter().any(|x| x.key == "curve" && x.value == "3,0 год: 17,5% → 15,8%"));
+        // A run of an older recipe: no line on its data
+        let mut old = checked_run();
+        old.recipe = 1;
+        old.gain_low = Some(-0.42);
+        assert!(lines(&Facts { history: vec![old.clone()], ..Default::default() }).iter().all(|x| x.key != "data"));
+        old.recipe = 2;
+        assert!(lines(&Facts { history: vec![old], ..Default::default() }).iter().any(|x| x.key == "data" && x.value.ends_with("нижня межа переваги −0,4 пункту")));
         let f = Facts { app_version: "0.4.0".into(), checked_hours: 1.0, ..Default::default() };
         assert_eq!(lines(&f).iter().map(|x| x.key).collect::<Vec<_>>(), vec!["version", "checked"]);
     }
