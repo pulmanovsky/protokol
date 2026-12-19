@@ -56,7 +56,7 @@ export async function startNow() {
     if (wait) {
       toast.info('Навчання зараз не почнеться', { description: waitText(wait) });
     } else {
-      toast.success('Навчання почалося', { description: "Триває 30–40 хвилин. Перебіг видно в Налаштуваннях → Стенограма." });
+      toast.success('Навчання почалося', { description: "Триває від 30 хвилин до кількох годин. Перебіг видно в Налаштуваннях → Стенограма." });
     }
   } catch (e) {
     toast.error(`${e}`);
@@ -215,7 +215,7 @@ export function LearningPrompts() {
                 {(
                   [
                     ['night', 'Донавчити вночі', 'Коли Mac на живленні і ним не користуються'],
-                    ['now', 'Донавчити зараз', 'Почнеться одразу, 30–40 хвилин'],
+                    ['now', 'Донавчити зараз', 'Почнеться одразу, триває від 30 хвилин до кількох годин'],
                   ] as const
                 ).map(([value, label, sub]) => (
                   <DropdownMenuCheckboxItem key={value} className="items-start rounded-md py-1.5" checked={when === value} onSelect={() => setWhen(value)}>

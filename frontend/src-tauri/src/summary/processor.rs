@@ -1457,8 +1457,8 @@ async fn generate_materials(
     let windowed = item_parts.len() > 1;
     let merge = |found: Vec<materials::Item>| if windowed { materials::merge_window_items(found) } else { found };
 
-    log::debug!("Materials raw segmentation:\n{segmentation}");
-    log::debug!("Materials raw items:\n{items}");
+    // Sizes only: the model's answers quote the meeting
+    log::debug!("Materials segmentation: {} lines, items: {} lines", segmentation.lines().count(), items.lines().count());
     // Voices are named in «Спікери» (rule-based suggestions, profiles); a
     // model guess here was slow (a whole-transcript pass) and unreliable
     let mut reports = if let Some(reports) = speaker_reports.take() {
@@ -1537,11 +1537,11 @@ async fn generate_materials(
                         let (item, mark) = match verdict {
                             super::grounded::Verdict::Keep(i) => (i, false),
                             super::grounded::Verdict::Doubtful(i, why) => {
-                                log::debug!("Marked «перевірте» ({why}): {} — {}", i.kind, i.text);
+                                log::debug!("Marked for checking ({why}): {}, {} chars", i.kind, i.text.chars().count());
                                 (i, true)
                             }
                             super::grounded::Verdict::Drop(why) => {
-                                log::debug!("Dropped ({why}): {} — {}", item.kind, item.text);
+                                log::debug!("Item dropped ({why}): {}, {} chars", item.kind, item.text.chars().count());
                                 dropped += 1;
                                 continue;
                             }
@@ -1654,7 +1654,7 @@ async fn generate_materials(
             _ => true,
         };
         if !yes {
-            log::debug!("Dropped (the quote does not say it): {} — {}", raw.kind, raw.text);
+            log::debug!("Item dropped (the quote does not say it): {}, {} chars", raw.kind, raw.text.chars().count());
             dropped += 1;
             continue;
         }

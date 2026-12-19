@@ -472,7 +472,13 @@ pub async fn identify_with_stop(
     // The voices take 15 → 30 % either way; what the streams' share of it
     // has shown is not taken back when the call is then heard from the mix
     let mut voices_at = 15u32;
-    let by_streams: Option<StreamCall> = match (&system, crate::meet::split_on(&pool).await && !text_from_mix) {
+    // A call recording without sound (its capture failed) has no text worth
+    // keeping: the streams are heard even behind a text from the mix
+    let call_silent = system.as_deref().is_some_and(super::slots::call_silent);
+    if call_silent {
+        warn!("The call recording has no sound: the call is heard from its Meet streams, if any were kept");
+    }
+    let by_streams: Option<StreamCall> = match (&system, crate::meet::split_on(&pool).await && (!text_from_mix || call_silent)) {
         (Some(call_sound), true) => {
             let (dir, sound, lv, emb) = (folder.clone(), call_sound.clone(), levels.clone(), models.join(EMBEDDING_MODEL));
             let (tx, rx) = std::sync::mpsc::channel::<f32>();
@@ -685,6 +691,8 @@ pub async fn identify_with_stop(
     // Words heard stream by stream whose speaker this call does not have (any
     // more), or whose streams are gone: heard again
     let strangers = |w: &Vec<super::words::PieceWords>| match &by_streams {
+        // Words heard from a silent call recording: the call is heard on its streams
+        Some(_) if call_silent && w.iter().all(|p| p.who.is_none()) => true,
         Some(call) => w.iter().any(|p| p.who.as_deref().is_some_and(|k| call.plan.speaker_of(k).is_none())),
         None => w.iter().any(|p| p.who.is_some()),
     };

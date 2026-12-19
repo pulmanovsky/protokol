@@ -72,7 +72,9 @@ pub fn start_transcription_task<R: Runtime>(
 
         // Create parallel workers for faster processing while preserving ALL chunks
         const NUM_WORKERS: usize = 1; // Serial processing ensures transcripts emit in chronological order
-        let (work_sender, work_receiver) = tokio::sync::mpsc::unbounded_channel::<AudioChunk>();
+        // A Whisper piece carries its place in the live queue until it is
+        // heard: the previous recording's speakers step waits meanwhile
+        let (work_sender, work_receiver) = tokio::sync::mpsc::unbounded_channel::<(AudioChunk, Option<crate::whisper_engine::LiveQueued>)>();
         let work_receiver = Arc::new(tokio::sync::Mutex::new(work_receiver));
 
         // Track completion: AtomicU64 for chunks queued, AtomicU64 for chunks completed
@@ -125,7 +127,8 @@ pub fn start_transcription_task<R: Runtime>(
                     };
 
                     match chunk {
-                        Some(chunk) => {
+                        // `_queued` is dropped when this piece is done
+                        Some((chunk, _queued)) => {
                             // PERFORMANCE OPTIMIZATION: Reduce logging in hot path
                             // Only log every 10th chunk per worker to reduce I/O overhead
                             let should_log_this_chunk = chunk.chunk_id % 10 == 0;
@@ -321,7 +324,11 @@ pub fn start_transcription_task<R: Runtime>(
                 chunk.chunk_id, queued
             );
 
-            if let Err(_) = work_sender.send(chunk) {
+            let queued = match &transcription_engine {
+                TranscriptionEngine::Whisper(e) => Some(e.queue_live()),
+                _ => None,
+            };
+            if let Err(_) = work_sender.send((chunk, queued)) {
                 error!("❌ Failed to send chunk to workers - this should not happen!");
                 break;
             }

@@ -29,10 +29,12 @@ use serde::{Deserialize, Serialize};
 
 /// Control speech wanted: this share of all checked speech, within
 /// [`MIN_HELD_MINUTES`]..[`HELD_MINUTES`], in at most [`MAX_HELD_MEETINGS`] meetings
-pub const HELD_SHARE: f64 = 0.1;
+pub const HELD_SHARE: f64 = 0.15;
 pub const MIN_HELD_MINUTES: f64 = 30.0;
-pub const HELD_MINUTES: f64 = 90.0;
-pub const MAX_HELD_MEETINGS: usize = 8;
+/// (19.12: on 1.3 h in 8 meetings a 0.37-point gain was still within
+/// chance; about twice the speech narrows that by a third)
+pub const HELD_MINUTES: f64 = 180.0;
+pub const MAX_HELD_MEETINGS: usize = 16;
 /// Speech to train on (hours): less is not worth a run; more does not fit a night
 pub const MIN_TRAIN_HOURS: f64 = 1.5;
 pub const MAX_TRAIN_HOURS: f64 = 30.0;
@@ -51,9 +53,10 @@ pub const DATA_RULE: u32 = 1;
 /// How a run trains and is judged: 1 up to 0.4.30 (the two newest meetings
 /// held out, up to 10 h trained on, a fixed gain), 2 with the control
 /// meetings, all speech up to [`MAX_TRAIN_HOURS`], the Meet call's own
-/// sound and the gain checked against chance. A run under an older recipe
-/// does not hold the next one back.
-pub const RECIPE: u32 = 2;
+/// sound and the gain checked against chance; 3 the same with about twice
+/// the control speech. A run under an older recipe does not hold the next
+/// one back.
+pub const RECIPE: u32 = 3;
 
 /// Whether a meeting recorded at `created_at` is learned from
 pub fn recorded_to_learn_from(created_at: &str) -> bool {
@@ -265,13 +268,13 @@ mod tests {
 
     #[test]
     fn control_stays_the_same_and_grows_with_the_speech() {
-        // 14 h in 28 meetings: a tenth, 84 min, wanted
+        // 14 h in 28 meetings: 15%, 126 min, wanted
         let ms: Vec<Meeting> = (0..28).map(|k| m(&format!("m{k:02}"), 1 + k, 30.0)).collect();
         let s = split(&ms, &["m05".into()], Some(day(20))).unwrap();
         // The one kept, then the newest the model in use has not heard
-        assert_eq!(s.held, vec!["m05", "m26", "m27"]);
-        assert!((s.held_hours - 1.5).abs() < 1e-9, "{}", s.held_hours);
-        assert_eq!(s.train.len(), 25);
+        assert_eq!(s.held, vec!["m05", "m24", "m25", "m26", "m27"]);
+        assert!((s.held_hours - 2.5).abs() < 1e-9, "{}", s.held_hours);
+        assert_eq!(s.train.len(), 23);
         assert!(!s.train.contains(&"m05".to_string()) && !s.train.contains(&"m27".to_string()));
         // Enough control already: nothing added, nothing taken out
         let again = split(&ms, &s.held, Some(day(28))).unwrap();
@@ -279,7 +282,7 @@ mod tests {
         // A control meeting deleted since: dropped, and the set topped up
         let fewer: Vec<Meeting> = ms.iter().filter(|x| x.id != "m05").cloned().collect();
         let t = split(&fewer, &s.held, Some(day(20))).unwrap();
-        assert_eq!(t.held, vec!["m25", "m26", "m27"]);
+        assert_eq!(t.held, vec!["m23", "m24", "m25", "m26", "m27"]);
     }
 
     #[test]
@@ -298,8 +301,8 @@ mod tests {
         let many: Vec<Meeting> = (0..28).map(|k| m(&format!("m{k:02}"), 1 + k, 90.0)).collect();
         let s = split(&many, &[], None).unwrap();
         assert!(s.train_hours >= MAX_TRAIN_HOURS && s.train_hours <= MAX_TRAIN_HOURS + 1.5, "{}", s.train_hours);
-        assert_eq!(s.held, vec!["m27"], "one meeting of 1.5 h is control enough");
-        assert_eq!(s.train[0], "m26");
+        assert_eq!(s.held, vec!["m26", "m27"], "two meetings of 1.5 h are control enough");
+        assert_eq!(s.train[0], "m25");
     }
 
     #[test]
@@ -308,8 +311,8 @@ mod tests {
         assert_eq!(epochs_for(6.0), 2);
         assert_eq!(epochs_for(17.0), 1);
         assert!((held_wanted_s(2.0 * 3600.0) - 1800.0).abs() < 1e-9);
-        assert!((held_wanted_s(10.0 * 3600.0) - 3600.0).abs() < 1e-9);
-        assert!((held_wanted_s(40.0 * 3600.0) - 5400.0).abs() < 1e-9);
+        assert!((held_wanted_s(10.0 * 3600.0) - 5400.0).abs() < 1e-9);
+        assert!((held_wanted_s(40.0 * 3600.0) - 10800.0).abs() < 1e-9);
     }
 
     #[test]

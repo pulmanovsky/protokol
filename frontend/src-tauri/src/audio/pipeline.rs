@@ -177,6 +177,34 @@ impl AudioMixerRingBuffer {
         Some((mic_window, sys_window))
     }
 
+    /// Where the timeline has come: the channel that is furthest on
+    fn timeline(&self) -> u64 {
+        self.mic_position.max(self.system_position)
+    }
+
+    /// Nothing came from either channel for a while: both are given silence
+    /// up to `upto` on the timeline, at most a window at a time (taken out by
+    /// [`Self::extract_window`]). A channel that had come counts as stopped,
+    /// so when it comes again it is placed where it arrived
+    fn put_silence(&mut self, upto: u64) {
+        let step = upto.saturating_sub(self.timeline()).min(self.window_size_samples as u64);
+        if step == 0 {
+            return;
+        }
+        let target = self.timeline() + step;
+        for (buffer, position, started, missed) in [
+            (&mut self.mic_buffer, &mut self.mic_position, self.mic_started, &mut self.mic_missed),
+            (&mut self.system_buffer, &mut self.system_position, self.system_started, &mut self.system_missed),
+        ] {
+            let silence = target.saturating_sub(*position);
+            buffer.extend(std::iter::repeat(0.0).take(silence as usize));
+            *position += silence;
+            if started {
+                *missed += silence;
+            }
+        }
+    }
+
     /// What is left of both channels at the end, less than a window
     fn take_rest(&mut self) -> (Vec<f32>, Vec<f32>) {
         let len = self.mic_buffer.len().max(self.system_buffer.len());
@@ -186,6 +214,38 @@ impl AudioMixerRingBuffer {
         sys.resize(len, 0.0);
         (mic, sys)
     }
+}
+
+/// Silence goes in for the time nothing came from either channel only after
+/// this long a quiet (sound that comes in bursts is never taken for it)
+const QUIET_BEFORE_SILENCE_S: f64 = 1.5;
+/// ... and only when the timeline is this far behind the clock
+const BEHIND_BEFORE_SILENCE_S: f64 = 1.0;
+/// The timeline stays this far behind the clock, room for sound that is late
+const KEEP_BEHIND_S: f64 = 0.5;
+/// When nothing at all has come since the pipeline started (the computer's
+/// sound alone, and nothing played), the clock counts from the start once
+/// this long has passed: a slow start of a device is not taken for silence
+const NOTHING_CAME_S: f64 = 30.0;
+
+/// How far the timeline (`timeline` samples) should be filled with silence
+/// now: `None` while something comes or the timeline keeps up with the
+/// clock. `clock_s`: seconds of recording (pauses left out) since the
+/// timeline began; `quiet_s`: seconds since anything came.
+///
+/// The computer's sound gives nothing while nothing plays, so a recording of
+/// it alone had gaps where the meeting was silent, or no sound at all
+/// («No audio checkpoints to merge», a meeting without sound). Silence in
+/// place of that keeps the recording as long as the meeting.
+fn silence_upto(timeline: u64, clock_s: f64, quiet_s: f64, rate: f64) -> Option<u64> {
+    if quiet_s < QUIET_BEFORE_SILENCE_S {
+        return None;
+    }
+    let clock = (clock_s.max(0.0) * rate) as u64;
+    if clock < timeline + (BEHIND_BEFORE_SILENCE_S * rate) as u64 {
+        return None;
+    }
+    Some(clock - (KEEP_BEHIND_S * rate) as u64)
 }
 
 /// Simple audio mixer without aggressive ducking
@@ -210,6 +270,10 @@ fn from(device: &DeviceType) -> usize {
 /// taken as silence, here and once more before the two sounds are mixed.
 fn make_whole(samples: &mut [f32], from: usize) {
     let replaced = samples.iter_mut().filter(|s| !s.is_finite()).map(|s| *s = 0.0).count();
+    if replaced > 0 && from == 1 {
+        // Said on the recording island while it lasts
+        super::live_levels::system_not_numbers();
+    }
     if replaced > 0 && NOT_NUMBERS[from].fetch_add(replaced, std::sync::atomic::Ordering::SeqCst) == 0 {
         warn!("The {} gave samples that are not numbers: they are recorded as silence", FROM[from]);
     }
@@ -793,6 +857,12 @@ pub struct AudioPipeline {
     last_timestamp: f64,
     /// The end of both channels has been handed on
     ended: bool,
+    /// When the pipeline started, when anything last came, and the recording
+    /// time (pauses left out) at which the timeline began: for silence in
+    /// place of what did not come (see [`silence_upto`])
+    started_at: std::time::Instant,
+    last_came: Option<std::time::Instant>,
+    clock_from: Option<f64>,
 }
 
 impl AudioPipeline {
@@ -888,6 +958,9 @@ impl AudioPipeline {
             voice_level,
             last_timestamp: 0.0,
             ended: false,
+            started_at: std::time::Instant::now(),
+            last_came: None,
+            clock_from: None,
         })
     }
 
@@ -943,6 +1016,7 @@ impl AudioPipeline {
                     }
 
                     // STEP 1: Add raw audio to ring buffer for mixing
+                    self.note_came(chunk.data.len() as f64 / chunk.sample_rate.max(1) as f64);
                     self.last_timestamp = chunk.timestamp;
                     self.ring_buffer.add_samples(chunk.device_type.clone(), chunk.data);
 
@@ -960,7 +1034,8 @@ impl AudioPipeline {
                     break;
                 }
                 Err(_) => {
-                    // Timeout - just continue, VAD handles all segmentation
+                    // Nothing came: silence in its place once it lasts
+                    self.keep_time();
                     continue;
                 }
             }
@@ -971,6 +1046,51 @@ impl AudioPipeline {
 
         info!("VAD-driven audio pipeline ended");
         Ok(())
+    }
+
+    /// Something came (`seconds` long): the timeline begins with the first
+    /// piece, where the recording time was when it started
+    fn note_came(&mut self, seconds: f64) {
+        self.last_came = Some(std::time::Instant::now());
+        if self.clock_from.is_none() {
+            let now = self.state.get_active_recording_duration().unwrap_or(0.0);
+            self.clock_from = Some((now - seconds).max(0.0));
+        }
+    }
+
+    /// Nothing came for a while: silence for that time, so the recording
+    /// keeps the meeting's length (see [`silence_upto`])
+    fn keep_time(&mut self) {
+        if self.ended || !self.state.is_recording() || self.state.is_paused() {
+            return;
+        }
+        let Some(now) = self.state.get_active_recording_duration() else { return };
+        let quiet_s = match self.last_came {
+            Some(at) => at.elapsed().as_secs_f64(),
+            None => {
+                let since_start = self.started_at.elapsed().as_secs_f64();
+                if since_start < NOTHING_CAME_S {
+                    return;
+                }
+                if self.clock_from.is_none() {
+                    // The timeline begins where the pipeline did
+                    self.clock_from = Some((now - since_start).max(0.0));
+                    info!("Nothing came from either channel for {:.0} s: silence is put in its place", since_start);
+                }
+                since_start
+            }
+        };
+        let Some(from) = self.clock_from else { return };
+        let rate = self.sample_rate as f64;
+        let Some(upto) = silence_upto(self.ring_buffer.timeline(), now - from, quiet_s, rate) else { return };
+        let before = self.ring_buffer.timeline();
+        while self.ring_buffer.timeline() < upto {
+            self.ring_buffer.put_silence(upto);
+            while let Some((mic_window, sys_window)) = self.ring_buffer.extract_window() {
+                self.take_window(mic_window, sys_window);
+            }
+        }
+        debug!("{:.1} s of silence put in where nothing came", (self.ring_buffer.timeline() - before) as f64 / rate);
     }
 
     /// One window of both channels: the loudspeakers' sound out of the
@@ -990,6 +1110,22 @@ impl AudioPipeline {
     fn end_channels(&mut self) {
         if self.ended {
             return;
+        }
+        // Nothing came during the whole (short) recording: its length in
+        // silence, so it is kept as a silent recording, not as a failed one
+        if self.last_came.is_none() {
+            let seconds = self.started_at.elapsed().as_secs_f64()
+                .min(self.state.get_active_recording_duration().unwrap_or(0.0));
+            if seconds >= 1.0 {
+                info!("Nothing came from either channel: {:.1} s of silence is kept as the recording", seconds);
+                let upto = self.ring_buffer.timeline().max((seconds * self.sample_rate as f64) as u64);
+                while self.ring_buffer.timeline() < upto {
+                    self.ring_buffer.put_silence(upto);
+                    while let Some((mic_window, sys_window)) = self.ring_buffer.extract_window() {
+                        self.take_window(mic_window, sys_window);
+                    }
+                }
+            }
         }
         self.ended = true;
         let (mic_rest, sys_rest) = self.ring_buffer.take_rest();
@@ -1336,6 +1472,54 @@ mod tests {
         assert_eq!(mic, vec![0.75; 28_800]);
         assert_eq!(sys[..1_500], [0.0; 1_500]);
         assert_eq!(sys[1_500..], [0.25; 27_300]);
+    }
+
+    #[test]
+    fn silence_goes_in_only_after_a_quiet_and_when_the_timeline_is_behind() {
+        let rate = 48_000.0;
+        // Something comes, or came a moment ago: nothing
+        assert_eq!(silence_upto(0, 10.0, 0.2, rate), None);
+        assert_eq!(silence_upto(0, 10.0, 1.4, rate), None);
+        // Quiet, but the timeline keeps up with the clock
+        assert_eq!(silence_upto(9_600_000 / 20 * 19, 10.0, 2.0, rate), None);
+        // Quiet and 4 s behind: up to half a second behind the clock
+        assert_eq!(silence_upto(288_000, 10.0, 2.0, rate), Some(456_000));
+        // A clock before the timeline began counts as nothing
+        assert_eq!(silence_upto(0, -1.0, 5.0, rate), None);
+    }
+
+    #[test]
+    fn silence_put_in_fills_both_channels_and_a_channel_that_comes_again_follows_it() {
+        let mut ring = AudioMixerRingBuffer::new(48_000);
+        // Only the computer's sound, then nothing
+        ring.add_samples(DeviceType::System, vec![0.25; 28_800]);
+        assert_eq!(ring.extract_window(), Some((vec![0.0; 28_800], vec![0.25; 28_800])));
+        ring.add_samples(DeviceType::System, vec![0.25; 1_000]);
+        // Two and a half windows of silence, one window at a time
+        let upto = ring.timeline() + 72_000;
+        let mut windows = Vec::new();
+        while ring.timeline() < upto {
+            ring.put_silence(upto);
+            while let Some(w) = ring.extract_window() {
+                windows.push(w);
+            }
+        }
+        assert_eq!(ring.timeline(), upto);
+        assert_eq!(windows.len(), 2);
+        let (mic, sys) = &windows[0];
+        assert_eq!(mic, &vec![0.0; 28_800]);
+        assert_eq!(sys[..1_000], [0.25; 1_000]);
+        assert!(sys[1_000..].iter().all(|&x| x == 0.0));
+        // The sound comes again: it follows the silence, nothing is lost
+        ring.add_samples(DeviceType::System, vec![0.5; 28_800]);
+        let mut sys: Vec<f32> = Vec::new();
+        while let Some((_, s)) = ring.extract_window() {
+            sys.extend(s);
+        }
+        let (_, rest) = ring.take_rest();
+        sys.extend(rest);
+        assert_eq!(sys.iter().filter(|&&x| x == 0.5).count(), 28_800);
+        assert!(sys[..sys.len() - 28_800].iter().all(|&x| x == 0.0));
     }
 
     #[test]

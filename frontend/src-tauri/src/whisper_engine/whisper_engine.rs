@@ -634,6 +634,12 @@ impl WhisperEngine {
         repeated_words as f32 / total_words
     }
     
+    /// A live piece of the running recording handed to its worker: passes
+    /// that can wait stay back until it has been heard (`hearing.rs`)
+    pub fn queue_live(&self) -> super::LiveQueued {
+        self.hearing.queued()
+    }
+
     /// Transcribe audio with streaming support for partial results and adaptive quality
     pub async fn transcribe_audio_with_confidence(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<(String, f32, bool)> {
         let (text, confidence, partial, _, _) = self.transcribe_audio_inner(audio_data, language, false, None, false).await?;

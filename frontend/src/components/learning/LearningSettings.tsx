@@ -123,7 +123,7 @@ function modelSub(s: Status): { sub: string; tuned: boolean } {
 function RunBlock({ s }: { s: Status }) {
   const stage = s.stage ?? { stage: 'preparing' as const };
   let value = 3;
-  let left = 'Усе навчання займе 30–40 хвилин';
+  let left = 'Навчання займе від 30 хвилин до кількох годин';
   if (stage.stage === 'training') {
     value = 5 + 85 * stage.share;
     if (stage.share >= 0.03 && s.training_minutes != null) {
@@ -221,7 +221,7 @@ export function LearningSettings() {
         <SettingsRow label={<Label title="Донавчання недоступне на цьому Mac" sub={waitText('not_this_mac')} />} />
       ) : (
         <>
-          <SettingsRow label={<Label title="Донавчати" sub="30–40 хвилин, лише коли Mac на живленні і ним не користуються" />} htmlFor="learning-mode">
+          <SettingsRow label={<Label title="Донавчати" sub="Від 30 хвилин до кількох годин, лише коли Mac на живленні і ним не користуються" />} htmlFor="learning-mode">
             <select
               id="learning-mode"
               className="h-7 px-2 text-[13px]"

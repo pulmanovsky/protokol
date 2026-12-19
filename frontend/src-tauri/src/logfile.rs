@@ -83,7 +83,21 @@ const LEGACY_FILES: [&str; 2] = ["protokol.log", "protokol.1.log"];
 
 /// Modules whose info lines carry recognised speech; never written to the file
 const PRIVATE_TARGETS: &[&str] = &["app_lib::audio::transcription", "app_lib::whisper_engine", "app_lib::parakeet_engine"];
-const PRIVATE_MARKS: &[&str] = &["text='", "transcribed:", "transcription result", "Clean transcript text", "Flushing final partial"];
+/// Lines that carried a meeting's words in earlier versions: still kept out
+/// of the file, and out of a report made from an older day's journal.
+/// «"text":» is a field of a transcript line written out as JSON.
+const PRIVATE_MARKS: &[&str] = &[
+    "text='",
+    "transcribed:",
+    "transcription result",
+    "Clean transcript text",
+    "Flushing final partial",
+    "First transcript data",
+    "\"text\":",
+    "Materials raw ",
+    "Marked «перевірте»",
+    "Dropped (",
+];
 
 pub(crate) fn private(line: &str) -> bool {
     PRIVATE_TARGETS.iter().any(|t| line.contains(t)) || PRIVATE_MARKS.iter().any(|m| line.contains(m))
@@ -1040,6 +1054,14 @@ mod tests {
         assert!(super::private("[t INFO  app_lib::other] ✅ Worker 1 transcribed: Доброго ранку"));
         assert!(!super::private("[t INFO  app_lib::speakers::commands] Speakers recognised: 7 voice(s), 25 piece(s), 118.1s"));
         assert!(!super::private("[t INFO  app_lib::api::api] api_save_transcript called for meeting: Нарада 01.02.2026 10:00, transcripts: 292"));
+        // Older versions: a transcript line as JSON, document items at debug level
+        assert!(super::private("[t DEBUG app_lib::api::api] First transcript data: {\n  \"text\": \"Доброго ранку\"\n}"));
+        assert!(super::private("  \"text\": \"Доброго ранку\","));
+        assert!(super::private("[t DEBUG app_lib::summary::processor] Dropped (numbers not said): task — Закупити столи"));
+        assert!(super::private("[t DEBUG app_lib::summary::processor] Marked «перевірте» (owner not named): task — Закупити столи"));
+        assert!(super::private("[t DEBUG app_lib::summary::processor] Materials raw items:\n- Закупити столи"));
+        assert!(!super::private("[t DEBUG app_lib::api::api] First transcript fields: [\"text\", \"timestamp\"]"));
+        assert!(!super::private("[t DEBUG app_lib::summary::processor] Item dropped (numbers not said): task, 14 chars"));
     }
 
     #[test]

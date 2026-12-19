@@ -279,7 +279,7 @@ mod tests {
             })
             .collect();
         let streams = Streams { t0: 0.0, sound: vec![to_i16(&a), to_i16(&b)], src: vec![Vec::new(), Vec::new()] };
-        let clock = Clock { shift: 30, fine: TimeMap::default(), corr: 0.9 };
+        let clock = Clock { shift: 30, fine: TimeMap::default(), corr: 0.9, by_clocks: false };
         (Sound::with_streams(mix.clone(), streams, clock, timeline), mix)
     }
 

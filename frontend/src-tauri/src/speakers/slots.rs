@@ -536,6 +536,26 @@ pub struct Clock {
     /// From there to the recording exactly, by the sound itself
     pub fine: TimeMap,
     pub corr: f32,
+    /// Put by the clocks alone: the call recording had no sound to match
+    pub by_clocks: bool,
+}
+
+/// Loudness (RMS, -60 dBFS) a frame of the call recording needs to count as sound
+const CALL_SOUND: f32 = 0.001;
+/// Share of the call recording's frames with sound below which it is silent
+const SILENT_SHARE: f64 = 0.03;
+
+/// The call recording has (next to) no sound: its capture failed. Seen in
+/// 0.4.31 when a Bluetooth headset took over the Mac's output during a
+/// call: the computer sound came as non-numbers and was kept as silence,
+/// while the Meet window still sent every participant's stream.
+pub fn call_silent(system: &[f32]) -> bool {
+    let frames = system.len() / FRAME;
+    if frames < 300 {
+        return false;
+    }
+    let sounding = system.chunks(FRAME).filter(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len().max(1) as f32).sqrt() >= CALL_SOUND).count();
+    (sounding as f64) < frames as f64 * SILENT_SHARE
 }
 
 impl Clock {
@@ -565,10 +585,16 @@ fn sum(streams: &Streams) -> Vec<f32> {
 /// Puts the streams on the call recording (`system`, 16 kHz) that started at
 /// `start_ms` of the wall clock; None when their sound does not match it
 pub fn clock(streams: &Streams, system: &[f32], start_ms: f64) -> Option<Clock> {
+    let base = ((start_ms - streams.t0) / FRAME_MS).round() as i64;
+    // Nothing to match: both clocks are this Mac's, apart by well under a
+    // second in recordings where the sound could be matched
+    if call_silent(system) {
+        info!("Meet streams: the recording has no call sound; put on it by the clocks");
+        return Some(Clock { shift: base, by_clocks: true, ..Default::default() });
+    }
     let all = sum(streams);
     let env = super::meet::envelope(system);
     let theirs: Vec<Option<f32>> = super::meet::envelope(&all).into_iter().map(Some).collect();
-    let base = ((start_ms - streams.t0) / FRAME_MS).round() as i64;
     let (shift, corr) = super::meet::best_offset(&env, &theirs, base - SEARCH, base + SEARCH, 0..env.len())?;
     if corr < MIN_CORR {
         info!("Meet streams: their loudness does not match the recording (best {corr:.2})");
@@ -584,7 +610,7 @@ pub fn clock(streams: &Streams, system: &[f32], start_ms: f64) -> Option<Clock> 
         .collect();
     let fine = super::time_map::fit(system, &moved);
     info!("Meet streams: put on the recording ({:+.1} s from the clocks, loudness match {corr:.2}, {} exact point(s))", (shift - base) as f64 * 0.1, fine.points.len());
-    Some(Clock { shift, fine, corr })
+    Some(Clock { shift, fine, corr, by_clocks: false })
 }
 
 // ── Whose each stretch of a stream is ───────────────────────────────────────
@@ -1184,7 +1210,8 @@ fn plan_with(streams: &Streams, call: &MeetCall, system: &[f32], levels: Option<
         }
     }
     let uncovered = if heard > 0 { alone as f64 / heard as f64 } else { 0.0 };
-    if uncovered > MAX_UNCOVERED {
+    // (a silent call recording: only its first moments had sound, if any)
+    if uncovered > MAX_UNCOVERED && !clock.by_clocks {
         info!("Meet streams: {:.0}% of the recording's sound is on no stream; not used", uncovered * 100.0);
         return None;
     }
@@ -1672,6 +1699,34 @@ mod tests {
         assert_eq!(for_recording(&folder, 5.0), None);
         assert!(!raw.exists() && !folder.join(FOLDER_FILE).exists());
         let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_silent_call_recording_takes_the_streams_by_the_clocks() {
+        // As a call recording whose computer sound failed after 1 s: the
+        // streams still carry the call; 0 speaks 5–25 s, 1 speaks 30–40 s
+        let (a, b) = (stream(70, |x| (5..25).contains(&x)), stream(70, |x| (30..40).contains(&x)));
+        let streams = Streams { t0: 1_000_000.0, sound: vec![a, b], src: vec![Vec::new(), Vec::new()] };
+        let start_ms = 1_003_400.0;
+        let system: Vec<f32> = (0..60 * RATE).map(|n| if n < RATE { 0.1 * ((n as f32) * 0.05).sin() } else { 0.0 }).collect();
+        assert!(call_silent(&system));
+        assert!(!call_silent(&vec![0.0; 10 * RATE]), "too short to say");
+        let mut call = MeetCall { v: 2, names: people(2), ..Default::default() };
+        for f in 0..700 {
+            call.t.push(1_000_000.0 + f as f64 * 100.0);
+            call.level.push(0);
+            call.lit.push(if (52..252).contains(&f) { vec![0] } else if (302..402).contains(&f) { vec![1] } else { Vec::new() });
+        }
+        let energy = |s: &[i16]| -> Vec<(usize, usize)> {
+            let l = loudness(s);
+            runs(&l).into_iter().map(|(a, b)| (a * FRAME, b * FRAME)).collect()
+        };
+        let plan = plan_with(&streams, &call, &system, None, start_ms, &energy).expect("plan by the clocks");
+        assert!(plan.clock.by_clocks);
+        assert_eq!(plan.clock.shift, 34);
+        assert_eq!(plan.pieces.iter().map(|p| p.speaker).collect::<Vec<_>>(), vec![0, 1], "{:?}", plan.pieces);
+        let (from, _) = plan.span(&plan.pieces[0]);
+        assert!((from - 1.6).abs() < 0.2, "{from}");
     }
 
     #[test]

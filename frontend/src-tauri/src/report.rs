@@ -195,7 +195,11 @@ fn copy_clean(src: &Path, dst: &Path, home: &str, since: Option<&str>) -> std::i
         }
         let line = String::from_utf8_lossy(&buf);
         if let Some((minute, kind)) = kind_of(&line) {
-            keeping = since.map_or(true, |d| minute.as_str() >= d) && collapse.keep(&minute, &kind, &line);
+            // A private entry stays out whole: older versions wrote a
+            // transcript line as JSON over several lines
+            keeping = !logfile::private(&line)
+                && since.map_or(true, |d| minute.as_str() >= d)
+                && collapse.keep(&minute, &kind, &line);
         }
         if !keeping {
             continue;
@@ -1414,5 +1418,22 @@ mod tests {
         assert_eq!(out.lines().filter(|l| l.starts_with('[') && l.contains("too short")).count(), 6, "{out}");
         assert!(out.contains("в копію не ввійшли: 35") && out.contains("×35 [2026-11-21T10:00:05Z WARN  app_lib::audio::vad] frame 5 too short"), "{out}");
         assert!(!out.contains("Доброго") && !out.contains("olena") && out.contains("second line kept"), "{out}");
+    }
+
+    #[test]
+    fn a_private_entry_stays_out_with_its_other_lines() {
+        let dir = std::env::temp_dir().join(format!("protokol-copy-private-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let src = dir.join("protokol.log");
+        // As 0.4.31 and earlier wrote the first transcript line
+        let text = "[2026-12-18T08:00:00Z DEBUG app_lib::api::api] First transcript data: {\n  \"id\": \"t1\",\n  \"text\": \"Доброго ранку\",\n  \"timestamp\": \"08:00\"\n}\n\
+                    [2026-12-18T08:00:01Z INFO  app_lib::api::api] saved 292 lines\n  and the rest of it\n";
+        fs::write(&src, text).unwrap();
+        let dst = dir.join("out.log");
+        copy_clean(&src, &dst, "/Users/olena", None).unwrap();
+        let out = fs::read_to_string(&dst).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(!out.contains("Доброго") && !out.contains("\"id\"") && !out.contains("08:00\""), "{out}");
+        assert!(out.contains("saved 292 lines") && out.contains("and the rest of it"), "{out}");
     }
 }

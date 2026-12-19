@@ -1,15 +1,16 @@
 //! Experiment (ignored): a recording's live pieces come every 5 s while a
 //! background pass (the previous recording's speakers step) hears long
 //! pieces on the same model, once with the old turn (arrival order) and once
-//! with the new one (live first, `hearing.rs`). Prints how late the live
-//! text was and how long the stop would wait for it, never the text.
+//! with the new one (live first, queued pieces counted, `hearing.rs`).
+//! Prints how late the live text was and how long the stop would wait for
+//! it, never the text.
 //!
 //! PROTOKOL_CONC_PCM=sound (16 kHz mono s16le, a few minutes of speech)
 //! PROTOKOL_CONC_MODEL=ggml-large-v3.bin [PROTOKOL_HEAR_MINUTES=3]
 
 #[cfg(test)]
 mod tests {
-    use super::super::hearing::Hearing;
+    use super::super::hearing::{Hearing, Queued};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -21,6 +22,8 @@ mod tests {
     const LIVE_S: usize = 5;
     /// A piece of the speakers step
     const BACKGROUND_S: usize = 25;
+    /// The worker's own work between two live pieces
+    const BETWEEN_MS: u64 = 15;
 
     enum Turn {
         /// Before: one turn in arrival order
@@ -30,6 +33,13 @@ mod tests {
     }
 
     impl Turn {
+        /// A live piece handed to the worker (counted only by the new turn)
+        fn queued(&self) -> Option<Queued> {
+            match self {
+                Turn::Arrival(_) => None,
+                Turn::LiveFirst(h) => Some(h.queued()),
+            }
+        }
         async fn live(&self) -> MutexGuard<'_, ()> {
             match self {
                 Turn::Arrival(m) => m.lock().await,
@@ -91,18 +101,21 @@ mod tests {
                 k
             })
         };
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(usize, Instant)>();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(usize, Instant, Option<Queued>)>();
         let worker = {
             let (ctx, sound, turn) = (ctx.clone(), sound.clone(), turn.clone());
             tokio::spawn(async move {
                 let mut late = Vec::new();
                 let mut behind_max = 0usize;
-                while let Some((i, came)) = rx.recv().await {
+                while let Some((i, came, _queued)) = rx.recv().await {
                     behind_max = behind_max.max(rx.len());
                     {
                         let _turn = turn.live().await;
                         hear(&ctx, piece(&sound, i, LIVE_S));
                     }
+                    // As the app's worker: the text sent on, the next piece
+                    // taken and resampled before the next turn is asked for
+                    tokio::time::sleep(Duration::from_millis(BETWEEN_MS)).await;
                     late.push(came.elapsed().as_secs_f64());
                 }
                 (late, behind_max)
@@ -111,7 +124,7 @@ mod tests {
         let start = Instant::now();
         for i in 0..n {
             tokio::time::sleep_until((start + Duration::from_secs(((i + 1) * LIVE_S) as u64)).into()).await;
-            tx.send((i, Instant::now())).unwrap();
+            tx.send((i, Instant::now(), turn.queued())).unwrap();
         }
         let stop = Instant::now();
         drop(tx);

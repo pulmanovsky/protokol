@@ -39,6 +39,8 @@ interface Levels {
   system_active: boolean;
   /** The recording's sound is being kept on disk */
   sound_kept?: boolean;
+  /** The computer's sound comes damaged (kept as silence) */
+  system_broken?: boolean;
 }
 
 function readJson<T>(key: string): T | null {
@@ -212,7 +214,7 @@ export default function IslandPage() {
       listen<Levels>('live-audio-levels', (e) => {
         const now = Date.now();
         if (e.payload.mic_active) lastSeenRef.current.mic = now;
-        if (e.payload.system_active) lastSeenRef.current.system = now;
+        if (e.payload.system_active && !e.payload.system_broken) lastSeenRef.current.system = now;
         setLevels(e.payload);
         setShift((v) => (v + 1) % BAR_WEIGHTS.length);
       }),
@@ -508,8 +510,11 @@ export default function IslandPage() {
   const micPercent = levels.mic_rms < SILENCE_RMS ? 0 : meterPercent(levels.mic_rms);
   const callPercent = levels.system_rms < SILENCE_RMS ? 0 : meterPercent(levels.system_rms);
   const callIsMuted = callMuted && !callOff;
+  // The computer's sound comes damaged and is kept as silence (seen after headphones
+  // were connected or disconnected during a call)
+  const callBroken = !callOff && !callIsMuted && levels.system_broken === true;
   // Shown as a warning: no access to the computer's sound, or a Meet call that is not heard
-  const callWarn = !callOff && !callIsMuted && (soundNotAllowed || missing.system);
+  const callWarn = !callOff && !callIsMuted && (soundNotAllowed || missing.system || callBroken);
   // Said at once: the recording goes on, but its sound is not kept (the main window says why)
   const soundLost = levels.sound_kept === false;
   const lostTitle = 'Звук запису не зберігається. Натисніть, щоб дізнатися, що робити.';
@@ -517,6 +522,13 @@ export default function IslandPage() {
     <button type="button" className={`isl-lost ${compact ? 'isl-lost-compact' : ''}`} onClick={focusMain} title={lostTitle} aria-label={lostTitle}>
       <WarnIcon />
       {!compact && <span>Звук не зберігається</span>}
+    </button>
+  );
+  const brokenTitle = 'Звук Mac надходить пошкодженим і записується як тиша. Так буває після підключення або відключення навушників.';
+  const brokenChip = (compact: boolean) => (
+    <button type="button" className={`isl-lost ${compact ? 'isl-lost-compact' : ''}`} onClick={focusMain} title={brokenTitle} aria-label={brokenTitle}>
+      <WarnIcon />
+      {!compact && <span>Звук Mac не записується</span>}
     </button>
   );
 
@@ -533,6 +545,8 @@ export default function IslandPage() {
       ? 'Звук Mac вимкнено. Натисніть, щоб увімкнути'
     : soundNotAllowed
       ? 'Протокол не має доступу до звуку Mac: голоси учасників дзвінка не записуються. Натисніть, щоб надати доступ.'
+    : callBroken
+      ? brokenTitle
     : missing.system
       ? 'Звук дзвінка Google Meet не надходить понад 10 с. Натисніть, щоб перевірити доступ до звуку Mac.'
       : 'Звук Mac записується. Натисніть, щоб вимкнути';
@@ -553,6 +567,7 @@ export default function IslandPage() {
           {dot}
           {clock}
           {soundLost && lostChip(true)}
+          {!soundLost && callBroken && brokenChip(true)}
           <span className={`isl-mini ${micClass}`} role="img" aria-label={micTitle} title={micTitle} data-tauri-drag-region>
             {missing.mic ? <WarnIcon /> : <MicIcon off={micMuted || micOff} size={15} />}
           </span>
@@ -577,6 +592,7 @@ export default function IslandPage() {
         {dot}
         {clock}
         {soundLost && lostChip(false)}
+        {!soundLost && callBroken && brokenChip(false)}
         <span className="isl-sep" data-tauri-drag-region />
 
         {paused ? (
@@ -609,7 +625,8 @@ export default function IslandPage() {
               className={`isl-src ${callIsMuted ? 'isl-src-muted' : ''} ${callWarn ? 'isl-src-warn' : ''} ${callOff ? 'isl-src-off' : ''}`}
               onClick={() => {
                 if (callOff) return;
-                if (callWarn) {
+                if (callBroken) focusMain();
+                else if (callWarn) {
                   // The main window tells how to give the access
                   focusMain();
                   void emit('open-access-guide');

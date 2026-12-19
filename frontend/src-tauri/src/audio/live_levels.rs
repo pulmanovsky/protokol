@@ -30,6 +30,12 @@ static MIC_ENABLED: AtomicBool = AtomicBool::new(true);
 static SYSTEM_ENABLED: AtomicBool = AtomicBool::new(true);
 /// The recording's sound is being kept on disk (false: the island says so at once)
 static SOUND_KEPT: AtomicBool = AtomicBool::new(true);
+/// When the system sound last gave samples that are not numbers (ms since
+/// [`CLOCK`]; 0: never)
+static SYSTEM_BROKEN_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CLOCK: Lazy<Instant> = Lazy::new(Instant::now);
+/// The system sound counts as broken this long after such samples
+const BROKEN_FOR: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct Accumulator {
@@ -79,6 +85,20 @@ pub struct LiveAudioLevels {
     pub system_active: bool,
     /// The sound of this recording is being kept on disk
     pub sound_kept: bool,
+    /// The computer's sound comes as samples that are not numbers (kept as
+    /// silence): its capture lost the device that plays the call
+    pub system_broken: bool,
+}
+
+/// The system sound gave samples that are not numbers just now
+pub fn system_not_numbers() {
+    let ms = CLOCK.elapsed().as_millis() as u64;
+    SYSTEM_BROKEN_MS.store(ms.max(1), Ordering::SeqCst);
+}
+
+pub fn is_system_broken() -> bool {
+    let at = SYSTEM_BROKEN_MS.load(Ordering::SeqCst);
+    at > 0 && CLOCK.elapsed().as_millis() as u64 <= at + BROKEN_FOR.as_millis() as u64
 }
 
 /// Called once at startup so the capture threads can emit events
@@ -114,6 +134,7 @@ pub fn record(device_type: &DeviceType, samples: &[f32]) {
             mic_active,
             system_active,
             sound_kept: is_sound_kept(),
+            system_broken: is_system_broken(),
         }
     };
     if let Some(app) = APP.get() {
@@ -124,6 +145,7 @@ pub fn record(device_type: &DeviceType, samples: &[f32]) {
 /// A new recording starts with its sound kept
 pub fn reset_sound_kept() {
     SOUND_KEPT.store(true, Ordering::SeqCst);
+    SYSTEM_BROKEN_MS.store(0, Ordering::SeqCst);
 }
 
 /// The sound of the recording is not being kept: said once in the journal

@@ -6,6 +6,8 @@ pub mod backend_config;
 
 #[cfg(target_os = "macos")]
 pub mod core_audio;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod resample;
 
 // Re-export capture functionality
 pub use system::{

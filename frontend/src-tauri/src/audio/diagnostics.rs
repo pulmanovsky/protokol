@@ -151,10 +151,7 @@ fn log_macos_specific_info(_device: &AudioDevice, _config: &SupportedStreamConfi
                 info!("    Manufacturer:    {}", manufacturer.to_string());
             }
 
-            // Get device UID
-            if let Ok(uid) = ca_device.uid() {
-                info!("    Device UID:      {}", uid.to_string());
-            }
+            // Not the device UID: for a Bluetooth device it holds the hardware address
         }
     }
 }
