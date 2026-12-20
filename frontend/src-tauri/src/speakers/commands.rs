@@ -455,6 +455,17 @@ pub async fn identify_with_stop(
         })
         .await??
     };
+    // No call recording is kept when the call channel had no sound at all
+    // (its capture failed from the start): a silent one stands in for it, so
+    // the call can still be heard from its Meet streams; when they cannot
+    // be used, the meeting is heard from the mix as before
+    let (mut system, stand_in) = match system {
+        None => match levels.as_ref().and_then(|l| super::slots::silent_call_stand_in(l, mixed.len())) {
+            Some(silence) => (Some(silence), true),
+            None => (None, false),
+        },
+        some => (some, false),
+    };
 
     progress("diarizing", 15);
     if stop() {
@@ -476,6 +487,9 @@ pub async fn identify_with_stop(
     // keeping: the streams are heard even behind a text from the mix
     let call_silent = system.as_deref().is_some_and(super::slots::call_silent);
     if call_silent {
+        if stand_in {
+            warn!("No call recording was kept: its channel had no sound");
+        }
         warn!("The call recording has no sound: the call is heard from its Meet streams, if any were kept");
     }
     let by_streams: Option<StreamCall> = match (&system, crate::meet::split_on(&pool).await && (!text_from_mix || call_silent)) {
@@ -508,6 +522,9 @@ pub async fn identify_with_stop(
         }
         _ => None,
     };
+    if stand_in && by_streams.is_none() {
+        system = None;
+    }
     if by_streams.is_none() {
         // What the Meet window sent for a recording heard from the mix is
         // not left as it came

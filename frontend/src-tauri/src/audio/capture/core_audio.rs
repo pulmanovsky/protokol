@@ -19,6 +19,8 @@ use log::{error, info, warn};
 use cidre::{arc, av, cat, cf, core_audio as ca, os};
 #[cfg(target_os = "macos")]
 use super::resample::Resample;
+#[cfg(target_os = "macos")]
+use super::watch_step::{step, Step};
 
 /// Waker state for async polling
 struct WakerState {
@@ -65,6 +67,18 @@ pub struct CoreAudioStream {
     /// Silence still to give for the time a restart took (no device wrote
     /// then), so the computer's sound keeps its place against the microphone
     pad: usize,
+    /// Processes whose own sound came as non-numbers: left out of the capture
+    excluded: Vec<u32>,
+    /// Restarts made for non-numbers on the current output device
+    nan_restarts: u32,
+    /// The processes were heard one by one on the current output device
+    probed: bool,
+    /// Hearing them, off the reader's thread
+    probe_job: Option<std::thread::JoinHandle<Probe>>,
+    /// When the processes left out are heard alone again
+    recheck_at: Option<Instant>,
+    /// Hearing them again: those that give numbers now
+    recheck_job: Option<std::thread::JoinHandle<Vec<u32>>>,
 }
 
 /// How often the stream checks the Mac's output device and the sound it gets:
@@ -117,6 +131,12 @@ struct AudioContext {
 impl CoreAudioCapture {
     /// Create a new Core Audio capture for system audio
     pub fn new() -> Result<Self> {
+        Self::new_excluding(&[])
+    }
+
+    /// A capture of every process's sound but the given ones (Core Audio
+    /// process objects whose own sound came as non-numbers, [`probe_processes`])
+    pub fn new_excluding(excluded: &[u32]) -> Result<Self> {
         info!("🎙️ CoreAudio: Starting Core Audio capture initialization...");
 
         // Note: Audio Capture permission (NSAudioCaptureUsageDescription) is required for macOS 14.4+
@@ -148,10 +168,12 @@ impl CoreAudioCapture {
         // When using a tap, the tap provides all the audio we need
         // Including both the tap AND the device creates duplicate audio (echo issue)
 
-        // Create process tap with mono global tap, excluding no processes
+        // Create process tap with mono global tap, excluding the given processes
         // Note: Mono tap is more reliable for system audio capture on macOS
         info!("🎙️ CoreAudio: Creating process tap (global mono tap)...");
-        let tap_desc = ca::TapDesc::with_mono_global_tap_excluding_processes(&cidre::ns::Array::new());
+        let left_out: Vec<arc::R<cidre::ns::Number>> = excluded.iter().map(|&id| cidre::ns::Number::with_u32(id)).collect();
+        let left_out: Vec<&cidre::ns::Number> = left_out.iter().map(|n| n.as_ref()).collect();
+        let tap_desc = ca::TapDesc::with_mono_global_tap_excluding_processes(&cidre::ns::Array::from_slice(&left_out));
         let tap = tap_desc.create_process_tap()
             .map_err(|e| {
                 error!("❌ CoreAudio: Failed to create process tap: {:?}", e);
@@ -173,41 +195,7 @@ impl CoreAudioCapture {
             }
         }
 
-        // Create sub-tap dictionary. The tap hears whatever device plays the
-        // sound (a Bluetooth headset has a clock of its own): its drift is
-        // compensated to the aggregate's clock, as Apple's tap sample does
-        let sub_tap = cf::DictionaryOf::with_keys_values(
-            &[ca::hardware::sub_tap_keys::uid(), ca::hardware::sub_tap_keys::drift_compensation()],
-            &[tap.uid().unwrap().as_type_ref(), cf::Boolean::value_true().as_type_ref()],
-        );
-
-        // Create aggregate device descriptor
-        // CRITICAL FIX: Use ONLY the tap, NOT the output device + tap
-        // Previous configuration included both sub_device_list (output device) and tap_list (tap of same device)
-        // This caused duplicate audio capture, resulting in echo (YouTube audio appeared twice)
-        // The tap alone provides all the system audio we need
-        let agg_desc = cf::DictionaryOf::with_keys_values(
-            &[
-                ca::aggregate_device_keys::is_private(),
-                ca::aggregate_device_keys::is_stacked(),
-                ca::aggregate_device_keys::tap_auto_start(),
-                ca::aggregate_device_keys::name(),
-                ca::aggregate_device_keys::main_sub_device(),
-                ca::aggregate_device_keys::uid(),
-                // REMOVED: sub_device_list (was causing duplicate audio)
-                ca::aggregate_device_keys::tap_list(),
-            ],
-            &[
-                cf::Boolean::value_true().as_type_ref(),
-                cf::Boolean::value_false(),
-                cf::Boolean::value_true(),
-                cf::str!(c"protokol-audio-tap").as_type_ref(),
-                &output_uid,
-                &cf::Uuid::new().to_cf_string(),
-                // REMOVED: sub_device array (was causing echo)
-                &cf::ArrayOf::from_slice(&[sub_tap.as_ref()]),
-            ],
-        );
+        let agg_desc = aggregate_desc(&tap, &output_uid)?;
 
         info!("✅ CoreAudio: Aggregate device descriptor created");
         info!("✅ CoreAudio: Core Audio capture initialized successfully!");
@@ -396,8 +384,182 @@ impl CoreAudioCapture {
             first_after_restart: None,
             ticker_stop,
             pad: 0,
+            excluded: Vec::new(),
+            nan_restarts: 0,
+            probed: false,
+            probe_job: None,
+            recheck_at: None,
+            recheck_job: None,
         })
     }
+}
+
+/// The private aggregate device a tap is read through: the tap alone, on the
+/// clock of `main_uid` (the output device). The device itself is not a
+/// sub-device: a headset's microphone would come in with the sound (Meetily
+/// left it out for that «echo»)
+#[cfg(target_os = "macos")]
+fn aggregate_desc(tap: &ca::TapGuard, main_uid: &cf::String) -> Result<arc::R<cf::DictionaryOf<cf::String, cf::Type>>> {
+    let tap_uid = tap.uid().map_err(|e| anyhow::anyhow!("tap UID: {:?}", e))?;
+    // The tap hears whatever device plays the sound (a Bluetooth headset has
+    // a clock of its own): its drift is compensated to the aggregate's clock,
+    // as Apple's tap sample does
+    let sub_tap = cf::DictionaryOf::with_keys_values(
+        &[ca::hardware::sub_tap_keys::uid(), ca::hardware::sub_tap_keys::drift_compensation()],
+        &[tap_uid.as_type_ref(), cf::Boolean::value_true().as_type_ref()],
+    );
+    Ok(cf::DictionaryOf::with_keys_values(
+        &[
+            ca::aggregate_device_keys::is_private(),
+            ca::aggregate_device_keys::is_stacked(),
+            ca::aggregate_device_keys::tap_auto_start(),
+            ca::aggregate_device_keys::name(),
+            ca::aggregate_device_keys::main_sub_device(),
+            ca::aggregate_device_keys::uid(),
+            ca::aggregate_device_keys::tap_list(),
+        ],
+        &[
+            cf::Boolean::value_true().as_type_ref(),
+            cf::Boolean::value_false(),
+            cf::Boolean::value_true(),
+            cf::str!(c"protokol-audio-tap").as_type_ref(),
+            main_uid.as_type_ref(),
+            &cf::Uuid::new().to_cf_string(),
+            &cf::ArrayOf::from_slice(&[sub_tap.as_ref()]),
+        ],
+    ))
+}
+
+// ── Whose sound is not numbers ──────────────────────────────────────────────
+//
+// A global tap mixes the sound of every process: one process whose own sound
+// is not numbers turns the whole mix into non-numbers, and making the capture
+// again does not help. When the non-numbers stay after one restart, each
+// process that plays sound is heard alone for a moment; those whose sound is
+// not numbers are left out of the capture, heard alone again every minute and
+// put back once they give numbers (or when the Mac's output changes).
+// Reproduced on a Mac: afplay playing a file of non-numbers spoiled
+// the whole tap; the probe found it in under a second and the rest came back.
+
+/// How long each process is heard alone
+#[cfg(target_os = "macos")]
+const PROBE_LISTEN: Duration = Duration::from_millis(250);
+/// Not more processes than this are heard (a Mac plays from a few)
+#[cfg(target_os = "macos")]
+const PROBE_MAX: usize = 24;
+/// How often the processes left out are heard alone again: one whose sound
+/// was not numbers only for a while is put back
+#[cfg(target_os = "macos")]
+const RECHECK_EVERY: Duration = Duration::from_secs(60);
+
+/// What hearing the processes one by one found
+#[cfg(target_os = "macos")]
+#[derive(Debug, Default)]
+pub(crate) struct Probe {
+    /// Processes that played sound then
+    pub playing: usize,
+    /// Of them, heard (their capture brought buffers)
+    pub heard: usize,
+    /// Core Audio process objects whose own sound came as non-numbers
+    pub bad: Vec<u32>,
+    /// What each of those is, for the journal ([`process_kind`])
+    pub kinds: Vec<String>,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct ProbeCtx {
+    buffers: AtomicU32,
+    bad: AtomicU32,
+}
+
+#[cfg(target_os = "macos")]
+extern "C" fn probe_proc(
+    _device: ca::Device,
+    _now: &cat::AudioTimeStamp,
+    input_data: &cat::AudioBufList<1>,
+    _input_time: &cat::AudioTimeStamp,
+    _output_data: &mut cat::AudioBufList<1>,
+    _output_time: &cat::AudioTimeStamp,
+    ctx: Option<&mut ProbeCtx>,
+) -> os::Status {
+    let Some(ctx) = ctx else { return os::Status::NO_ERR };
+    let buffer = &input_data.buffers[0];
+    let count = buffer.data_bytes_size as usize / std::mem::size_of::<f32>();
+    if count > 0 && !buffer.data.is_null() {
+        // A tap gives 32-bit floats
+        let data = unsafe { std::slice::from_raw_parts(buffer.data as *const f32, count) };
+        ctx.buffers.fetch_add(1, Ordering::Relaxed);
+        if data.iter().any(|x| !x.is_finite()) {
+            ctx.bad.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    os::Status::NO_ERR
+}
+
+/// What a process is, for the journal: never the name of a person's app
+/// (Protokol itself, a web page's sound in WebKit, a part of macOS, or
+/// another app)
+#[cfg(target_os = "macos")]
+fn process_kind(process: &ca::Process) -> String {
+    if process.pid().ok() == Some(std::process::id() as cidre::sys::Pid) {
+        return "Protokol".to_string();
+    }
+    match process.bundle_id().ok().map(|b| b.to_string()) {
+        // Protokol's Meet window plays through WebKit, as Safari does
+        Some(b) if b.starts_with("com.apple.WebKit") => "web page sound (WebKit)".to_string(),
+        Some(b) if b.starts_with("com.apple.") => b,
+        _ => "another app".to_string(),
+    }
+}
+
+/// One process heard alone on the output `main_uid`: Some(true) when its
+/// sound came as non-numbers, None when it could not be heard
+#[cfg(target_os = "macos")]
+fn probe_one(process: &ca::Process, main_uid: &cf::String) -> Option<bool> {
+    let id = cidre::ns::Number::with_u32(process.0 .0);
+    let desc = ca::TapDesc::with_mono_mixdown_of_processes(&cidre::ns::Array::from_slice(&[id.as_ref()]));
+    let tap = desc.create_process_tap().ok()?;
+    let agg_desc = aggregate_desc(&tap, main_uid).ok()?;
+    let device = ca::AggregateDevice::with_desc(&agg_desc).ok()?;
+    let mut ctx = Box::new(ProbeCtx::default());
+    let proc_id = device.create_io_proc_id(probe_proc, Some(&mut *ctx)).ok()?;
+    let started = ca::device_start(device, Some(proc_id)).ok()?;
+    std::thread::sleep(PROBE_LISTEN);
+    // Stopped (and the aggregate device gone) before its context and tap
+    drop(started);
+    drop(tap);
+    let buffers = ctx.buffers.load(Ordering::Acquire);
+    (buffers > 0).then(|| ctx.bad.load(Ordering::Acquire) > 0)
+}
+
+/// The processes left out, heard alone again: those that give numbers now
+#[cfg(target_os = "macos")]
+fn recheck_processes(ids: Vec<u32>, main_uid: &str) -> Vec<u32> {
+    let main_uid = cf::String::from_str(main_uid);
+    ids.into_iter().filter(|&id| probe_one(&ca::Process(ca::Obj(id)), &main_uid) == Some(false)).collect()
+}
+
+/// Every process that plays sound now, heard alone on the output `main_uid`
+#[cfg(target_os = "macos")]
+pub(crate) fn probe_processes(main_uid: &str) -> Probe {
+    let mut out = Probe::default();
+    let main_uid = cf::String::from_str(main_uid);
+    let processes = ca::System::processes().unwrap_or_default();
+    for process in processes.iter().filter(|p| p.is_running_output().unwrap_or(false)).take(PROBE_MAX) {
+        out.playing += 1;
+        match probe_one(process, &main_uid) {
+            Some(bad) => {
+                out.heard += 1;
+                if bad {
+                    out.bad.push(process.0 .0);
+                    out.kinds.push(process_kind(process));
+                }
+            }
+            None => {}
+        }
+    }
+    out
 }
 
 /// Process audio data from the IO proc callback
@@ -529,7 +691,7 @@ impl CoreAudioStream {
         self.last_check = Instant::now();
         if let Some((at, before)) = self.first_after_restart {
             if self._ctx.buffers.load(Ordering::Acquire) > before {
-                info!("SYS-AUDIO-RESTART: the new capture brought sound within {:.1} s", at.elapsed().as_secs_f64());
+                info!("SYS-AUDIO-RESTART: the new capture runs: its first buffer came within {:.1} s (numbers or not)", at.elapsed().as_secs_f64());
                 self.first_after_restart = None;
             }
         }
@@ -538,20 +700,72 @@ impl CoreAudioStream {
             info!("SYS-AUDIO-RATE: the computer sound comes at {} Hz and goes on at {} Hz", rate, self.out_rate);
             self.logged_rate = rate;
         }
+        // While the processes are heard one by one, nothing else is done
+        if let Some(job) = self.probe_job.take() {
+            if !job.is_finished() {
+                self.probe_job = Some(job);
+                return;
+            }
+            match job.join() {
+                Ok(found) => self.probe_done(found),
+                Err(_) => warn!("SYS-AUDIO-PROBE: hearing the processes one by one failed"),
+            }
+            return;
+        }
+        if let Some(job) = self.recheck_job.take() {
+            if !job.is_finished() {
+                self.recheck_job = Some(job);
+                return;
+            }
+            match job.join() {
+                Ok(fine) => self.recheck_done(fine),
+                Err(_) => warn!("SYS-AUDIO-PROBE: hearing the left-out processes again failed"),
+            }
+            return;
+        }
         let bad = self._ctx.restart_wanted.load(Ordering::Acquire);
         // Compared by their text (see CoreAudioCapture::new)
         let now = ca::System::default_output_device().ok().and_then(|d| d.uid().ok()).map(|u| u.to_string());
         let moved = now.as_ref().is_some_and(|u| *u != self.output_uid);
         let asked = self.test_restart_due();
-        if !bad && !moved && !asked {
-            return;
-        }
-        if self.restarts >= MAX_RESTARTS || self.last_restart.is_some_and(|t| t.elapsed() < RESTART_GAP) {
-            return;
+        let may = self.restarts < MAX_RESTARTS && !self.last_restart.is_some_and(|t| t.elapsed() < RESTART_GAP);
+        match step(bad, moved, asked, self.nan_restarts, self.probed, may) {
+            Step::Nothing => {
+                // The processes left out are heard alone again now and then
+                if !bad && self.restarts < MAX_RESTARTS && self.recheck_at.is_some_and(|due| Instant::now() >= due) {
+                    self.recheck_at = Some(Instant::now() + RECHECK_EVERY);
+                    let (ids, uid) = (self.excluded.clone(), self.output_uid.clone());
+                    match std::thread::Builder::new().name("sys-audio-recheck".to_string()).spawn(move || recheck_processes(ids, &uid)) {
+                        Ok(job) => self.recheck_job = Some(job),
+                        Err(e) => warn!("SYS-AUDIO-PROBE: the left-out processes could not be heard again: {e}"),
+                    }
+                }
+                return;
+            }
+            Step::Probe => {
+                self.probed = true;
+                info!("SYS-AUDIO-PROBE: the computer sound is still not numbers after the capture was made again; each process that plays sound is heard alone");
+                let uid = self.output_uid.clone();
+                match std::thread::Builder::new().name("sys-audio-probe".to_string()).spawn(move || probe_processes(&uid)) {
+                    Ok(job) => self.probe_job = Some(job),
+                    Err(e) => warn!("SYS-AUDIO-PROBE: the processes could not be heard: {e}"),
+                }
+                return;
+            }
+            Step::Restart => {}
         }
         let why = if moved {
+            // Another device: its processes are another matter
+            self.nan_restarts = 0;
+            self.probed = false;
+            if !self.excluded.is_empty() {
+                info!("SYS-AUDIO-PROBE: the {} left-out process(es) are taken back with the new output", self.excluded.len());
+                self.excluded.clear();
+                self.recheck_at = None;
+            }
             "the Mac's sound output changed"
         } else if bad {
+            self.nan_restarts += 1;
             "its samples were not numbers"
         } else {
             "a test asked for it"
@@ -563,12 +777,77 @@ impl CoreAudioStream {
         }
     }
 
+    /// The processes heard one by one: those whose sound is not numbers are
+    /// left out of the capture, made again at once
+    fn probe_done(&mut self, found: Probe) {
+        if found.bad.is_empty() {
+            info!(
+                "SYS-AUDIO-PROBE: {} process(es) play sound, {} heard alone; none gives non-numbers by itself",
+                found.playing, found.heard
+            );
+            return;
+        }
+        info!(
+            "SYS-AUDIO-PROBE: {} process(es) play sound, {} heard alone; the non-numbers come from {}: {}; left out of the capture",
+            found.playing, found.heard, found.bad.len(), found.kinds.join(", ")
+        );
+        for id in found.bad {
+            if !self.excluded.contains(&id) {
+                self.excluded.push(id);
+            }
+        }
+        self.recheck_at = Some(Instant::now() + RECHECK_EVERY);
+        if self.restarts >= MAX_RESTARTS {
+            return;
+        }
+        self.last_restart = Some(Instant::now());
+        self.restarts += 1;
+        self.nan_restarts += 1;
+        if let Err(e) = self.restart("processes whose sound is not numbers left out") {
+            warn!("SYS-AUDIO-RESTART: the computer sound capture could not be made again without them: {e}");
+        }
+    }
+
+    /// The left-out processes heard alone again: those that give numbers now
+    /// are put back, the capture made again with them
+    fn recheck_done(&mut self, fine: Vec<u32>) {
+        if fine.is_empty() || self.restarts >= MAX_RESTARTS {
+            return;
+        }
+        self.excluded.retain(|id| !fine.contains(id));
+        info!(
+            "SYS-AUDIO-PROBE: {} left-out process(es) give numbers again: put back ({} still left out)",
+            fine.len(), self.excluded.len()
+        );
+        if self.excluded.is_empty() {
+            self.recheck_at = None;
+        }
+        // Should one give non-numbers again, the processes are heard at once
+        self.nan_restarts = 1;
+        self.probed = false;
+        self.last_restart = Some(Instant::now());
+        self.restarts += 1;
+        if let Err(e) = self.restart("left-out processes give numbers again") {
+            warn!("SYS-AUDIO-RESTART: the computer sound capture could not be made again with them: {e}");
+        }
+    }
+
     /// A new tap on the current output device, into the same ring buffer.
     /// The reader waits meanwhile; the ring holds what comes until then
     fn restart(&mut self, why: &str) -> Result<()> {
         let at = self.started.elapsed().as_secs_f64();
         let t0 = Instant::now();
-        let capture = CoreAudioCapture::new()?;
+        let capture = match CoreAudioCapture::new_excluding(&self.excluded) {
+            Ok(capture) => capture,
+            // A process left out that is gone: the capture takes all of them again
+            Err(e) if !self.excluded.is_empty() => {
+                warn!("SYS-AUDIO-RESTART: the capture without the left-out processes could not be made ({e}); made with all of them");
+                self.excluded.clear();
+                self.recheck_at = None;
+                CoreAudioCapture::new()?
+            }
+            Err(e) => return Err(e),
+        };
         let asbd = capture.tap.asbd().map_err(|e| anyhow::anyhow!("tap format: {:?}", e))?;
         let format = av::AudioFormat::with_asbd(&asbd).ok_or_else(|| anyhow::anyhow!("no audio format"))?;
         let made_ms = t0.elapsed().as_millis();
@@ -601,9 +880,9 @@ impl CoreAudioStream {
         self._tap = capture.tap;
         self.first_after_restart = Some((Instant::now(), buffers));
         info!(
-            "SYS-AUDIO-RESTART: the computer sound capture was made again ({why}; time {} at {:.1} s; tap {} Hz, device {} Hz, recording {} Hz; new tap {} ms, stop {} ms, start {} ms, silence put in {} samples; samples lost so far {})",
+            "SYS-AUDIO-RESTART: the computer sound capture was made again ({why}; time {} at {:.1} s; tap {} Hz, device {} Hz, recording {} Hz; new tap {} ms, stop {} ms, start {} ms, silence put in {} samples; samples lost so far {}; processes left out {})",
             self.restarts, at, asbd.sample_rate as u32, device_rate, self.out_rate, made_ms, stop_ms, start_ms,
-            self.pad, self._ctx.dropped.load(Ordering::Acquire),
+            self.pad, self._ctx.dropped.load(Ordering::Acquire), self.excluded.len(),
         );
         Ok(())
     }
@@ -722,5 +1001,37 @@ mod tests {
 
         info!("Collected {} samples", sample_count);
         assert!(sample_count >= 48000);
+    }
+
+    /// By hand on a Mac: the computer's sound for TAP_SECONDS (30), counted
+    /// per second as non-numbers, sound and silence; the journal goes to
+    /// stderr. Another program plays meanwhile (one of them non-numbers, to
+    /// see it found and left out)
+    #[tokio::test]
+    #[cfg(target_os = "macos")]
+    #[ignore]
+    async fn tap_seconds_counted() {
+        use futures_util::StreamExt;
+
+        let _ = env_logger::Builder::new().filter_level(log::LevelFilter::Info).format_timestamp_millis().try_init();
+        let seconds = std::env::var("TAP_SECONDS").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(30);
+        let mut stream = CoreAudioCapture::new().expect("capture").stream().expect("stream");
+        let start = Instant::now();
+        println!("rate {}", stream.sample_rate());
+        for second in 1..=seconds {
+            let until = tokio::time::Instant::from_std(start + Duration::from_secs(second));
+            let (mut bad, mut sound, mut zero, mut peak) = (0u32, 0u32, 0u32, 0f32);
+            while let Ok(Some(x)) = tokio::time::timeout_at(until, stream.next()).await {
+                if !x.is_finite() {
+                    bad += 1;
+                } else if x != 0.0 {
+                    sound += 1;
+                    peak = peak.max(x.abs());
+                } else {
+                    zero += 1;
+                }
+            }
+            println!("second {second}: non-numbers {bad}, sound {sound} (peak {peak:.4}), zeros {zero}");
+        }
     }
 }

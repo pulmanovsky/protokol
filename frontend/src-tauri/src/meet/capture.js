@@ -241,6 +241,9 @@
       const step = c.sampleRate / 16000;
       state.pcm = []; state.bt = []; state.bn = [];
       proc.onaudioprocess = (e) => {
+        // Nothing of this node is heard: its output is silence, never what
+        // the buffer held before (it goes to the speakers, muted)
+        e.outputBuffer.getChannelData(0).fill(0);
         const x = e.inputBuffer.getChannelData(0);
         const n = Math.floor(x.length / step);
         const out = new Int16Array(n);

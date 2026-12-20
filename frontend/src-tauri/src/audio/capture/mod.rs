@@ -8,6 +8,8 @@ pub mod backend_config;
 pub mod core_audio;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod resample;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod watch_step;
 
 // Re-export capture functionality
 pub use system::{

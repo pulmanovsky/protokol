@@ -558,6 +558,23 @@ pub fn call_silent(system: &[f32]) -> bool {
     (sounding as f64) < frames as f64 * SILENT_SHARE
 }
 
+/// A silent stand-in for the call recording, `len` samples at 16 kHz, when
+/// none was kept because the call channel had no sound at all (`channel_track`
+/// writes `system.m4a` only with some): the channels' levels, taken while
+/// recording, say whether it was silent by the rule of [`call_silent`].
+/// A capture that gives only non-numbers from the start (0.4.32) leaves a
+/// meeting without its call recording.
+pub fn silent_call_stand_in(levels: &crate::audio::channel_track::ChannelLevels, len: usize) -> Option<Vec<f32>> {
+    let step_s = levels.step_ms as f64 / 1000.0;
+    if step_s <= 0.0 || (levels.system.len() as f64) * step_s < 300.0 * FRAME_MS / 1000.0 {
+        return None;
+    }
+    // Levels are RMS × 10 000
+    let sound = (CALL_SOUND * 10_000.0) as u16;
+    let sounding = levels.system.iter().filter(|&&l| l >= sound).count();
+    ((sounding as f64) < levels.system.len() as f64 * SILENT_SHARE).then(|| vec![0f32; len])
+}
+
 impl Clock {
     /// A moment of the streams (seconds from their sample 0) on the call recording
     pub fn to_recording(&self, t: f64) -> f64 {
@@ -1727,6 +1744,27 @@ mod tests {
         assert_eq!(plan.pieces.iter().map(|p| p.speaker).collect::<Vec<_>>(), vec![0, 1], "{:?}", plan.pieces);
         let (from, _) = plan.span(&plan.pieces[0]);
         assert!((from - 1.6).abs() < 0.2, "{from}");
+    }
+
+    #[test]
+    fn a_call_channel_without_sound_gets_a_silent_stand_in() {
+        use crate::audio::channel_track::ChannelLevels;
+        let len = 60 * RATE;
+        // 60 s of levels: the call channel silent, the microphone heard now and then
+        let silent = ChannelLevels { step_ms: 100, mic: vec![300; 600], system: vec![0; 600] };
+        let stand_in = silent_call_stand_in(&silent, len).expect("a silent call channel");
+        assert_eq!(stand_in.len(), len);
+        assert!(call_silent(&stand_in));
+        // 1 s of sound in a minute is still no call
+        let mut nearly = silent.clone();
+        nearly.system[..10].fill(500);
+        assert!(silent_call_stand_in(&nearly, len).is_some());
+        // A call channel with sound, or too short to say: no stand-in
+        let mut heard = silent.clone();
+        heard.system[100..300].fill(500);
+        assert!(silent_call_stand_in(&heard, len).is_none());
+        let short = ChannelLevels { step_ms: 100, mic: vec![300; 50], system: vec![0; 50] };
+        assert!(silent_call_stand_in(&short, 5 * RATE).is_none());
     }
 
     #[test]
