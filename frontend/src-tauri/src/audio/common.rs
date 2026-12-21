@@ -16,7 +16,8 @@ pub(crate) async fn acquire_engine_lifecycle_lock() -> OwnedMutexGuard<()> {
 
 /// Unload the transcription engine after a batch job (import or retranscription).
 /// Skips unloading if a live recording is currently in progress, since recording
-/// uses the same global engine instances.
+/// uses the same global engine instances, or while other work holds the
+/// Whisper model (`WhisperEngine::hold`).
 pub(crate) async fn unload_engine_after_batch(use_parakeet: bool) {
     let _engine_lifecycle_guard = acquire_engine_lifecycle_lock().await;
 
@@ -40,8 +41,11 @@ pub(crate) async fn unload_engine_after_batch(use_parakeet: bool) {
             let guard = WHISPER_ENGINE.lock().unwrap_or_else(|e| e.into_inner());
             guard.as_ref().cloned()
         };
+        // Another job (a meeting's speakers) may still be using the model
         if let Some(e) = engine {
-            e.unload_model().await;
+            if !e.unload_unless_held().await && e.held() {
+                log::info!("Whisper model kept loaded after the batch: other work is still using it");
+            }
         }
     }
 }

@@ -929,8 +929,12 @@ pub async fn stop_recording<R: Runtime>(
                     .unwrap_or_else(|| "unknown".to_string());
                 info!("Current Whisper model before unload: '{}'", current_model);
 
-                if engine.unload_model().await {
+                // The speakers of the previous meeting may still be being
+                // recognised with this model: it then stays loaded for them
+                if engine.unload_unless_held().await {
                     info!("✅ Whisper model '{}' unloaded successfully", current_model);
+                } else if engine.held() {
+                    info!("Whisper model '{}' kept loaded: other work is still using it", current_model);
                 } else {
                     warn!("⚠️ Failed to unload Whisper model '{}'", current_model);
                 }

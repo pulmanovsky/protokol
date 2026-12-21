@@ -205,11 +205,23 @@ pub(crate) fn decode_16k(path: &Path) -> Result<Vec<f32>> {
 pub async fn identify<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> Result<SpeakersResult> {
     let pool = pool(app)?;
     let models = models_dir(app).ok_or_else(|| anyhow!("Моделі розпізнавання спікерів не знайдено"))?;
-    let engine = crate::audio::retranscription::get_or_init_whisper(app, None).await?;
+    // Held for the whole run: a recording that ends meanwhile leaves the
+    // model loaded instead of taking it away between two pieces
+    let (engine, _hold) = crate::audio::retranscription::held_whisper(app, None).await?;
     let language = crate::get_language_preference_internal();
     let id = meeting_id.to_string();
     let stop = move || is_stopping(&id);
-    identify_with_stop(&pool, &models, &engine, language, meeting_id, |stage, pct| emit(app, meeting_id, stage, pct), stop).await
+    let progress = |stage: &str, pct: u32| emit(app, meeting_id, stage, pct);
+    match identify_with_stop(&pool, &models, &engine, language.clone(), meeting_id, progress, stop.clone()).await {
+        // The model went all the same (another model was loaded, the
+        // learning swapped it): load it again and recognise once more
+        Err(e) if crate::whisper_engine::is_no_model(&e) && !stop() => {
+            warn!("Speaker recognition found the recognition model gone midway; loading it again and recognising once more");
+            let (engine, _again) = crate::audio::retranscription::held_whisper(app, None).await?;
+            identify_with_stop(&pool, &models, &engine, language, meeting_id, progress, stop).await
+        }
+        other => other,
+    }
 }
 
 /// The work of [`identify`], without the app handle (also used by tests)

@@ -131,8 +131,30 @@ pub struct WhisperEngine {
     /// text can run while the speakers of the previous one are recognised.
     /// The live text goes first (`hearing.rs`)
     hearing: Arc<super::hearing::Hearing>,
+    /// Work that needs the loaded model for minutes (a meeting's speakers,
+    /// recognising a meeting again, an import) holds it: the end of a
+    /// recording or of another such job then leaves the model loaded
+    /// instead of taking it away in the middle of that work
+    holds: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     download_state_test_hook: std::sync::Mutex<Option<Arc<DownloadStateTestHook>>>,
+}
+
+/// How a recognition that found no model loaded fails (`is_no_model`)
+pub const NO_MODEL: &str = "No model loaded";
+
+/// The error says the model was not loaded when the sound came to it
+pub fn is_no_model(error: &anyhow::Error) -> bool {
+    format!("{error:#}").contains(NO_MODEL)
+}
+
+/// A hold on the loaded model (`WhisperEngine::hold`); let go when dropped
+pub struct ModelHold(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for ModelHold {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl WhisperEngine {
@@ -248,6 +270,7 @@ impl WhisperEngine {
             transcription_count: Arc::new(RwLock::new(0)),
             active_downloads: Arc::new(Mutex::new(HashMap::new())),
             hearing: Arc::new(super::hearing::Hearing::default()),
+            holds: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             download_state_test_hook: std::sync::Mutex::new(None),
         };
@@ -452,6 +475,29 @@ impl WhisperEngine {
         model_name_guard.take();
 
         unloaded
+    }
+
+    /// Keeps the model loaded for as long as the hold lives (see `holds`)
+    pub fn hold(&self) -> ModelHold {
+        self.holds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        ModelHold(Arc::clone(&self.holds))
+    }
+
+    /// Some work holds the model (`hold`)
+    pub fn held(&self) -> bool {
+        self.holds.load(std::sync::atomic::Ordering::SeqCst) > 0
+    }
+
+    /// Unloads the model unless some work holds it: what the end of a
+    /// recording or of an import uses. False when nothing was unloaded.
+    /// Leaving the app and loading another model unload it all the same
+    /// (`unload_model`). The caller says in the journal that the model was
+    /// kept: this module's lines stay out of it (`logfile.rs`).
+    pub async fn unload_unless_held(&self) -> bool {
+        if self.held() {
+            return false;
+        }
+        self.unload_model().await
     }
 
     pub async fn get_current_model(&self) -> Option<String> {
@@ -684,7 +730,7 @@ impl WhisperEngine {
     async fn transcribe_audio_inner(&self, audio_data: Vec<f32>, language: Option<String>, want_words: bool, beam: Option<i32>, again: bool) -> Result<(String, f32, bool, Vec<(String, f64)>, Vec<f32>)> {
         let ctx_lock = self.current_context.read().await;
         let ctx = ctx_lock.as_ref()
-            .ok_or_else(|| anyhow!("No model loaded. Please load a model first."))?;
+            .ok_or_else(|| anyhow!("{}. Please load a model first.", NO_MODEL))?;
 
         // Get adaptive configuration based on hardware
         let hardware_profile = crate::audio::HardwareProfile::detect();
@@ -866,7 +912,7 @@ impl WhisperEngine {
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<String> {
         let ctx_lock = self.current_context.read().await;
         let ctx = ctx_lock.as_ref()
-            .ok_or_else(|| anyhow!("No model loaded. Please load a model first."))?;
+            .ok_or_else(|| anyhow!("{}. Please load a model first.", NO_MODEL))?;
 
         // Get adaptive configuration based on hardware
         let hardware_profile = crate::audio::HardwareProfile::detect();
@@ -1514,6 +1560,34 @@ mod tests {
             .iter()
             .find(|model| model.name == "large-v3-turbo-q8_0")
             .expect("large-v3-turbo-q8_0 should be present in the Whisper model catalog")
+    }
+
+    #[tokio::test]
+    async fn a_held_model_stays_loaded_when_other_work_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = WhisperEngine::new_with_models_dir(Some(dir.path().to_path_buf())).unwrap();
+        *engine.current_model.write().await = Some("large-v3".to_string());
+
+        let speakers = engine.hold();
+        let import = engine.hold();
+        assert!(engine.held());
+        // A recording ends while a meeting's speakers are still recognised
+        assert!(!engine.unload_unless_held().await);
+        assert_eq!(engine.get_current_model().await.as_deref(), Some("large-v3"));
+
+        drop(speakers);
+        assert!(engine.held());
+        drop(import);
+        assert!(!engine.held());
+        engine.unload_unless_held().await;
+        assert_eq!(engine.get_current_model().await, None);
+    }
+
+    #[test]
+    fn a_recognition_without_the_model_is_told_apart() {
+        let gone = anyhow!("{}. Please load a model first.", NO_MODEL).context("A piece of the call");
+        assert!(is_no_model(&gone));
+        assert!(!is_no_model(&anyhow!("Failed to decode the sound")));
     }
 
     #[tokio::test]

@@ -526,10 +526,13 @@ async fn run_import<R: Runtime>(
     emit_progress(&app, "transcribing", 30, "Завантаження моделі розпізнавання…");
 
     // Initialize the appropriate engine
-    let whisper_engine = if !use_parakeet && total_segments > 0 {
-        Some(get_or_init_whisper(&app, model.as_deref()).await?)
+    // Held until this import ends: a recording that ends meanwhile leaves it loaded
+    let (whisper_engine, _hold) = if !use_parakeet && total_segments > 0 {
+        let engine = get_or_init_whisper(&app, model.as_deref()).await?;
+        let hold = engine.hold();
+        (Some(engine), Some(hold))
     } else {
-        None
+        (None, None)
     };
     let parakeet_engine = if use_parakeet && total_segments > 0 {
         Some(get_or_init_parakeet(&app, model.as_deref()).await?)

@@ -336,10 +336,12 @@ async fn run_retranscription<R: Runtime>(
     emit_progress(&app, &meeting_id, "transcribing", 25, "Loading transcription engine...");
 
     // Initialize the appropriate engine once (not per-segment)
-    let whisper_engine = if !use_parakeet {
-        Some(get_or_init_whisper(&app, model.as_deref()).await?)
+    // Held until this run ends: a recording that ends meanwhile leaves it loaded
+    let (whisper_engine, _hold) = if !use_parakeet {
+        let (engine, hold) = held_whisper(&app, model.as_deref()).await?;
+        (Some(engine), Some(hold))
     } else {
-        None
+        (None, None)
     };
     let parakeet_engine = if use_parakeet {
         Some(get_or_init_parakeet(&app, model.as_deref()).await?)
@@ -583,6 +585,22 @@ fn emit_progress<R: Runtime>(
             message: message.to_string(),
         },
     );
+}
+
+/// `get_or_init_whisper`, with a hold on the model for as long as the work
+/// keeps the hold (`WhisperEngine::hold`). If the model was taken away
+/// between loading and holding, it is loaded again, now held.
+pub(crate) async fn held_whisper<R: Runtime>(
+    app: &AppHandle<R>,
+    requested_model: Option<&str>,
+) -> Result<(Arc<WhisperEngine>, crate::whisper_engine::ModelHold)> {
+    let engine = get_or_init_whisper(app, requested_model).await?;
+    let hold = engine.hold();
+    if engine.is_model_loaded().await {
+        return Ok((engine, hold));
+    }
+    let engine = get_or_init_whisper(app, requested_model).await?;
+    Ok((Arc::clone(&engine), engine.hold()))
 }
 
 /// Get or initialize the Whisper engine, auto-loading the model if needed
