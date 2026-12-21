@@ -1525,6 +1525,36 @@ fn in_a_name(text: &str, f: &super::numbers::Found) -> bool {
     matches!(before.as_slice(), [.., letter, '-'] if letter.is_alphabetic())
 }
 
+/// Words that join or place the others, not what a point is about
+const LINK_WORDS: &[&str] = &["та", "і", "й", "а", "але", "по", "на", "в", "у", "з", "із", "зі", "до", "для", "за", "про", "від", "що", "це", "як"];
+
+/// The words a point is about, as stems (first 5 letters, so case forms
+/// meet; short words and abbreviations whole), numbers left out
+fn point_stems(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !w.chars().any(|c| c.is_ascii_digit()) && !LINK_WORDS.contains(w))
+        .map(|w| w.chars().take(5).collect())
+        .collect()
+}
+
+/// `clause` holds all that `point` says: at least 4 of 5 of the point's
+/// words are in it, the point has two words or more, and every number of
+/// the point is in it too («10:00» and «10» are one)
+fn says_all_of(clause: &str, point: &str) -> bool {
+    let words = point_stems(point);
+    if words.len() < 2 {
+        return false;
+    }
+    let said_numbers: HashSet<String> = super::numbers::extract(clause).into_iter().flat_map(|f| f.keys).collect();
+    if !super::numbers::extract(point).iter().all(|f| f.keys.iter().any(|k| said_numbers.contains(k))) {
+        return false;
+    }
+    let said: HashSet<String> = point_stems(clause).into_iter().collect();
+    let found = words.iter().filter(|w| said.contains(*w)).count();
+    found * 5 >= words.len() * 4
+}
+
 /// What became of the numbers a block had lost
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct NumbersKept {
@@ -1584,7 +1614,14 @@ pub(crate) fn keep_numbers(points: &str, lines: &[(u32, String)]) -> (String, Nu
                     }
                     let cut = out[i].rfind(&mark).unwrap_or(out[i].len());
                     let head = out[i][..cut].trim_end_matches(['.', ' ']).to_string();
-                    out[i] = format!("{head}; {phrase}{}", &out[i][cut..]);
+                    out[i] = if says_all_of(&phrase, &head) {
+                        // The point says that clause without its number: the
+                        // speaker's clause stands for it, so nothing is said twice
+                        let start = head.find(char::is_alphanumeric).unwrap_or(0);
+                        format!("{}{}{}", &head[..start], capitalised(&phrase), &out[i][cut..])
+                    } else {
+                        format!("{head}; {phrase}{}", &out[i][cut..])
+                    };
                     grown[i] += 1;
                     kept.appended += 1;
                 } else if kept.added < NEW_NUMBER_POINTS {
@@ -2552,6 +2589,29 @@ mod tests {
         assert!(text.lines().next().unwrap().contains("150") && text.lines().next().unwrap().ends_with("[00:10]"));
         assert_eq!(text.lines().count(), 2);
         assert_eq!(text.lines().nth(1), Some("- На ділянці 7 машин, далі 8 ящиків, потім 9 бочок, ще 11 мішків [00:20]"));
+        // A point that says the said clause without its number becomes that
+        // clause: it is not said twice
+        let said = vec![(10, "Без змін по складу та техніці. По складу 05, техніка без змін.".to_string())];
+        let (text, kept) = keep_numbers("- Без змін по складу та техніці [00:10]", &said);
+        assert_eq!(text, "- По складу 05, техніка без змін [00:10]");
+        assert_eq!(kept, NumbersKept { appended: 1, added: 0, left: 0 });
+        let (text, _) = keep_numbers("- Особовий склад без змін [00:10]", &[(10, "По особовому складу 12, без змін.".to_string())]);
+        assert_eq!(text, "- По особовому складу 12, без змін [00:10]");
+        // A number of its own the clause lacks keeps the point too
+        let (text, _) = keep_numbers("- Без змін по складу, техніки 3 [00:10]", &[(10, "Без змін по складу. По складу 05, техніка без змін.".to_string())]);
+        assert_eq!(text, "- Без змін по складу, техніки 3; По складу 05, техніка без змін [00:10]");
+        for (point, said, own) in [
+            ("- Склад 3 цеху без змін [00:10]", "Склад цеху 12, без змін.", "3"),
+            ("- Передано 5 ящиків і бочки на склад [00:10]", "Передано на склад ящиків і бочки 150 одиниць.", "5"),
+            ("- Навчання водіїв провели 14 листопада [00:10]", "Навчання водіїв провели, листопада було 25 осіб.", "14 листопада"),
+        ] {
+            let (text, _) = keep_numbers(point, &[(10, said.to_string())]);
+            assert!(text.contains(own) && text.contains("; "), "{text}");
+        }
+        // A point that says more than the clause keeps it all and gets the clause
+        let said = vec![(10, "Передали склад і 150 одиниць майна до офісу.".to_string())];
+        let (text, _) = keep_numbers("- Передали склад до офісу, провели навчання водіїв [00:10]", &said);
+        assert_eq!(text, "- Передали склад до офісу, провели навчання водіїв; Передали склад і 150 одиниць майна до офісу [00:10]");
         let said = vec![(86, "Після завтрашнього дня, тобто з 14 листопада, у нас запускається по плану новий процес обліку складу, тобто ми ведемо і в системі, і продовжуємо робити це через групу, як ми це робили попередні 4,5 роки.".to_string())];
         let (text, _) = keep_numbers("- Інше [00:10]", &said);
         assert_eq!(

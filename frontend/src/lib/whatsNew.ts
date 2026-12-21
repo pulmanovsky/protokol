@@ -26,6 +26,17 @@ export interface WhatsNewRelease {
 /** Newest first */
 export const RELEASES: WhatsNewRelease[] = [
   {
+    version: '0.4.35',
+    date: '2026-12-21',
+    items: [
+      {
+        icon: 'document',
+        title: 'Пункти документа без повторів',
+        text: 'Якщо пункт документа каже те саме, що й речення доповідача з числом, у документі лишається одне це речення з числом, а не обидва поспіль.',
+      },
+    ],
+  },
+  {
     version: '0.4.34',
     date: '2026-12-21',
     items: [
