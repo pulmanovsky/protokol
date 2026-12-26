@@ -306,8 +306,13 @@ async fn prepare_audio_for_recording(
     }
 
     if let Err(e) = super::devices::verify_microphone_access().await {
-        error!("MIC-DENIED microphone access verification failed: {}", e);
-        return Err(e.to_string());
+        let text = e.to_string();
+        if text == super::devices::MIC_NOT_OPENED {
+            error!("MIC-NOT-OPENED the microphone is allowed but did not open");
+        } else {
+            error!("MIC-DENIED microphone access verification failed: {}", text);
+        }
+        return Err(text);
     }
     Ok(())
 }

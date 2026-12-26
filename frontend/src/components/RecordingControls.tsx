@@ -118,7 +118,14 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
       const errorMsg = error instanceof Error ? error.message : String(error);
 
       // Check for device-related errors
-      if (errorMsg.includes('microphone') || errorMsg.includes('mic') || errorMsg.includes('input')) {
+      if (errorMsg.startsWith('Мікрофон не відкрився')) {
+        // Allowed but not opened (devices/discovery.rs): no talk of permissions
+        const why = errorMsg.replace(/^Мікрофон не відкрився:\s*/, '');
+        setDeviceError({
+          title: 'Мікрофон не відкрився',
+          message: why.charAt(0).toUpperCase() + why.slice(1),
+        });
+      } else if (errorMsg.includes('microphone') || errorMsg.includes('mic') || errorMsg.includes('input')) {
         setDeviceError({
           title: 'Мікрофон недоступний',
           message: 'Не вдалося увімкнути мікрофон. Перевірте:\n• мікрофон підключено\n• Протокол має дозвіл на мікрофон\n• мікрофон не зайнятий іншою програмою'

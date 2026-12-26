@@ -135,8 +135,38 @@ pub(crate) fn add_sources(lines: &[Line], reports: &[Report], fields: &mut std::
     }
     for (i, text) in summaries.iter_mut() {
         let turn = turn_of(*i);
-        *text = text.split_inclusive(['.', '!', '?']).map(|s| mark(s, &turn)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        *text = sentences(text, &['.', '!', '?']).into_iter().map(|s| mark(s, &turn)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     }
+}
+
+/// A text's sentences, each with its closing mark. A dot between two digits
+/// belongs to a number or a date («23.12», «4.5», «15.12.2026») and ends nothing,
+/// so a date is never cut into «…до 23» and «12».
+pub(crate) fn sentences<'a>(text: &'a str, marks: &[char]) -> Vec<&'a str> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (k, &(i, c)) in chars.iter().enumerate() {
+        if !marks.contains(&c) {
+            continue;
+        }
+        let in_number = c == '.' && k > 0 && chars[k - 1].1.is_ascii_digit() && chars.get(k + 1).is_some_and(|&(_, n)| n.is_ascii_digit());
+        if in_number {
+            continue;
+        }
+        let end = i + c.len_utf8();
+        out.push(&text[start..end]);
+        start = end;
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+/// The sentences without their closing marks
+fn bare_sentences<'a>(text: &'a str, marks: &[char]) -> Vec<&'a str> {
+    sentences(text, marks).into_iter().map(|s| s.strip_suffix(|c: char| marks.contains(&c)).unwrap_or(s)).collect()
 }
 
 pub(crate) const NOT_REFLECTED_FIELD: &str = "Не враховано";
@@ -904,7 +934,8 @@ pub(crate) fn dedup_tasks(tasks: Vec<Item>) -> Vec<Item> {
 fn matching_sentence<'a>(line: &'a str, what: &str) -> &'a str {
     let stem = |w: &str| w.trim_matches(|c: char| !c.is_alphabetic()).to_lowercase().chars().take(5).collect::<String>();
     let wanted: HashSet<String> = what.split_whitespace().map(stem).filter(|s| s.chars().count() >= 4).collect();
-    line.split(['.', '!', '?'])
+    bare_sentences(line, &['.', '!', '?'])
+        .into_iter()
         .max_by_key(|s| s.split_whitespace().map(stem).filter(|w| wanted.contains(w)).count())
         .unwrap_or(line)
 }
@@ -914,7 +945,7 @@ fn matching_sentence<'a>(line: &'a str, what: &str) -> &'a str {
 fn cue_sentence_about(line: &str, what: &str) -> bool {
     let stem = |w: &str| w.trim_matches(|c: char| !c.is_alphabetic()).to_lowercase().chars().take(5).collect::<String>();
     let wanted: HashSet<String> = what.split_whitespace().map(stem).filter(|s| s.chars().count() >= 4).collect();
-    line.split(['.', '!', '?']).any(|sentence| {
+    bare_sentences(line, &['.', '!', '?']).into_iter().any(|sentence| {
         let lower = sentence.to_lowercase();
         (DECISION_CUES.iter().any(|c| lower.contains(c)) || super::pack::current().decision_cues.iter().any(|c| lower.contains(c.as_str()))) && sentence.split_whitespace().map(stem).filter(|w| wanted.contains(w)).count() >= 2
     })
@@ -923,7 +954,7 @@ fn cue_sentence_about(line: &str, what: &str) -> bool {
 /// The best-matching sentence with its neighbours (a decision is often
 /// said over two sentences: «…напрямок комплектації. Цим буде займатися …»)
 fn sentences_around(line: &str, what: &str) -> String {
-    let sentences: Vec<&str> = line.split(['.', '!', '?']).collect();
+    let sentences: Vec<&str> = bare_sentences(line, &['.', '!', '?']);
     let best = matching_sentence(line, what);
     let i = sentences.iter().position(|s| *s == best).unwrap_or(0);
     sentences[i.saturating_sub(1)..(i + 2).min(sentences.len())].join(".")
@@ -1130,7 +1161,7 @@ pub(crate) const OVERALL_BACKED_SHARE: f64 = 0.5;
 pub(crate) fn substance_words(lines: &[Line]) -> usize {
     lines
         .iter()
-        .flat_map(|l| l.text.split_inclusive(['.', '!', '?', '…']))
+        .flat_map(|l| sentences(&l.text, &['.', '!', '?', '…']))
         .filter(|s| !is_service_remark(s))
         .map(|s| s.split_whitespace().count())
         .sum()
@@ -1208,7 +1239,7 @@ const TOLD_SHARE: f64 = 0.34;
 fn said_sentences(lines: &[(u32, String)]) -> Vec<(u32, &str)> {
     lines
         .iter()
-        .flat_map(|(at, l)| l.split_inclusive(['.', '!', '?', '…']).map(move |s| (*at, s.trim())))
+        .flat_map(|(at, l)| sentences(l, &['.', '!', '?', '…']).into_iter().map(move |s| (*at, s.trim())))
         .filter(|(_, s)| s.split_whitespace().count() >= 4 && !is_service_remark(s) && !backing_stems(s).is_empty())
         .collect()
 }
@@ -1342,7 +1373,7 @@ pub(crate) fn working_lines(lines: &[(u32, String)]) -> Vec<(u32, String)> {
     lines
         .iter()
         .filter_map(|(at, line)| {
-            let kept = line.split_inclusive(['.', '!', '?', '…']).filter(|s| !is_service_remark(s)).collect::<String>();
+            let kept = sentences(line, &['.', '!', '?', '…']).into_iter().filter(|s| !is_service_remark(s)).collect::<String>();
             (!kept.trim().is_empty()).then(|| (*at, kept.trim().to_string()))
         })
         .collect()
@@ -1578,7 +1609,7 @@ pub(crate) fn keep_numbers(points: &str, lines: &[(u32, String)]) -> (String, Nu
     let mut seen: Vec<String> = Vec::new();
     for (at, line) in lines {
         let mark = format!(" [{}]", mmss(*at));
-        for sentence in line.split_inclusive(['.', '!', '?', '…']) {
+        for sentence in sentences(line, &['.', '!', '?', '…']) {
             for f in extract(sentence) {
                 // Numbers in digits: a word like «три» reads badly when stitched on
                 let already = if in_a_name(sentence, &f) { &named } else { &written };
@@ -2123,7 +2154,7 @@ fn grouped_course(md: &mut String, d: &DocInput) {
                 .iter()
                 .filter(|i| !d.fields.contains_key(i))
                 .filter_map(|i| d.summaries.get(i))
-                .flat_map(|s| if s.contains('⟨') { s.split_inclusive('⟩').map(str::to_string).collect::<Vec<_>>() } else { s.split_inclusive(['.', '!', '?']).map(str::to_string).collect::<Vec<_>>() })
+                .flat_map(|s| if s.contains('⟨') { s.split_inclusive('⟩').map(str::to_string).collect::<Vec<_>>() } else { sentences(s, &['.', '!', '?']).into_iter().map(str::to_string).collect::<Vec<_>>() })
                 .collect();
             let sentences = dedup_points(sentences);
             if with_fields.is_empty() {
@@ -2378,7 +2409,7 @@ pub(crate) fn unreflected(turn: &str, written: &[String]) -> Vec<String> {
     };
     let have: HashSet<String> = written.iter().flat_map(|w| stems(w)).collect();
     let mut out = Vec::new();
-    for sentence in turn.split_inclusive(['.', '!', '?']).map(str::trim) {
+    for sentence in sentences(turn, &['.', '!', '?']).into_iter().map(str::trim) {
         let lower = sentence.to_lowercase();
         let words = sentence.split_whitespace().count();
         if words < 5 || words > 40 || REPORT_CLOSINGS.iter().any(|c| lower.contains(c)) || REPORT_OPENINGS.iter().any(|o| lower.starts_with(o)) {
@@ -2635,6 +2666,22 @@ mod tests {
         let (text, kept) = keep_numbers("- Здійснено 118 доставок [01:54]", &said);
         assert_eq!(kept, NumbersKept { appended: 0, added: 1, left: 0 });
         assert_eq!(text, "- На складі Липа прийнято 2 вантажі [01:54]\n- Здійснено 118 доставок [01:54]");
+        // A date said with a dot is one number: the point that has it gets
+        // nothing, no «…до 23» and no point «12» of its own
+        for (point, said) in [
+            ("- Подати звіт про ремонт до 23.12 [00:10]", "Звіт про ремонт подати до 23.12. Відповідальний склад."),
+            ("- Рахунок № 412 від 15.12.2026 оплачено [00:10]", "Рахунок номер 412 від 15.12.2026 оплачено повністю."),
+            ("- Витрата 4.5 тонни за тиждень [00:10]", "Витрата за тиждень 4.5 тонни, як і минулого разу."),
+        ] {
+            let (text, kept) = keep_numbers(point, &[(10, said.to_string())]);
+            assert_eq!(text, point, "{said}");
+            assert_eq!(kept, NumbersKept::default(), "{said}");
+        }
+        // A date lost from the point comes back whole
+        let (text, _) = keep_numbers("- Подати звіт про ремонт [00:10]", &[(10, "Звіт про ремонт подати до 23.12. Відповідальний склад.".to_string())]);
+        assert!(text.contains("до 23.12") && text.lines().all(|l| !l.trim_start_matches("- ").starts_with("12")), "{text}");
+        assert_eq!(sentences("До 23.12 подати. Так! Витрата 4.5 т… Кінець", &['.', '!', '?', '…']), vec!["До 23.12 подати.", " Так!", " Витрата 4.5 т…", " Кінець"]);
+        assert_eq!(sentences("Кінець 23.", &['.']), vec!["Кінець 23."]);
         // A number in a name elsewhere («Вишня-2») does not count as the lost «2 вантажі»,
         // and the name itself, already written, does not come back
         let said = vec![(114, "На складі Липа прийнято 2 вантажі. Здійснено 118 доставок.".to_string()), (130, "Склад Вишня-2 працює без змін.".to_string())];

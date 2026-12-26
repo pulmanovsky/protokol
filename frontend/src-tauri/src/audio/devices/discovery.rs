@@ -101,6 +101,12 @@ pub fn trigger_audio_permission() -> Result<bool> {
     Ok(true)
 }
 
+/// The microphone is allowed but did not open: a Bluetooth headset often
+/// refuses the sound format for a few seconds after it connects. Not a
+/// matter of access, so it is never called one. The check opens the
+/// system's own input, so that is where another microphone is chosen.
+pub const MIC_NOT_OPENED: &str = "Мікрофон не відкрився: пристрій не прийняв формат звуку. Так буває з навушниками Bluetooth одразу після підключення. Спробуйте ще раз за кілька секунд або виберіть інший мікрофон: Системні параметри → Звук → Вхід.";
+
 /// Verify the microphone is actually delivering audio (macOS permission check).
 ///
 /// A macOS TCC denial can still let an input stream be *created*, but the audio
@@ -134,7 +140,7 @@ pub async fn verify_microphone_access() -> anyhow::Result<()> {
 
         let config = device
             .default_input_config()
-            .map_err(|e| anyhow::anyhow!("Failed to get microphone config: {}", e))?;
+            .map_err(|e| not_opened("format", e))?;
 
         let callback_fired = Arc::new(AtomicBool::new(false));
         let callback_fired_clone = callback_fired.clone();
@@ -148,11 +154,11 @@ pub async fn verify_microphone_access() -> anyhow::Result<()> {
                 |err| warn!("[verify_microphone_access] test stream error: {}", err),
                 None,
             )
-            .map_err(|e| anyhow::anyhow!("Cannot access microphone: {}", e))?;
+            .map_err(|e| not_opened("stream", e))?;
 
         stream
             .play()
-            .map_err(|e| anyhow::anyhow!("Cannot start microphone: {}", e))?;
+            .map_err(|e| not_opened("start", e))?;
 
         // Wait up to 5s for the first callback.
         for _ in 0..50 {
@@ -172,5 +178,24 @@ pub async fn verify_microphone_access() -> anyhow::Result<()> {
         Err(_) => Err(anyhow::anyhow!(
             "Немає відповіді на запит доступу до мікрофона. Дозвольте доступ у запиті macOS або: Системні параметри → Приватність і безпека → Мікрофон."
         )),
+    }
+}
+
+/// The device's own words go to the journal; the person reads what to do
+fn not_opened(step: &str, e: impl std::fmt::Display) -> anyhow::Error {
+    log::warn!("[verify_microphone_access] microphone did not open ({step}): {e}");
+    anyhow::anyhow!(MIC_NOT_OPENED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_microphone_that_did_not_open_is_not_called_a_matter_of_access() {
+        let e = not_opened("stream", "The requested stream configuration is not supported");
+        assert_eq!(e.to_string(), MIC_NOT_OPENED);
+        assert!(!MIC_NOT_OPENED.contains("доступу"));
+        assert!(MIC_NOT_OPENED.starts_with("Мікрофон не відкрився"));
     }
 }

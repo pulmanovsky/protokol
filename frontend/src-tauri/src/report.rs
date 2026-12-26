@@ -215,6 +215,14 @@ fn copy_clean(src: &Path, dst: &Path, home: &str, since: Option<&str>) -> std::i
     Ok(fs::metadata(dst).map(|m| m.len()).unwrap_or(0))
 }
 
+/// Fields where Meet puts a person's name: the tiles' list, a caption's
+/// speaker, the tile of a sound element. A caption can name a person other
+/// than their tile does, so each of these is a name in its own right.
+const NAME_FIELDS: &[&str] = &["self", "names", "who", "tileName"];
+
+/// What stands for a name the report did not learn: a name is never let through
+const UNKNOWN_PERSON: &str = "Учасник ?";
+
 /// Participant names in Meet reports → «Учасник N» (the secretary → «Я»), in
 /// the order they first appear; the meeting's code → «…»
 #[derive(Default)]
@@ -223,38 +231,80 @@ struct Names {
     order: Vec<String>,
 }
 
+/// Every name in a name field, anywhere in a report
+fn names_in(v: &Value, out: &mut Vec<String>) {
+    fn strings(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(s.trim().to_string()),
+            Value::Array(items) => items.iter().for_each(|x| strings(x, out)),
+            _ => {}
+        }
+    }
+    match v {
+        Value::Object(map) => {
+            for (k, x) in map {
+                if NAME_FIELDS.contains(&k.as_str()) {
+                    strings(x, out);
+                } else {
+                    names_in(x, out);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|x| names_in(x, out)),
+        _ => {}
+    }
+}
+
 impl Names {
     fn learn(&mut self, report: &Value) {
         let me = report.get("self").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
         if let Some(me) = me.as_ref() {
             self.map.entry(me.clone()).or_insert_with(|| "Я".to_string());
         }
-        for n in report.get("names").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str()) {
-            let n = n.trim();
-            if n.is_empty() || self.map.contains_key(n) {
+        // The tiles' list first, so the labels follow the order people joined
+        let mut found: Vec<String> = report.get("names").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str()).map(|n| n.trim().to_string()).collect();
+        names_in(report, &mut found);
+        for n in found {
+            if n.is_empty() || self.map.contains_key(&n) {
                 continue;
             }
-            self.order.push(n.to_string());
+            self.order.push(n.clone());
             let label = format!("Учасник {}", self.order.len());
-            self.map.insert(n.to_string(), label);
+            self.map.insert(n, label);
+        }
+    }
+
+    /// Each name field's text → its label; one never learned → «Учасник ?»
+    fn swap_names(&self, v: &mut Value) {
+        fn swap(names: &Names, v: &mut Value) {
+            match v {
+                Value::String(s) => {
+                    if !s.trim().is_empty() {
+                        *v = Value::String(names.map.get(s.trim()).cloned().unwrap_or_else(|| UNKNOWN_PERSON.to_string()));
+                    }
+                }
+                Value::Array(items) => items.iter_mut().for_each(|x| swap(names, x)),
+                _ => {}
+            }
+        }
+        match v {
+            Value::Object(map) => {
+                for (k, x) in map.iter_mut() {
+                    if NAME_FIELDS.contains(&k.as_str()) {
+                        swap(self, x);
+                    } else {
+                        self.swap_names(x);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|x| self.swap_names(x)),
+            _ => {}
         }
     }
 
     /// The report with names replaced, as one line
     fn hide(&self, report: &mut Value) -> String {
-        let swap = |v: &mut Value| {
-            if let Some(s) = v.as_str() {
-                if let Some(l) = self.map.get(s.trim()) {
-                    *v = Value::String(l.clone());
-                }
-            }
-        };
-        if let Some(v) = report.get_mut("self") {
-            swap(v);
-        }
-        if let Some(arr) = report.get_mut("names").and_then(|v| v.as_array_mut()) {
-            arr.iter_mut().for_each(swap);
-        }
+        self.swap_names(report);
         if let Some(m) = report.get_mut("meeting") {
             if m.is_string() {
                 *m = Value::String("…".into());
@@ -1344,6 +1394,28 @@ mod tests {
         let line = names.hide(&mut report);
         assert!(!line.contains("Доповідь") && !line.contains("\"text\""), "{line}");
         assert!(line.contains("\"words\":2") && line.contains("\"words\":0"), "{line}");
+    }
+
+    #[test]
+    fn a_caption_speaker_named_unlike_the_tile_is_hidden_too() {
+        // Meet's captions can write a person in full while the tile has a short
+        // name, or name someone who has no tile in this report
+        let frames = r#"{"v":2,"names":["Гість Перший"],"captions":[{"key":"1:0","who":"Перший Гість (організатор)","t0":1.0,"t1":2.0,"text":"Добрий день"},{"key":"1:1","who":"Гостя Друга","t0":3.0,"t1":4.0,"text":"Так"},{"key":"1:2","who":"Гість Перший","t0":5.0,"t1":6.0,"text":"Дякую"}]}"#;
+        let call = hide_call(frames).unwrap();
+        for name in ["Перший", "Гість", "Гостя", "Друга", "організатор"] {
+            assert!(!call.contains(name), "{name}: {call}");
+        }
+        // The tile keeps the first label, each other spelling gets its own
+        assert!(call.contains("\"names\":[\"Учасник 1\"]") && call.contains("\"who\":\"Учасник 2\"") && call.contains("\"who\":\"Учасник 3\""), "{call}");
+        let mut report = serde_json::json!({"t": 1.0, "names": [], "media": [{"tag": "audio", "tileName": "Гостя Друга"}], "captions": [{"who": "Гостя Друга", "text": "Так"}]});
+        let mut names = Names::default();
+        names.learn(&report);
+        let line = names.hide(&mut report);
+        assert!(!line.contains("Гостя") && line.contains("\"tileName\":\"Учасник 1\"") && line.contains("\"who\":\"Учасник 1\""), "{line}");
+        // A name field the report never learned from still lets no name through
+        let mut late = serde_json::json!({"captions": [{"who": "Хтось Новий"}]});
+        let line = Names::default().hide(&mut late);
+        assert!(!line.contains("Хтось") && line.contains(UNKNOWN_PERSON), "{line}");
     }
 
     #[test]
