@@ -372,6 +372,8 @@ pub struct AudioCapture {
     chunk_counter: Arc<std::sync::atomic::AtomicU64>,
     device_type: DeviceType,
     recording_sender: Option<mpsc::UnboundedSender<AudioChunk>>,
+    /// Only the microphone has one: it is let into the recording and out of it
+    gate: Option<Arc<super::microphone_keeper::Gate>>,
     needs_resampling: bool,  // Flag if resampling is required
     // CRITICAL FIX: Persistent resampler to preserve energy across chunks
     resampler: Arc<std::sync::Mutex<Option<SincFixedIn<f32>>>>,
@@ -394,6 +396,7 @@ impl AudioCapture {
         channels: u16,
         device_type: DeviceType,
         recording_sender: Option<mpsc::UnboundedSender<AudioChunk>>,
+        gate: Option<Arc<super::microphone_keeper::Gate>>,
     ) -> Self {
         // CRITICAL FIX: Detect if resampling is needed
         // Pipeline expects 48kHz, but Bluetooth devices often report 8kHz, 16kHz, or 44.1kHz
@@ -532,6 +535,7 @@ impl AudioCapture {
             chunk_counter: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             device_type,
             recording_sender,
+            gate,
             needs_resampling,
             resampler: Arc::new(std::sync::Mutex::new(resampler)),
             resampler_input_buffer: Arc::new(std::sync::Mutex::new(Vec::with_capacity(RESAMPLER_CHUNK_SIZE * 2))),
@@ -544,6 +548,30 @@ impl AudioCapture {
 
     /// Process audio data directly from callback
     pub fn process_audio_data(&self, data: &[f32]) {
+        #[cfg(feature = "test-hooks")]
+        let zeros;
+        #[cfg(feature = "test-hooks")]
+        let data = if super::devices::lookup::pretend::is(&self.device.name) {
+            use super::devices::lookup::pretend::{now, Now};
+            match now() {
+                Now::On => data,
+                Now::Moved => {
+                    zeros = data.repeat(2);
+                    &zeros
+                }
+                Now::Silent => {
+                    zeros = vec![0.0; data.len()];
+                    &zeros
+                }
+                _ => return,
+            }
+        } else {
+            data
+        };
+        if self.gate.as_ref().is_some_and(|gate| !gate.pass(data, self.channels, self.sample_rate)) {
+            return;
+        }
+
         // Check if still recording
         if !self.state.is_recording() {
             return;
@@ -801,7 +829,14 @@ impl AudioCapture {
 
     /// Handle stream errors with enhanced disconnect detection
     pub fn handle_stream_error(&self, error: cpal::StreamError) {
-        error!("Audio stream error for {}: {}", self.device.name, error);
+        error!("Audio stream error for device: {}, {}", self.device.name, error);
+
+        // A microphone's trouble is not the recording's: it is replaced, and
+        // is not counted among the errors that end a recording
+        if let Some(gate) = &self.gate {
+            gate.fail();
+            return;
+        }
 
         let error_str = error.to_string().to_lowercase();
 
@@ -1520,6 +1555,33 @@ mod tests {
         sys.extend(rest);
         assert_eq!(sys.iter().filter(|&&x| x == 0.5).count(), 28_800);
         assert!(sys[..sys.len() - 28_800].iter().all(|&x| x == 0.0));
+    }
+
+    #[test]
+    fn a_microphone_is_heard_in_the_recording_only_while_its_gate_is_open() {
+        use crate::audio::devices::{AudioDevice, DeviceType as Direction};
+        use crate::audio::microphone_keeper::Gate;
+        let state = RecordingState::new();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        state.set_audio_sender(tx);
+        state.start_recording().unwrap();
+        let gate = Arc::new(Gate::default());
+        let device = Arc::new(AudioDevice::new("Desk".into(), Direction::Input));
+        let capture = AudioCapture::new(device, state.clone(), 48000, 1, DeviceType::Microphone, None, Some(gate.clone()));
+        capture.process_audio_data(&[0.1; 480]);
+        assert!(rx.try_recv().is_err());
+        gate.open();
+        capture.process_audio_data(&[0.1; 480]);
+        assert!(rx.try_recv().is_ok());
+        gate.shut();
+        capture.process_audio_data(&[0.1; 480]);
+        assert!(rx.try_recv().is_err());
+        // However often its stream fails, the recording goes on
+        for _ in 0..20 {
+            capture.handle_stream_error(cpal::StreamError::DeviceNotAvailable);
+        }
+        assert!(state.is_recording());
+        assert_eq!(state.get_error_count(), 0);
     }
 
     #[test]

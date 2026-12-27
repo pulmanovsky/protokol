@@ -119,7 +119,8 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
 
       // Check for device-related errors
       if (errorMsg.startsWith('Мікрофон не відкрився')) {
-        // Allowed but not opened (devices/discovery.rs): no talk of permissions
+        // Only the microphone was to be recorded and none answers
+        // (audio/microphone_keeper.rs): no talk of permissions
         const why = errorMsg.replace(/^Мікрофон не відкрився:\s*/, '');
         setDeviceError({
           title: 'Мікрофон не відкрився',

@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { meterPercent, SILENCE_RMS, useCallMute, useMicMute } from '@/lib/audioSources';
 import { BAR_WEIGHTS, Bars, CallIcon, CameraIcon, formatClock, MarkButton, MicIcon, PauseIcon, PlayIcon, StopIcon } from '@/components/capsule/parts';
+import { useRecordingMic, withoutMic } from '@/lib/recordingMic';
 import { isMeetUrl, participantsText, useMeetLive, type MeetPrompt } from '@/lib/meet';
 import type { CalendarEvent } from '@/components/CalendarReminder';
 
@@ -127,6 +128,7 @@ export default function MeetBar() {
   const offer = useStartOffer();
   const [muted, setMuted] = useMicMute();
   const [callMuted, setCallMuted] = useCallMute();
+  const mic = useRecordingMic();
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
@@ -140,6 +142,10 @@ export default function MeetBar() {
     sub = 'Протокол';
   } else if (!live.inCall) {
     sub = 'Google Meet · ще не в нараді';
+  } else if (rec.recording && !muted && withoutMic(mic)) {
+    sub = 'Запис іде без мікрофона: він не відповідає';
+    if (mic?.state === 'no_access') sub = 'Запис іде без мікрофона: немає доступу';
+    warn = true;
   } else if (!live.audioOk) {
     sub = 'Клацніть у нараді, щоб Протокол бачив, хто говорить';
     warn = true;
@@ -158,7 +164,9 @@ export default function MeetBar() {
     ? meetMicOff
       ? 'Мікрофон вимкнено в Meet: ваш голос не записується. Натисніть, щоб увімкнути (⇧⌘M)'
       : 'Мікрофон вимкнено: ваш голос не записується. Натисніть, щоб увімкнути (⇧⌘M)'
-    : 'Мікрофон увімкнено і записується. Натисніть, щоб вимкнути (⇧⌘M)';
+    : rec.recording && withoutMic(mic)
+    ? 'Жоден мікрофон не записується. Щойно він запрацює, запис візьме його сам'
+    : `${mic?.name ? `Мікрофон «${mic.name}»` : 'Мікрофон'} увімкнено і записується. Натисніть, щоб вимкнути (⇧⌘M)`;
 
   const micPercent = levels.mic_rms < SILENCE_RMS ? 0 : meterPercent(levels.mic_rms);
   const callPercent = levels.system_rms < SILENCE_RMS ? 0 : meterPercent(levels.system_rms);

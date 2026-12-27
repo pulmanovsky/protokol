@@ -17,7 +17,7 @@ import { useLiveAudioLevels } from '@/hooks/useLiveAudioLevels';
 import { useAudioSources, useMicMute } from '@/lib/audioSources';
 import { lacks, openAccessGuide, useAccess } from '@/lib/access';
 import { clockText, useRecordingClock } from '@/lib/recordingClock';
-import { recordingService } from '@/services/recordingService';
+import { micHint, useRecordingMic, withoutMic } from '@/lib/recordingMic';
 
 /** Active recording time: the core's count, running on by the real clock in
  *  between. While the recording is being finished the last time stays (the
@@ -54,33 +54,23 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
       .catch((error) => console.error('Failed to load glossary', error));
   }, []);
 
-  const [macMic, setMacMic] = useState<{ input: string | null; recording_input: string | null }>({
-    input: null,
-    recording_input: null,
-  });
+  const [macMic, setMacMic] = useState<{ input: string | null }>({ input: null });
   useEffect(() => {
     let gone = false;
     const look = () => {
-      invoke<{ input: string | null; recording_input: string | null }>('get_default_audio_devices')
+      invoke<{ input: string | null }>('get_default_audio_devices')
         .then((found) => {
           if (!gone) setMacMic(found);
         })
         .catch(() => {});
     };
     look();
-    // The recording takes its microphone a moment after it starts
-    const later = isRecording ? window.setTimeout(look, 3000) : undefined;
-    let stop: (() => void) | undefined;
-    recordingService.onMicDeviceSwitched(look).then((off) => {
-      if (gone) off();
-      else stop = off;
-    });
     return () => {
       gone = true;
-      if (later !== undefined) window.clearTimeout(later);
-      stop?.();
     };
   }, [isRecording]);
+  // The recording's own microphone, as it changes
+  const recordingMic = useRecordingMic();
 
   const segments = useMemo(
     () =>
@@ -113,11 +103,13 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
   // macOS gives silence instead of the computer's sound, with no error
   const soundNotAllowed = audioSources.systemEnabled && lacks(access?.system_sound);
   const toggleMute = () => setMicMuted(!micMuted);
-  // The microphone in use: the recording's own once it runs (it is taken at
-  // the start), else the chosen one, else the one active in macOS
-  const micName =
-    (macMic.recording_input || selectedDevices?.micDevice || macMic.input)?.replace(/\s*\(input\)$/i, '') ||
-    'як у macOS';
+  // The microphone in use: the recording's own once it runs, else the chosen
+  // one, else the one active in macOS
+  const noMic = isRecording && withoutMic(recordingMic);
+  const micName = noMic
+    ? 'не записується'
+    : (recordingMic?.name || selectedDevices?.micDevice || macMic.input)?.replace(/\s*\(input\)$/i, '') || 'як у macOS';
+  const micTrouble = isRecording ? micHint(recordingMic) : null;
   // A source that is on but silent for this long gets a hint
   const SILENCE_HINT_S = 10;
 
@@ -128,11 +120,22 @@ export function RecordingView({ controls, isProcessingStop, isStopping }: Record
       label: audioSources.micEnabled ? micName : 'вимкнено',
       enabled: audioSources.micEnabled,
       level: levels.mic,
-      dimmed: !audioSources.micEnabled || micMuted,
+      dimmed: !audioSources.micEnabled || micMuted || noMic,
       hint: !audioSources.micEnabled
         ? null
         : micMuted
         ? 'Мікрофон вимкнено: ваш голос не записується'
+        : noMic ? (
+          <span className="flex flex-col items-start gap-1.5 font-semibold text-[#B3261E] dark:text-[#FF8A80]">
+            {micTrouble}
+            {recordingMic?.state === 'no_access' && (
+              <button type="button" className="sheet-btn" onClick={openAccessGuide}>
+                Надати доступ
+              </button>
+            )}
+          </span>
+        ) : micTrouble
+        ? micTrouble
         : live && levels.mic.silentFor > SILENCE_HINT_S
         ? 'Тиша з мікрофона — перевірте пристрій'
         : null,

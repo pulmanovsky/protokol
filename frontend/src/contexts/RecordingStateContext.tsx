@@ -3,6 +3,8 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { recordingService } from '@/services/recordingService';
 import { toast } from '@/lib/notice';
+import { openAccessGuide } from '@/lib/access';
+import { micNews, onRecordingMic, type RecordingMic } from '@/lib/recordingMic';
 
 /**
  * Recording state synchronized with backend
@@ -230,103 +232,25 @@ export function RecordingStateProvider({ children, quiet = false }: { children: 
   }, []);
 
   /**
-   * Global mic hot-swap UI feedback.
-   *
-   * The Rust backend emits `mic-device-switched` whenever the recording mic
-   * changes without the user picking it — on a successful mid-recording
-   * disconnect fallback, and when a selected mic isn't available at start and
-   * the backend falls back to the default — and `mic-swap-failed` when
-   * mid-recording recovery fails. Nothing else in the app listens for these,
-   * so without this effect the switch is silent (or a dead-mic recording).
-   * Mounting the listener here surfaces a toast regardless of which page the
-   * user is on. Pure UI feedback — no state mutation, no persisted-preference
-   * writes.
+   * What happens to the recording's microphone is told on whatever page the
+   * person is: another one is recorded, none answers, the wanted one is back.
+   * The recording itself goes on in every case (audio/microphone_keeper.rs).
    */
-  // Ref tracks latest isRecording for the mount-once listener below — the
-  // effect has [] deps so it can't read state directly (it would capture the
-  // initial value). Kept current by this small sync effect.
-  const isRecordingRef = useRef(false);
   useEffect(() => {
-    isRecordingRef.current = state.isRecording;
-  }, [state.isRecording]);
-
-  useEffect(() => {
-    // `cancelled` guard prevents leaking a listener when StrictMode/HMR runs
-    // cleanup before the async listen(...) registration resolves.
-    let cancelled = false;
-    let unlistenSwitched: (() => void) | undefined;
-    let unlistenFailed: (() => void) | undefined;
-    let unlistenMicUnavailable: (() => void) | undefined;
-    let unlistenExhausted: (() => void) | undefined;
-
-    const setup = async () => {
-      try {
-        const fnSwitched = await recordingService.onMicDeviceSwitched(({ device_name }) => {
-          console.log('[RecordingStateContext] mic-device-switched →', device_name);
-          // Fires for both cases: a mic that disconnects mid-recording, and a
-          // selected mic that wasn't available at start (backend fell back to
-          // the default). Copy is worded to be accurate for both.
-          if (!quietRef.current) toast.info(
-            `Мікрофон змінено на ${device_name}`,
-            { duration: 6000 }
-          );
-        });
-        if (cancelled) { fnSwitched(); return; }
-        unlistenSwitched = fnSwitched;
-
-        const fnFailed = await recordingService.onMicSwapFailed(({ error, device_name }) => {
-          console.error('[RecordingStateContext] mic-swap-failed →', device_name, error);
-          // Only alarm the user if recording is still active. A Stop clicked
-          // during a hot-swap race fails with "Recording manager not
-          // available" — expected, not an error worth a toast.
-          if (isRecordingRef.current) {
-            if (!quietRef.current) toast.error(
-              `Не вдалося перемкнути мікрофон ${device_name}: ${error}`,
-              { duration: 8000 }
-            );
-          }
-        });
-        if (cancelled) { fnFailed(); return; }
-        unlistenFailed = fnFailed;
-
-        const fnUnavailable = await recordingService.onMicUnavailable(() => {
-          console.log('[RecordingStateContext] mic-unavailable');
-          // Fires at recording start, before isRecording flips true, so this
-          // is intentionally NOT gated by isRecordingRef.
-          if (!quietRef.current) toast.error(
-            'Мікрофон недоступний. Запис триває лише зі звуку Mac.',
-            { duration: 8000 }
-          );
-        });
-        if (cancelled) { fnUnavailable(); return; }
-        unlistenMicUnavailable = fnUnavailable;
-
-        const fnExhausted = await recordingService.onMicRecoveryExhausted(({ device_name }) => {
-          console.error('[RecordingStateContext] mic-recovery-exhausted →', device_name);
-          // Fires mid-recording only — gate on the recording ref like
-          // mic-swap-failed so a stale event after Stop doesn't alarm the user.
-          if (isRecordingRef.current) {
-            if (!quietRef.current) toast.error(
-              `Мікрофон «${device_name}» не відновився. Запис триває без мікрофона, щоб повернути його, почніть запис знову.`,
-              { duration: 10000 }
-            );
-          }
-        });
-        if (cancelled) { fnExhausted(); return; }
-        unlistenExhausted = fnExhausted;
-      } catch (e) {
-        console.error('[RecordingStateContext] Failed to set up hot-swap listeners:', e);
-      }
-    };
-
-    setup();
-
+    let before: RecordingMic | null = null;
+    const un = onRecordingMic((now) => {
+      const news = micNews(before, now);
+      before = now;
+      if (!news || quietRef.current) return;
+      toast[news.kind](news.title, {
+        id: 'recording-microphone',
+        description: news.text,
+        duration: 8000,
+        ...(now?.state === 'no_access' && { action: { label: 'Надати доступ', onClick: () => openAccessGuide() } }),
+      });
+    });
     return () => {
-      cancelled = true;
-      unlistenSwitched?.();
-      unlistenFailed?.();
-      unlistenMicUnavailable?.();
-      unlistenExhausted?.();
+      un.then((f) => f());
     };
   }, []);
 

@@ -33,7 +33,7 @@ pub mod simple_level_monitor;
 pub mod hardware_detector;
 pub mod buffer_pool;
 pub mod batch_processor;
-pub mod device_monitor;  // NEW: Device disconnect/reconnect monitoring
+pub mod microphone_keeper;  // Which microphone a recording takes, and keeping one
 pub mod playback_monitor; // NEW: Playback device detection for BT warnings
 
 // Transcription module (provider abstraction, engine management, worker pool)
@@ -83,7 +83,6 @@ pub use buffer_pool::{AudioBufferPool, PooledBuffer};
 pub use encode::{
     encode_single_audio, AudioInput
 };
-pub use device_monitor::{AudioDeviceMonitor, DeviceEvent, DeviceMonitorType};
 
 // Export device detection and diagnostics
 pub use device_detection::{InputDeviceKind, calculate_buffer_timeout};

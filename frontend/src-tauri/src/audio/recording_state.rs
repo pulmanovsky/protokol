@@ -214,8 +214,9 @@ impl RecordingState {
     }
 
     // Device management
-    pub fn set_microphone_device(&self, device: Arc<AudioDevice>) {
-        *self.microphone_device.lock().unwrap() = Some(device);
+    /// The microphone in use now, None when there is none
+    pub fn set_microphone_device(&self, device: Option<Arc<AudioDevice>>) {
+        *self.microphone_device.lock().unwrap() = device;
     }
 
     pub fn set_system_device(&self, device: Arc<AudioDevice>) {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use anyhow::Result;
-use log::{debug, error, info, warn};
+use log::{debug, error, info};
 #[cfg(target_os = "macos")]
 use std::time::Duration;
 #[cfg(target_os = "macos")]
@@ -13,7 +13,7 @@ use super::recording_state::{RecordingState, AudioChunk};
 use super::pipeline::AudioPipelineManager;
 use super::stream::AudioStreamManager;
 use super::recording_saver::RecordingSaver;
-use super::device_monitor::{AudioDeviceMonitor, DeviceEvent};
+use super::microphone_keeper::OpenMicrophone;
 
 /// Stream manager type enumeration
 pub enum StreamManagerType {
@@ -48,7 +48,7 @@ pub(crate) enum RecordingStartError {
 // its idle power state). The subsequent `stream.play()` on the output
 // activates the hardware unit fully, at which point the built-in mic's
 // IO proc starts firing normally. Total cost: ~300 ms added to recording
-// start, ~150 ms added to the disconnect-fallback hot-swap path.
+// start, ~150 ms added when a microphone is opened in a running recording.
 
 #[cfg(target_os = "macos")]
 const AUDIO_WAKE_DURATION: Duration = Duration::from_millis(300);
@@ -125,8 +125,8 @@ pub(super) async fn wake_audio_connection(speaker_device_name: &str) -> Result<(
     }
 }
 
-/// Public async wake for use by the disconnect-fallback hot-swap path in
-/// `recording_commands.rs::trigger_mic_fallback_to_default`.
+/// The wake before a microphone is opened in a running recording
+/// (`microphone_keeper`).
 ///
 /// Differences from the start-time wake:
 ///   - Shorter 150 ms sleep to minimize fallback latency (the window of no
@@ -191,8 +191,6 @@ pub struct RecordingManager {
     stream_manager: AudioStreamManager,
     pipeline_manager: AudioPipelineManager,
     recording_saver: RecordingSaver,
-    device_monitor: Option<AudioDeviceMonitor>,
-    device_event_receiver: Option<mpsc::UnboundedReceiver<DeviceEvent>>,
 }
 
 // SAFETY: RecordingManager contains types that we've marked as Send
@@ -204,32 +202,27 @@ impl RecordingManager {
         let state = RecordingState::new();
         let stream_manager = AudioStreamManager::new(state.clone());
         let pipeline_manager = AudioPipelineManager::new();
-        let (device_monitor, device_event_receiver) = AudioDeviceMonitor::new();
 
         Self {
             state,
             stream_manager,
             pipeline_manager,
             recording_saver: RecordingSaver::new(),
-            device_monitor: Some(device_monitor),
-            device_event_receiver: Some(device_event_receiver),
         }
     }
 
     // Remove app handle storage for now - will be passed directly when saving
 
-    /// Start recording with specified devices
+    /// Starts the recording with what is ready.
     ///
-    /// On macOS, the command entry points wake audio and verify microphone
-    /// access before constructing the manager and calling this method.
-    ///
-    /// # Arguments
-    /// * `microphone_device` - Optional microphone device to use
-    /// * `system_device` - Optional system audio device to use
-    /// * `auto_save` - Whether to save audio checkpoints (true) or just transcripts/metadata (false)
+    /// * `microphone` - already open, its sound not let in yet
+    /// * `microphone_later` - it is still being opened and joins the running recording
+    /// * `system_device` - the computer's sound, when it is recorded
+    /// * `auto_save` - whether to save audio checkpoints or just transcripts and metadata
     pub(crate) async fn start_recording(
         &mut self,
-        microphone_device: Option<Arc<AudioDevice>>,
+        microphone: Option<OpenMicrophone>,
+        microphone_later: bool,
         system_device: Option<Arc<AudioDevice>>,
         auto_save: bool,
     ) -> std::result::Result<mpsc::UnboundedReceiver<AudioChunk>, RecordingStartError> {
@@ -246,9 +239,10 @@ impl RecordingManager {
         // The pipeline uses device kind (Bluetooth vs Wired) to apply adaptive buffering:
         // - Bluetooth: Larger buffers (80-200ms) to handle jitter
         // - Wired: Smaller buffers (20-50ms) for low latency
-        let (mic_name, mic_kind) = if let Some(ref mic) = microphone_device {
-            let device_kind = super::device_detection::InputDeviceKind::detect(&mic.name, 512, 48000);
-            (mic.name.clone(), device_kind)
+        let microphone_name = microphone.as_ref().map(|m| m.device.name.clone());
+        let (mic_name, mic_kind) = if let Some(ref name) = microphone_name {
+            let device_kind = super::device_detection::InputDeviceKind::detect(name, 512, 48000);
+            (name.clone(), device_kind)
         } else {
             ("No Microphone".to_string(), super::device_detection::InputDeviceKind::Unknown)
         };
@@ -280,7 +274,7 @@ impl RecordingManager {
 
         self.recording_saver.start_accumulation(auto_save, recording_receiver);
         self.recording_saver.set_device_info(
-            microphone_device.as_ref().map(|d| d.name.clone()),
+            microphone_name,
             system_device.as_ref().map(|d| d.name.clone())
         );
 
@@ -289,17 +283,7 @@ impl RecordingManager {
 
         // Start audio streams - they send RAW unmixed chunks to pipeline for mixing
         // Pipeline handles mixing and distribution to both recording and transcription
-        self.stream_manager.start_streams(microphone_device.clone(), system_device.clone(), None).await?;
-
-        // Start device monitoring to detect disconnects
-        if let Some(ref mut monitor) = self.device_monitor {
-            if let Err(e) = monitor.start_monitoring(microphone_device, system_device) {
-                warn!("Failed to start device monitoring: {}", e);
-                // Non-fatal - continue without monitoring
-            } else {
-                info!("✅ Device monitoring started");
-            }
-        }
+        self.stream_manager.start_streams(microphone, system_device, microphone_later).await?;
 
         info!("Recording manager started successfully with {} active streams",
                self.stream_manager.active_stream_count());
@@ -310,11 +294,6 @@ impl RecordingManager {
     /// Stop recording streams without saving (for use when waiting for transcription)
     pub async fn stop_streams_only(&mut self) -> Result<()> {
         info!("Stopping recording streams only");
-
-        // Stop device monitoring
-        if let Some(ref mut monitor) = self.device_monitor {
-            monitor.stop_monitoring().await;
-        }
 
         // Stop recording state first
         self.state.stop_recording();
@@ -336,13 +315,6 @@ impl RecordingManager {
     /// Stop streams and force immediate pipeline flush to process all accumulated audio
     pub async fn stop_streams_and_force_flush(&mut self) -> Result<()> {
         info!("🚀 Stopping recording streams with IMMEDIATE pipeline flush");
-
-        // CRITICAL: Stop device monitor FIRST to prevent continuous WASAPI polling on Windows
-        // This fixes the slow shutdown issue where device enumeration runs for 90+ seconds
-        if let Some(ref mut monitor) = self.device_monitor {
-            info!("Stopping device monitor first...");
-            monitor.stop_monitoring().await;
-        }
 
         // Stop recording state first - this clears device references
         self.state.stop_recording();
@@ -570,39 +542,11 @@ impl RecordingManager {
         self.recording_saver.get_meeting_folder().map(|p| p.clone())
     }
 
-    /// Take ownership of the device event receiver for use by a background processor.
-    pub fn take_device_event_receiver(&mut self) -> Option<mpsc::UnboundedReceiver<DeviceEvent>> {
-        self.device_event_receiver.take()
-    }
-
-    /// Take the mic stream OUT for hot-swap (Phase 1) so the caller can tear it
-    /// down without holding RECORDING_MANAGER. System audio continues uninterrupted.
-    pub fn take_mic_stream_for_swap(&mut self) -> Option<super::stream::AudioStream> {
-        self.stream_manager.take_mic_stream()
-    }
-
-    /// Set new mic stream and update device state after hot-swap (Phase 3).
-    pub fn set_mic_stream_after_swap(
-        &mut self,
-        stream: super::stream::AudioStream,
-        device: Arc<AudioDevice>,
-        system_name: Option<String>,
-    ) {
-        self.stream_manager.set_mic_stream(stream);
-        // Notify the device monitor so it tracks the new mic (and updated
-        // system output) instead of the dead ones (M8 fix). BT devices like
-        // AirPods are often both mic AND speaker — when they disconnect, both
-        // monitor entries go stale. `system_name` is the *current* default
-        // output, resolved lock-free in Phase 2 by the caller (do_mic_swap)
-        // so a CoreAudio stall can't happen under the RECORDING_MANAGER lock;
-        // `state.get_system_device()` still holds the pre-swap
-        // reference (e.g. AirPods) because we don't mutate system_device
-        // during a mic-only hot-swap, which would leave the monitor tracking
-        // the dead name and spamming "missing for N checks".
-        if let Some(ref monitor) = self.device_monitor {
-            monitor.notify_mic_swapped(device.name.clone(), system_name);
-        }
-        self.state.set_microphone_device(device);
+    /// Puts an open microphone (or none) in the place of the one in use and
+    /// gives that one back, to be closed outside the recording's lock. The
+    /// computer's sound goes on meanwhile.
+    pub(super) fn change_microphone(&mut self, microphone: Option<OpenMicrophone>) -> Option<OpenMicrophone> {
+        self.stream_manager.change_microphone(microphone)
     }
 
     /// Get reference to recording state for external access

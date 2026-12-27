@@ -30,6 +30,13 @@ interface TranscriptConfig {
   provider?: string;
 }
 
+/** The core's own words about the microphone say what to do (audio/microphone_keeper.rs) */
+function whyNotStarted(error: string): string {
+  return error.startsWith('Мікрофон не відкрився') || error.includes('доступу до мікрофона')
+    ? error
+    : 'Перевірте джерела звуку в Налаштуваннях → Запис, потім спробуйте ще раз.';
+}
+
 /**
  * Custom hook for managing recording start lifecycle.
  * Handles both manual start (button click) and auto-start (from sidebar navigation).
@@ -197,7 +204,7 @@ export function useRecordingStart(
       if (errorMsg.includes('Recording start timed out')) {
         toast.error('Запис не почався — спробуйте ще раз');
       } else if (errorMsg.includes('доступу до мікрофона')) {
-        // macOS has not allowed the microphone (devices/discovery.rs)
+        // macOS has not allowed the microphone, and nothing else is recorded
         toast.error(errorMsg);
       }
 
@@ -288,7 +295,7 @@ export function useRecordingStart(
                 : errorMsg);
               if (!isRuntimeError) {
                 // alert() shows nothing in the app's web view
-                toast.error('Не вдалося почати запис', { description: 'Перевірте мікрофон і дозволи в Системних параметрах, потім спробуйте ще раз.' });
+                toast.error('Не вдалося почати запис', { description: whyNotStarted(errorMsg) });
               }
             }
           } finally {
@@ -390,7 +397,7 @@ export function useRecordingStart(
             : errorMsg);
           if (!isRuntimeError) {
             // alert() shows nothing in the app's web view
-                toast.error('Не вдалося почати запис', { description: 'Перевірте мікрофон і дозволи в Системних параметрах, потім спробуйте ще раз.' });
+                toast.error('Не вдалося почати запис', { description: whyNotStarted(errorMsg) });
           }
         }
       } finally {

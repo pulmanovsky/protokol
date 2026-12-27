@@ -84,7 +84,8 @@ export function TodayHome() {
   const [audioSources] = useAudioSources();
   const micNotAllowed = audioSources.micEnabled && lacks(access?.microphone);
   const soundNotAllowed = audioSources.systemEnabled && lacks(access?.system_sound);
-  const hasMicrophone = devices.hasMicrophone && !micNotAllowed;
+  // With the microphone switched off in the sources nothing is said about it
+  const hasMicrophone = !audioSources.micEnabled || (devices.hasMicrophone && !micNotAllowed);
   const hasSystemAudio = devices.hasSystemAudio && !soundNotAllowed;
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   // No calendar yet: the empty card says where to add one
@@ -171,7 +172,9 @@ export function TodayHome() {
           <PermissionWarning
             hasMicrophone={hasMicrophone}
             hasSystemAudio={hasSystemAudio}
+            micNotAllowed={micNotAllowed}
             micEnabled={audioSources.micEnabled}
+            systemEnabled={audioSources.systemEnabled}
             needsAccess={micNotAllowed || soundNotAllowed}
             onRecheck={() => {
               void lookAtAccess(true);

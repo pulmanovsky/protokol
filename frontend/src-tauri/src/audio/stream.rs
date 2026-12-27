@@ -9,6 +9,7 @@ use super::devices::{AudioDevice, get_device_and_config};
 use super::pipeline::AudioCapture;
 use super::recording_state::{RecordingState, DeviceType};
 use super::capture::{AudioCaptureBackend, get_current_backend};
+use super::microphone_keeper::{Gate, OpenMicrophone};
 
 #[cfg(target_os = "macos")]
 use super::capture::CoreAudioCapture;
@@ -99,7 +100,14 @@ impl AudioStream {
         let backend_name = "CPAL";
 
         info!("🎵 Stream: Using CPAL backend ({}) for device: {}", backend_name, device.name);
-        Self::create_cpal_stream(device, state, device_type, recording_sender).await
+        Self::create_cpal_stream(device, state, device_type, recording_sender, None).await
+    }
+
+    /// The microphone's stream, its sound passing through `gate`. Can take
+    /// long or hang in the driver: opened by `microphone_keeper` only, on a
+    /// side thread.
+    pub async fn create_microphone(device: Arc<AudioDevice>, state: Arc<RecordingState>, gate: Arc<Gate>) -> Result<Self> {
+        Self::create_cpal_stream(device, state, DeviceType::Microphone, None, Some(gate)).await
     }
 
     /// Create a CPAL-based stream (ScreenCaptureKit on macOS)
@@ -108,6 +116,7 @@ impl AudioStream {
         state: Arc<RecordingState>,
         device_type: DeviceType,
         recording_sender: Option<mpsc::UnboundedSender<super::recording_state::AudioChunk>>,
+        gate: Option<Arc<Gate>>,
     ) -> Result<Self> {
         info!("Creating CPAL stream for device: {}", device.name);
 
@@ -125,6 +134,7 @@ impl AudioStream {
             config.channels(),
             device_type,
             recording_sender,
+            gate,
         );
 
         // Build the appropriate stream based on sample format
@@ -177,6 +187,7 @@ impl AudioStream {
             1, // Core Audio tap is MONO (not stereo!)
             device_type,
             recording_sender,
+            None,
         );
 
         // Spawn task to process Core Audio stream samples
@@ -352,9 +363,12 @@ impl AudioStream {
     }
 }
 
+/// How long the end of a recording waits for the microphone to close
+const CLOSE_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Audio stream manager for handling multiple streams
 pub struct AudioStreamManager {
-    microphone_stream: Option<AudioStream>,
+    microphone: Option<OpenMicrophone>,
     system_stream: Option<AudioStream>,
     state: Arc<RecordingState>,
 }
@@ -365,45 +379,29 @@ unsafe impl Send for AudioStreamManager {}
 impl AudioStreamManager {
     pub fn new(state: Arc<RecordingState>) -> Self {
         Self {
-            microphone_stream: None,
+            microphone: None,
             system_stream: None,
             state,
         }
     }
 
-    /// Start audio streams for the given devices
+    /// Lets the open microphone in and starts the computer's sound.
+    /// `microphone_later`: it is still being opened and joins when it is open.
     pub async fn start_streams(
         &mut self,
-        microphone_device: Option<Arc<AudioDevice>>,
+        microphone: Option<OpenMicrophone>,
         system_device: Option<Arc<AudioDevice>>,
-        recording_sender: Option<mpsc::UnboundedSender<super::recording_state::AudioChunk>>,
+        microphone_later: bool,
     ) -> Result<()> {
-        use super::capture::get_current_backend;
         let backend = get_current_backend();
         info!("🎙️ Starting audio streams with backend: {:?}", backend);
 
-        // Start microphone stream
-        if let Some(mic_device) = microphone_device {
-            info!("🎤 Creating microphone stream: {} (always uses CPAL)", mic_device.name);
-            match AudioStream::create(mic_device.clone(), self.state.clone(), DeviceType::Microphone, recording_sender.clone()).await {
-                Ok(stream) => {
-                    self.state.set_microphone_device(mic_device);
-                    self.microphone_stream = Some(stream);
-                    info!("✅ Microphone stream created successfully");
-                }
-                Err(e) => {
-                    error!("❌ Failed to create microphone stream: {}", e);
-                    return Err(e);
-                }
-            }
-        } else {
-            info!("ℹ️ No microphone device specified, skipping microphone stream");
-        }
+        self.change_microphone(microphone);
 
         // Start system audio stream
         if let Some(sys_device) = system_device {
             info!("🔊 Creating system audio stream: {} (backend: {:?})", sys_device.name, backend);
-            match AudioStream::create(sys_device.clone(), self.state.clone(), DeviceType::System, recording_sender.clone()).await {
+            match AudioStream::create(sys_device.clone(), self.state.clone(), DeviceType::System, None).await {
                 Ok(stream) => {
                     self.state.set_system_device(sys_device);
                     self.system_stream = Some(stream);
@@ -419,70 +417,56 @@ impl AudioStreamManager {
         }
 
         // Ensure at least one stream was created
-        if self.microphone_stream.is_none() && self.system_stream.is_none() {
+        if self.microphone.is_none() && self.system_stream.is_none() && !microphone_later {
             return Err(anyhow::anyhow!("No audio streams could be created"));
         }
 
         Ok(())
     }
 
+    /// Puts an open microphone (or none) in the place of the one in use and
+    /// gives that one back. Nothing is opened or closed here, so it can be
+    /// called under a lock.
+    pub fn change_microphone(&mut self, microphone: Option<OpenMicrophone>) -> Option<OpenMicrophone> {
+        if let Some(before) = &self.microphone {
+            before.gate.shut();
+        }
+        self.state.set_microphone_device(microphone.as_ref().map(|m| m.device.clone()));
+        if let Some(next) = &microphone {
+            next.gate.open();
+        }
+        std::mem::replace(&mut self.microphone, microphone)
+    }
+
     /// Stop all audio streams
     pub fn stop_streams(&mut self) -> Result<()> {
         info!("Stopping all audio streams");
 
-        let mut errors = Vec::new();
-
-        // Stop microphone stream
-        if let Some(mic_stream) = self.microphone_stream.take() {
-            if let Err(e) = mic_stream.stop() {
-                error!("Failed to stop microphone stream: {}", e);
-                errors.push(e);
-            }
+        // A headset that is gone can hold its closing for long: not waited for without end
+        if let Some(microphone) = self.microphone.take() {
+            microphone.close(CLOSE_LIMIT);
         }
 
         // Stop system stream
         if let Some(sys_stream) = self.system_stream.take() {
             if let Err(e) = sys_stream.stop() {
                 error!("Failed to stop system stream: {}", e);
-                errors.push(e);
+                return Err(e);
             }
         }
 
-        if !errors.is_empty() {
-            Err(anyhow::anyhow!("Failed to stop some streams: {:?}", errors))
-        } else {
-            info!("All audio streams stopped successfully");
-            Ok(())
-        }
-    }
-
-    /// Take the microphone stream OUT of the manager, keeping system audio
-    /// running. The caller stops/drops it OUTSIDE any lock — a cpal teardown
-    /// of a dead BT device can stall and must not block a held mutex.
-    pub fn take_mic_stream(&mut self) -> Option<AudioStream> {
-        self.microphone_stream.take()
-    }
-
-    /// Set a new microphone stream (used after hot-swap creation).
-    pub fn set_mic_stream(&mut self, stream: AudioStream) {
-        self.microphone_stream = Some(stream);
+        info!("All audio streams stopped");
+        Ok(())
     }
 
     /// Get stream count
     pub fn active_stream_count(&self) -> usize {
-        let mut count = 0;
-        if self.microphone_stream.is_some() {
-            count += 1;
-        }
-        if self.system_stream.is_some() {
-            count += 1;
-        }
-        count
+        self.microphone.is_some() as usize + self.system_stream.is_some() as usize
     }
 
     /// Check if any streams are active
     pub fn has_active_streams(&self) -> bool {
-        self.microphone_stream.is_some() || self.system_stream.is_some()
+        self.active_stream_count() > 0
     }
 }
 

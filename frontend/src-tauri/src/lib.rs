@@ -346,13 +346,11 @@ async fn get_audio_devices() -> Result<Vec<AudioDevice>, String> {
         .map_err(|e| format!("Failed to list audio devices: {}", e))
 }
 
-/// The devices macOS uses now, which «Як у macOS» records from, and the
-/// microphone of the running recording (it is taken once, at the start)
+/// The devices macOS uses now, which «Як у macOS» records from
 #[derive(serde::Serialize)]
 struct CurrentDevices {
     input: Option<String>,
     output: Option<String>,
-    recording_input: Option<String>,
 }
 
 /// Settings → Запис shows them under «Як у macOS», the recording screen
@@ -372,7 +370,7 @@ async fn get_default_audio_devices() -> CurrentDevices {
     .ok()
     .flatten();
     let (input, output) = found.unwrap_or((None, None));
-    CurrentDevices { input, output, recording_input: audio::recording_commands::live_microphone_name() }
+    CurrentDevices { input, output }
 }
 
 #[tauri::command]
@@ -797,6 +795,7 @@ pub fn run() {
             start_audio_level_monitoring,
             stop_audio_level_monitoring,
             audio::recording_commands::set_mic_muted,
+            audio::microphone_keeper::recording_microphone,
             audio::recording_commands::get_mic_muted,
             audio::recording_commands::set_call_muted,
             audio::recording_commands::get_call_muted,

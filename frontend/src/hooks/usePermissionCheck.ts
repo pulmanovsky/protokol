@@ -16,8 +16,9 @@ export function usePermissionCheck() {
     error: null,
   });
 
-  const checkPermissions = async () => {
-    setStatus(prev => ({ ...prev, isChecking: true, error: null }));
+  /** `quiet`: a look nobody asked for; the page does not show that it goes on */
+  const checkPermissions = async (quiet = false) => {
+    if (!quiet) setStatus(prev => ({ ...prev, isChecking: true, error: null }));
 
     try {
       // Get audio devices to check for microphone and system audio availability
@@ -77,6 +78,15 @@ export function usePermissionCheck() {
   useEffect(() => {
     checkPermissions();
   }, []);
+
+  // A microphone plugged in or a headset switched on: the page learns of it
+  // by itself, with no button to press
+  const missing = !status.isChecking && !status.hasMicrophone;
+  useEffect(() => {
+    if (!missing) return;
+    const every = setInterval(() => void checkPermissions(true), 5000);
+    return () => clearInterval(every);
+  }, [missing]);
 
   return {
     ...status,
