@@ -7,6 +7,7 @@ pub mod whisper_provider;
 pub mod parakeet_provider;
 pub mod engine;
 pub mod worker;
+pub mod together;
 pub mod ensemble;
 
 // Re-export commonly used types
@@ -21,6 +22,7 @@ pub use engine::{
 };
 pub use worker::{
     start_transcription_task,
+    LiveText,
     reset_speech_detected_flag,
     TranscriptUpdate
 };

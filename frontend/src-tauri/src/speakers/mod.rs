@@ -16,6 +16,7 @@ pub mod timeline;
 pub mod words;
 pub mod overrides;
 pub mod lines;
+pub mod live_tail;
 pub mod journal;
 pub mod saved;
 pub mod time_map;

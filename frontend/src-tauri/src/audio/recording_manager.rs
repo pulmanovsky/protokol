@@ -191,6 +191,9 @@ pub struct RecordingManager {
     stream_manager: AudioStreamManager,
     pipeline_manager: AudioPipelineManager,
     recording_saver: RecordingSaver,
+    /// How long the recording was, pauses left out: taken at its stop,
+    /// before the state is cleared
+    recorded_s: Option<f64>,
 }
 
 // SAFETY: RecordingManager contains types that we've marked as Send
@@ -208,6 +211,7 @@ impl RecordingManager {
             stream_manager,
             pipeline_manager,
             recording_saver: RecordingSaver::new(),
+            recorded_s: None,
         }
     }
 
@@ -315,6 +319,7 @@ impl RecordingManager {
     /// Stop streams and force immediate pipeline flush to process all accumulated audio
     pub async fn stop_streams_and_force_flush(&mut self) -> Result<()> {
         info!("🚀 Stopping recording streams with IMMEDIATE pipeline flush");
+        self.recorded_s = self.state.get_active_recording_duration();
 
         // Stop recording state first - this clears device references
         self.state.stop_recording();
@@ -345,8 +350,7 @@ impl RecordingManager {
     pub async fn save_recording_only<R: tauri::Runtime>(&mut self, app: &tauri::AppHandle<R>) -> Result<super::recording_saver::Sound> {
         debug!("Saving recording with transcript chunks");
 
-        // Get actual recording duration from state
-        let recording_duration = self.state.get_active_recording_duration();
+        let recording_duration = self.recorded_s.or_else(|| self.state.get_active_recording_duration());
         info!("Recording duration from state: {:?}s", recording_duration);
 
         // Save the recording with actual duration

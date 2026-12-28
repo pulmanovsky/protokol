@@ -11,7 +11,6 @@ use std::sync::{
     Arc, Mutex,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime};
-use tokio::task::JoinHandle;
 
 use super::{
     recording_manager::RecordingStartError,
@@ -111,7 +110,11 @@ fn finalize_recording_start() {
 
 // Global recording manager and transcription task to keep them alive during recording
 static RECORDING_MANAGER: Mutex<Option<RecordingManager>> = Mutex::new(None);
-static TRANSCRIPTION_TASK: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+static LIVE_TEXT: Mutex<Option<transcription::LiveText>> = Mutex::new(None);
+
+/// The live text that is still behind at the end of a recording has at least
+/// this long to catch up (as long as the sound takes to be saved, if longer)
+const TEXT_CATCHES_UP: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Puts an open microphone (or none) into the recording `session`, in the
 /// place of the one there, and gives that one back. When that recording is
@@ -387,12 +390,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     keeper.keep(app.clone(), session);
     drop(engine_lifecycle_guard);
 
-    // Start optimized parallel transcription task and store handle
-    let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
-    {
-        let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
-        *global_task = Some(task_handle);
-    }
+    *LIVE_TEXT.lock().unwrap() = Some(transcription::start_transcription_task(app.clone(), transcription_receiver));
 
     // CRITICAL: Listen for transcript-update events and save to recording manager
     // This enables transcript history persistence for page reload sync
@@ -445,7 +443,8 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     Ok(())
 }
 
-/// Stop recording with optimized graceful shutdown ensuring NO transcript chunks are lost
+/// Ends the recording: the sound is saved, the live text finished or left to
+/// the hearing for the speakers, then the next recording can start
 pub async fn stop_recording<R: Runtime>(
     app: AppHandle<R>,
     _args: RecordingArgs,
@@ -479,6 +478,8 @@ pub async fn stop_recording<R: Runtime>(
             "progress": 20
         }),
     );
+
+    let stopped_at = tokio::time::Instant::now();
 
     // Step 1: Stop audio capture immediately (no more new chunks) with proper error handling
     let manager_for_cleanup = {
@@ -520,83 +521,103 @@ pub async fn stop_recording<R: Runtime>(
         }
     }
 
-    // Step 2: Signal transcription workers to finish processing ALL queued chunks
+    // Step 2: the sound is saved first. What of the text still waits goes on
+    // being heard meanwhile
     let _ = app.emit(
         "recording-shutdown-progress",
         serde_json::json!({
-            "stage": "processing_transcripts",
-            "message": "Processing remaining transcript chunks...",
+            "stage": "saving_sound",
+            "message": "Saving the recording...",
             "progress": 40
         }),
     );
 
-    // Wait for transcription task with enhanced progress monitoring (NO TIMEOUT - we must process all chunks)
-    let transcription_task = {
-        let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
-        global_task.take()
-    };
+    // Perform final cleanup with the manager if available
+    // What became of the recording's sound (None: unknown, nothing is said)
+    let mut sound: Option<super::recording_saver::Sound> = None;
+    let (meeting_folder, meeting_name) = if let Some(mut manager) = manager_for_cleanup {
+        info!("🧹 Performing final cleanup and saving recording data");
 
-    if let Some(task_handle) = transcription_task {
-        info!("⏳ Waiting for ALL transcription chunks to be processed (no timeout - preserving every chunk)");
+        // Extract meeting info BEFORE async operations
+        let meeting_folder = manager.get_meeting_folder();
+        let meeting_name = manager.get_meeting_name();
 
-        // Enhanced progress monitoring during shutdown
-        let progress_app = app.clone();
-        let progress_task = tokio::spawn(async move {
-            let last_update = std::time::Instant::now();
-
-            loop {
-                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-
-                // Emit periodic progress updates during shutdown
-                let elapsed = last_update.elapsed().as_secs();
-                let _ = progress_app.emit(
-                    "recording-shutdown-progress",
-                    serde_json::json!({
-                        "stage": "processing_transcripts",
-                        "message": format!("Processing transcripts... ({}s elapsed)", elapsed),
-                        "progress": 40,
-                        "detailed": true,
-                        "elapsed_seconds": elapsed
-                    }),
-                );
-            }
-        });
-
-        // Wait up to 10 minutes for transcription completion to prevent indefinite hangs
         match tokio::time::timeout(
-            tokio::time::Duration::from_secs(600), // 10 minutes max
-            task_handle
+            tokio::time::Duration::from_secs(300), // 5 minutes max for file I/O
+            manager.save_recording_only(&app)
         ).await {
-            Ok(Ok(())) => {
-                info!("✅ ALL transcription chunks processed successfully - no data lost");
+            Ok(Ok(kept)) => {
+                info!("✅ Recording data saved during cleanup (sound: {})", kept.code());
+                sound = Some(kept);
             }
             Ok(Err(e)) => {
-                warn!("⚠️ Transcription task completed with error: {:?}", e);
-                // Continue anyway - the worker may have processed most chunks
+                warn!(
+                    "⚠️ Error during recording cleanup (transcripts preserved): {}",
+                    e
+                );
+                // Don't fail shutdown - transcripts are already preserved
             }
             Err(_) => {
-                warn!("⏱️ Transcription timeout (10 minutes) reached, continuing shutdown to prevent indefinite hang");
-                // Continue shutdown even on timeout - better to lose some chunks than hang forever
+                warn!("⏱️ File I/O timeout (5 minutes) reached during save, continuing shutdown");
+                // Don't fail shutdown - transcripts are already preserved
+                use super::recording_saver::Sound;
+                sound = Some(match &meeting_folder {
+                    Some(folder) if super::incremental_saver::has_left_chunks(folder) => Sound::Pieces,
+                    _ => Sound::Lost,
+                });
             }
         }
 
-        // Stop progress monitoring
-        progress_task.abort();
+        (meeting_folder, meeting_name)
     } else {
-        info!("ℹ️ No transcription task found to wait for");
+        info!("ℹ️ No recording manager available for cleanup");
+        (None, None)
+    };
+
+    // Step 3: the live text. It can be a minute behind the speech, and the
+    // next recording cannot start before this one is closed. Whisper hears
+    // the whole saved recording once more to find the speakers, so what is
+    // still waiting is left to that. Without that (the sound is not saved,
+    // no speaker models) this text is all there is: every piece is waited for.
+    let _ = app.emit(
+        "recording-shutdown-progress",
+        serde_json::json!({
+            "stage": "processing_transcripts",
+            "message": "Finishing the text...",
+            "progress": 70
+        }),
+    );
+    let live_text = LIVE_TEXT.lock().unwrap().take();
+    if let Some(live_text) = live_text {
+        let heard_again = sound == Some(super::recording_saver::Sound::Saved)
+            && live_text.by_whisper()
+            && crate::speakers::commands::hears_recordings(&app);
+        let waited = std::time::Instant::now();
+        // Without an end only so that a hang does not hold the app for ever
+        let left = live_text.finish(heard_again.then_some(stopped_at + TEXT_CATCHES_UP), std::time::Duration::from_secs(600)).await;
+        info!(
+            "STOP-TEXT waited {:.1} s for the text, {:.1} s since the stop; {}",
+            waited.elapsed().as_secs_f64(),
+            stopped_at.elapsed().as_secs_f64(),
+            match &left {
+                Some(l) => format!("{} piece(s) from {:.0} s on are left to the hearing for the speakers", l.pieces, l.from),
+                None => "nothing left out".to_string(),
+            }
+        );
+        if let (Some(left), Some(folder)) = (left, &meeting_folder) {
+            crate::speakers::live_tail::note(folder, left.from);
+        }
     }
 
-    // Step 3: Now safely unload Whisper model after ALL chunks are processed
+    // Step 4: Unload the recognition model
     let _ = app.emit(
         "recording-shutdown-progress",
         serde_json::json!({
             "stage": "unloading_model",
             "message": "Unloading speech recognition model...",
-            "progress": 70
+            "progress": 90
         }),
     );
-
-    info!("🧠 All transcript chunks processed. Now safely unloading transcription model...");
 
     // Determine which provider was used and unload the appropriate model (with timeout)
     let config = match tokio::time::timeout(
@@ -679,58 +700,6 @@ pub async fn stop_recording<R: Runtime>(
         }
     }
 
-    // Step 4: Finalize recording state and cleanup resources safely
-    let _ = app.emit(
-        "recording-shutdown-progress",
-        serde_json::json!({
-            "stage": "finalizing",
-            "message": "Finalizing recording and cleaning up resources...",
-            "progress": 90
-        }),
-    );
-
-    // Perform final cleanup with the manager if available
-    // What became of the recording's sound (None: unknown, nothing is said)
-    let mut sound: Option<super::recording_saver::Sound> = None;
-    let (meeting_folder, meeting_name) = if let Some(mut manager) = manager_for_cleanup {
-        info!("🧹 Performing final cleanup and saving recording data");
-
-        // Extract meeting info BEFORE async operations
-        let meeting_folder = manager.get_meeting_folder();
-        let meeting_name = manager.get_meeting_name();
-
-        match tokio::time::timeout(
-            tokio::time::Duration::from_secs(300), // 5 minutes max for file I/O
-            manager.save_recording_only(&app)
-        ).await {
-            Ok(Ok(kept)) => {
-                info!("✅ Recording data saved during cleanup (sound: {})", kept.code());
-                sound = Some(kept);
-            }
-            Ok(Err(e)) => {
-                warn!(
-                    "⚠️ Error during recording cleanup (transcripts preserved): {}",
-                    e
-                );
-                // Don't fail shutdown - transcripts are already preserved
-            }
-            Err(_) => {
-                warn!("⏱️ File I/O timeout (5 minutes) reached during save, continuing shutdown");
-                // Don't fail shutdown - transcripts are already preserved
-                use super::recording_saver::Sound;
-                sound = Some(match &meeting_folder {
-                    Some(folder) if super::incremental_saver::has_left_chunks(folder) => Sound::Pieces,
-                    _ => Sound::Lost,
-                });
-            }
-        }
-
-        (meeting_folder, meeting_name)
-    } else {
-        info!("ℹ️ No recording manager available for cleanup");
-        (None, None)
-    };
-
     // Set recording flag to false
     info!("🔍 Setting IS_RECORDING to false");
     IS_RECORDING.store(false, Ordering::SeqCst);
@@ -780,7 +749,7 @@ pub async fn stop_recording<R: Runtime>(
     // Update tray menu to reflect stopped state
     crate::tray::update_tray_menu(&app);
 
-    info!("🎉 Recording stopped successfully with ZERO transcript chunks lost");
+    info!("Recording stopped and closed in {:.1} s", stopped_at.elapsed().as_secs_f64());
     Ok(())
 }
 

@@ -80,7 +80,7 @@ tokio::task_local! {
 
 /// The Ukrainian initial prompt, with as many dictionary terms as fit in
 /// Whisper's prompt window, counted in the model's own tokens
-fn initial_prompt_for(ctx: &WhisperContext, language: Option<&str>) -> Option<String> {
+pub(super) fn initial_prompt_for(ctx: &WhisperContext, language: Option<&str>) -> Option<String> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static LOGGED_TOKENS: AtomicUsize = AtomicUsize::new(0);
     let max = crate::ukrainian::MAX_WHISPER_PROMPT_TOKENS;

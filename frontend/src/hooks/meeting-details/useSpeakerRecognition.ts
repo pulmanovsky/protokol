@@ -67,6 +67,10 @@ export function useSpeakerRecognition(meetingId: string | undefined, onDone: () 
         toast.error(`Не вдалося розпізнати спікерів: ${e.payload.error ?? ''}`);
       }
     }).then((u) => unlisteners.push(u));
+    // The end of the text, heard on its own after the speakers were not found
+    listen<{ meeting_id: string }>('transcript-finished', (e) => {
+      if (e.payload.meeting_id === meetingId) void onDoneRef.current();
+    }).then((u) => unlisteners.push(u));
 
     (async () => {
       if (await invoke<boolean>('speaker_recognition_running', { meetingId }).catch(() => false)) {

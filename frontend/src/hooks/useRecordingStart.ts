@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -14,6 +15,7 @@ import {
 import { toast } from '@/lib/notice';
 import { takeAutoStart } from '@/lib/autoStart';
 import { okToRecord } from '@/lib/browserCall';
+import { lastRecordingSaved } from '@/lib/savingRecording';
 
 const TRANSCRIPTION_RUNTIME_START_ERROR_CODE = 'TRANSCRIPTION_RUNTIME_INITIALIZATION_FAILED';
 const TRANSCRIPTION_RUNTIME_USER_MESSAGE = 'Не вдалося запустити розпізнавання мовлення. Перезапустіть Протокол. Якщо не допоможе, перевстановіть програму.';
@@ -62,6 +64,14 @@ export function useRecordingStart(
   const { setIsMeetingActive } = useSidebar();
   const { selectedDevices } = useConfig();
   const { setStatus } = useRecordingState();
+  const router = useRouter();
+
+  // The last recording is saved first. Its page may have opened meanwhile:
+  // the new recording is shown, with its controls, on the home page.
+  const windowReady = useCallback(async () => {
+    await lastRecordingSaved();
+    if (window.location.pathname.startsWith('/meeting-details')) router.push('/');
+  }, [router]);
 
   // Generate meeting title with timestamp
   const generateMeetingTitle = useCallback(() => {
@@ -132,6 +142,7 @@ export function useRecordingStart(
     }
     isStartingRef.current = true;
     try {
+      await windowReady();
       console.log('handleRecordingStart called - checking selected transcription model status');
 
       // Check the selected transcription model before starting.
@@ -218,7 +229,7 @@ export function useRecordingStart(
     } finally {
       isStartingRef.current = false;
     }
-  }, [generateMeetingTitle, setMeetingTitle, setIsRecording, clearTranscripts, setIsMeetingActive, checkModelReady, checkIfModelDownloading, selectedDevices, showModal, setStatus]);
+  }, [windowReady, generateMeetingTitle, setMeetingTitle, setIsRecording, clearTranscripts, setIsMeetingActive, checkModelReady, checkIfModelDownloading, selectedDevices, showModal, setStatus]);
 
   // Check for autoStartRecording flag and start recording automatically
   useEffect(() => {
@@ -228,6 +239,7 @@ export function useRecordingStart(
         if (!isRecording && !isAutoStarting && takeAutoStart()) {
           console.log('Auto-starting recording from navigation...');
           setIsAutoStarting(true);
+          await windowReady();
 
           // Check the selected transcription model before starting.
           const modelReady = await checkModelReady();
@@ -310,6 +322,7 @@ export function useRecordingStart(
     isRecording,
     isAutoStarting,
     selectedDevices,
+    windowReady,
     generateMeetingTitle,
     setMeetingTitle,
     setIsRecording,
@@ -331,6 +344,7 @@ export function useRecordingStart(
 
       console.log('Direct start from sidebar - checking selected transcription model status');
       setIsAutoStarting(true);
+      await windowReady();
 
       // Check the selected transcription model before starting.
       const modelReady = await checkModelReady();
@@ -414,6 +428,7 @@ export function useRecordingStart(
     isRecording,
     isAutoStarting,
     selectedDevices,
+    windowReady,
     generateMeetingTitle,
     setMeetingTitle,
     setIsRecording,

@@ -200,6 +200,12 @@ pub(crate) fn decode_16k(path: &Path) -> Result<Vec<f32>> {
     Ok(decoded.to_whisper_format())
 }
 
+/// A saved recording is heard as a whole once more, on its own, to find who
+/// spoke: its live text need not be complete
+pub fn hears_recordings<R: Runtime>(app: &AppHandle<R>) -> bool {
+    models_dir(app).is_some()
+}
+
 /// Recognises who spoke in a saved meeting and rewrites its transcript by
 /// speaker turns.
 pub async fn identify<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> Result<SpeakersResult> {
@@ -999,6 +1005,7 @@ pub async fn identify_with_stop(
         speakers.push(MeetingSpeaker { label: label_of(k), name, role: role_of(k), suggested: suggested.get(&k).cloned(), speech_seconds: speech, ..Default::default() });
     }
     tx.commit().await?;
+    super::live_tail::clear(&folder);
     super::meet_names::seen(&pool, &meet_names, &meet_shared).await;
     if let Some(mut w) = one_timeline {
         w.iter_mut().for_each(|p| p.heard.clear());
@@ -1238,6 +1245,9 @@ pub async fn start_speaker_recognition<R: Runtime>(app: AppHandle<R>, meeting_id
         };
         let ready = done.ok.then(|| done.suggested);
         let _ = app.emit("speakers-done", done);
+        if ready.is_none() {
+            finish_text(&app, &meeting_id).await;
+        }
         if let Some(unsure) = ready {
             if let Ok(pool) = pool(&app) {
                 let title: Option<String> = sqlx::query_scalar("SELECT title FROM meetings WHERE id = ?")
@@ -1257,6 +1267,39 @@ pub async fn start_speaker_recognition<R: Runtime>(app: AppHandle<R>, meeting_id
         }
     });
     Ok(())
+}
+
+/// The end of a recording is not waited for by its live text; when the
+/// speakers were not found, that end is heard on its own (`live_tail`)
+async fn finish_text<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    let Ok(pool) = pool(app) else { return };
+    let Some(folder) = folder_with_tail(&pool, meeting_id).await else { return };
+    // Once at a time, however often the meeting is opened meanwhile
+    let key = format!("end of the text:{meeting_id}");
+    if !RUNNING.lock().map(|mut r| r.insert(key.clone())).unwrap_or(false) {
+        return;
+    }
+    let done = async {
+        let (engine, _hold) = crate::audio::retranscription::held_whisper(app, None).await?;
+        super::live_tail::finish(&pool, &engine, crate::get_language_preference_internal(), meeting_id, &folder).await
+    };
+    let done = done.await;
+    if let Ok(mut running) = RUNNING.lock() {
+        running.remove(&key);
+    }
+    match done {
+        Ok(0) => {}
+        Ok(_) => {
+            let _ = app.emit("transcript-finished", serde_json::json!({ "meeting_id": meeting_id }));
+        }
+        Err(e) => warn!("The end of the text was not heard: {e}"),
+    }
+}
+
+/// The sound folder of a meeting whose text is missing its end
+async fn folder_with_tail(pool: &SqlitePool, meeting_id: &str) -> Option<PathBuf> {
+    let folder: Option<String> = sqlx::query_scalar("SELECT folder_path FROM meetings WHERE id = ?").bind(meeting_id).fetch_optional(pool).await.ok().flatten().flatten();
+    folder.map(PathBuf::from).filter(|f| super::live_tail::pending(f).is_some())
 }
 
 /// Setting: write the meeting's document on its own after speaker
@@ -1306,6 +1349,9 @@ pub async fn speaker_auto_status<R: Runtime>(app: AppHandle<R>, meeting_id: Stri
     let done = SettingsRepository::get_flag(&pool, &format!("speakers_auto_done:{meeting_id}")).await.map_err(|e| e.to_string())?.is_some();
     // The user stopped it: do not start it again on its own
     if SettingsRepository::get_flag(&pool, &format!("speakers_auto_stopped:{meeting_id}")).await.map_err(|e| e.to_string())?.is_some() {
+        // Closed before the end of its text was heard: that is done now
+        let (app, id) = (app.clone(), meeting_id.clone());
+        tauri::async_runtime::spawn(async move { finish_text(&app, &id).await });
         return Ok("skip".into());
     }
     let has: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM meeting_speakers WHERE meeting_id = ?").bind(&meeting_id).fetch_one(&pool).await.map_err(|e| e.to_string())?;

@@ -12,7 +12,7 @@ import { SidebarProvider, useSidebar } from '@/components/Sidebar/SidebarProvide
 import MainContent from '@/components/MainContent'
 import { toast, NoticeHost } from '@/lib/notice'
 import { useState, useEffect, useCallback } from 'react'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -43,6 +43,7 @@ import { BrowserCallSheets } from '@/components/BrowserCallSheets'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import { ThemeProvider, themeBootScript } from '@/contexts/ThemeContext'
 import { reportDrop } from '@/lib/reportImages'
+import { requestAutoStart } from '@/lib/autoStart'
 import { openSettings } from '@/lib/settingsWindow'
 import { SettingsWindowShell } from '@/components/SettingsWindowShell'
 import { applyWindowShape, contentLeft, windowShapeBootScript } from '@/lib/windowShape'
@@ -118,6 +119,8 @@ function MainLayout({
   const [showDropOverlay, setShowDropOverlay] = useState(false)
   const [showImportDialog, setShowImportDialog] = useState(false)
   const [importFilePath, setImportFilePath] = useState<string | null>(null)
+  const pathname = usePathname()
+  const router = useRouter()
 
 
   useEffect(() => {
@@ -161,17 +164,20 @@ function MainLayout({
         toast.error("Спершу завершіть початкове налаштування", {
           description: "Запис стане доступним після початкового налаштування."
         });
-      } else {
-        // If in main app, forward to useRecordingStart via window event
-        console.log('[Layout] Forwarding to start-recording-from-sidebar');
+      } else if (pathname === '/') {
+        // The home page starts it (useRecordingStart)
         window.dispatchEvent(new CustomEvent('start-recording-from-sidebar'));
+      } else {
+        // From any other page: the home page starts it when it opens
+        requestAutoStart();
+        router.push('/');
       }
     });
 
     return () => {
       unlisten.then(fn => fn());
     };
-  }, [showOnboarding]);
+  }, [showOnboarding, pathname, router]);
 
   // Handle file drop for audio import
   const handleFileDrop = useCallback((paths: string[]) => {

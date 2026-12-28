@@ -13,4 +13,5 @@ mod dtw_eval;
 mod hearing;
 pub use hearing::Queued as LiveQueued;
 mod hearing_eval;
+mod live_cost_eval;
 mod concurrency_eval;

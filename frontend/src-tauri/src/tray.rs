@@ -111,10 +111,11 @@ fn toggle_recording_handler<R: Runtime>(app: &AppHandle<R>) {
             set_tray_state(&app_clone, RecordingState::Starting);
 
             log::info!("Emitting start recording event from tray");
-            if let Some(window) = app_clone.get_webview_window("main") {
-                // The home screen starts it on opening (valid for a few seconds, lib/autoStart.ts)
-                let _ = window.eval("sessionStorage.setItem('autoStartRecording', String(Date.now()))");
-                let _ = window.eval("window.location.assign('/')");
+            // The window goes to its home page by itself (layout.tsx): loading
+            // the page anew here broke off a save of the last recording
+            if let Err(e) = app_clone.emit("request-recording-toggle", ()) {
+                log::error!("Tray toggle: the window was not asked to start: {}", e);
+                update_tray_menu_async(&app_clone).await;
             }
         }
     });

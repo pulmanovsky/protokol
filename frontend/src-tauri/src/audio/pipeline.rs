@@ -291,6 +291,25 @@ fn with_bad_sample(mut mic_window: Vec<f32>) -> Vec<f32> {
     mic_window
 }
 
+/// A test build can record speech from a file in place of both channels, so
+/// nothing of the room or the computer is recorded and nothing is played:
+/// PROTOKOL_TEST_SPEECH=<mono 32-bit float, little-endian, at the pipeline's
+/// rate>. The next recording goes on where the one before ended; after the
+/// end of the file comes silence.
+#[cfg(feature = "test-hooks")]
+fn speech_from_file(mic_window: &mut [f32], sys_window: &mut [f32]) {
+    static SPEECH: std::sync::Mutex<Option<std::vec::IntoIter<f32>>> = std::sync::Mutex::new(None);
+    let Some(file) = std::env::var_os("PROTOKOL_TEST_SPEECH") else { return };
+    let mut speech = SPEECH.lock().unwrap_or_else(|e| e.into_inner());
+    let speech = speech.get_or_insert_with(|| {
+        let bytes = std::fs::read(&file).unwrap_or_default();
+        info!("TEST speech from a file: {} samples", bytes.len() / 4);
+        bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect::<Vec<_>>().into_iter()
+    });
+    mic_window.fill_with(|| speech.next().unwrap_or(0.0));
+    sys_window.fill(0.0);
+}
+
 /// A test build can keep the two channels as they reach the mixer:
 /// PROTOKOL_TEST_DUMP_WINDOWS=<folder> adds each window to mic.f32 and
 /// sys.f32 there (mono, 32-bit float, little-endian, at the pipeline's rate).
@@ -1133,6 +1152,8 @@ impl AudioPipeline {
     fn take_window(&mut self, mut mic_window: Vec<f32>, mut sys_window: Vec<f32>) {
         make_whole(&mut mic_window, 0);
         make_whole(&mut sys_window, 1);
+        #[cfg(feature = "test-hooks")]
+        speech_from_file(&mut mic_window, &mut sys_window);
         #[cfg(feature = "test-hooks")]
         dump_windows(&mic_window, &sys_window);
         // Both channels come back later by the same span; nothing of them is lost

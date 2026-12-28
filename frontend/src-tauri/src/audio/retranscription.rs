@@ -523,6 +523,9 @@ async fn run_retranscription<R: Runtime>(
         meeting_id
     );
 
+    // The whole text is new: nothing of it is missing
+    crate::speakers::live_tail::clear(&folder_path);
+
     // Write updated transcripts.json and metadata.json to the meeting folder
     emit_progress(&app, &meeting_id, "saving", 90, "Збереження стенограми…");
 

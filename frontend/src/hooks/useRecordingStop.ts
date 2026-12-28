@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { toast } from '@/lib/notice';
 import { useTranscripts } from '@/contexts/TranscriptContext';
@@ -11,6 +12,7 @@ import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
 } from '@/lib/summary-language-preferences';
+import { pageOpened, savingBegins, savingEnds, savingInProgress, startWaits } from '@/lib/savingRecording';
 
 type SummaryStatus = 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
 
@@ -43,7 +45,18 @@ interface UseRecordingStopReturn {
  * recording). Now the second call for the same recording does nothing.
  */
 const SAME_STOP_MS = 120_000;
-const stopGuard: { inProgress: boolean; saved: { folder: string | null; at: number } | null } = { inProgress: false, saved: null };
+const stopGuard: { saved: { folder: string | null; at: number } | null } = { saved: null };
+
+/** What the meeting's page does when it opens (`useSpeakerRecognition`) */
+async function findSpeakers(meetingId: string) {
+  try {
+    if ((await invoke<string>('speaker_auto_status', { meetingId })) === 'run') {
+      await invoke('start_speaker_recognition', { meetingId });
+    }
+  } catch (e) {
+    console.warn('Speaker recognition not started', e);
+  }
+}
 
 export function useRecordingStop(
   setIsRecording: (value: boolean) => void,
@@ -140,19 +153,26 @@ export function useRecordingStop(
     }
 
     // Guard: prevent duplicate/concurrent stop calls, across both handlers
-    if (stopInProgressRef.current || stopGuard.inProgress) {
+    if (stopInProgressRef.current || savingInProgress()) {
       return;
     }
-    {
-      const folder = sessionStorage.getItem('last_recording_folder_path');
-      const last = stopGuard.saved;
-      if (last && Date.now() - last.at < SAME_STOP_MS && (folder === null || folder === last.folder)) {
+    const last = stopGuard.saved;
+    if (last && Date.now() - last.at < SAME_STOP_MS) {
+      let folder = sessionStorage.getItem('last_recording_folder_path');
+      // No folder: this recording was saved by the other handler, or it is
+      // the next one and the word of its folder is still on its way
+      for (let i = 0; folder === null && i < 20; i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (stopInProgressRef.current || savingInProgress()) return;
+        folder = sessionStorage.getItem('last_recording_folder_path');
+      }
+      if (folder === null || folder === last.folder) {
         console.log('Recording already saved by the other stop handler; skipping', { folder });
         return;
       }
     }
     stopInProgressRef.current = true;
-    stopGuard.inProgress = true;
+    savingBegins();
 
     // Set status to STOPPING immediately
     setStatus(RecordingStatus.STOPPING);
@@ -228,9 +248,9 @@ export function useRecordingStop(
         console.warn('⏰ Transcription wait timeout reached after', elapsedTime, 'ms');
       } else {
         console.log('✅ Transcription completed after', elapsedTime, 'ms');
-        // Wait longer for any late transcript segments (increased from 1s to 4s)
-        console.log('⏳ Waiting for late transcript segments...');
-        await new Promise(resolve => setTimeout(resolve, 4000));
+        // The core hears nothing more after the stop: only what is on its way
+        // to this window is waited for
+        await new Promise(resolve => setTimeout(resolve, 700));
       }
 
       // Final buffer flush: process ALL remaining transcripts regardless of timing
@@ -346,9 +366,6 @@ export function useRecordingStop(
             setCurrentMeeting({ id: meetingId, title: savedMeetingName || meetingTitle || 'Новий запис' });
           }
 
-          // Mark as completed
-          setStatus(RecordingStatus.COMPLETED);
-
           // The recording opens by itself, so a whole recording needs no
           // notice. One whose sound was not saved says so: without it there
           // are no speakers, no listening and no second recognition.
@@ -365,14 +382,20 @@ export function useRecordingStop(
             });
           }
 
-          // The saved recording opens
-          setTimeout(() => {
+          // The saved recording opens, unless the next one is about to start:
+          // the window is that one's then, and the speakers of this one are
+          // found without its page. «Почати запис» comes back with the status
+          // below, so only when this page is open: a start pressed before
+          // that waits, then brings the window back (useRecordingStart).
+          if (startWaits()) {
+            void findSpeakers(meetingId);
+          } else {
             router.push(`/meeting-details?id=${meetingId}&source=recording`);
-            clearTranscripts()
-
-            // Reset to IDLE after navigation
-            setStatus(RecordingStatus.IDLE);
-          }, 1000);
+            await pageOpened(() =>
+              window.location.pathname.startsWith('/meeting-details') && window.location.search.includes(meetingId));
+          }
+          clearTranscripts();
+          setStatus(RecordingStatus.IDLE);
 
         } catch (saveError) {
           console.error('Failed to save meeting to database:', saveError);
@@ -399,7 +422,7 @@ export function useRecordingStop(
     } finally {
       // Always reset the guard flag when done
       stopInProgressRef.current = false;
-      stopGuard.inProgress = false;
+      savingEnds();
     }
   }, [
     setIsRecording,
