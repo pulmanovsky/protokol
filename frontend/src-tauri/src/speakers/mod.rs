@@ -24,6 +24,7 @@ pub mod aligner;
 pub mod meet;
 pub mod meet_names;
 pub mod slots;
+mod loops_eval;
 
 use crate::audio::vad::SpeechSegment;
 

@@ -11,6 +11,7 @@ pub use commands::*;
 
 mod dtw_eval;
 mod hearing;
+pub mod loops;
 pub use hearing::Queued as LiveQueued;
 mod hearing_eval;
 mod live_cost_eval;

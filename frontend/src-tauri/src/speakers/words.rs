@@ -11,6 +11,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::Turn;
+use crate::whisper_engine::Way;
 
 pub const WORDS_FILE: &str = "words.json";
 
@@ -136,7 +137,8 @@ pub fn snap_doubtful(piece: &mut PieceWords, terms: &[String]) {
 /// One speech piece transcribed with word times and confidence, as on
 /// import: a second, more careful pass when several words are doubtful
 /// (kept only if Whisper is surer overall), then doubtful words that sound
-/// like a dictionary term are put right. None when nothing was heard.
+/// like a dictionary term are put right. A piece Whisper got stuck in is
+/// heard once more otherwise (`unstuck`). None when nothing was heard.
 pub async fn transcribe_piece(
     engine: &crate::whisper_engine::WhisperEngine,
     samples: &[f32],
@@ -144,55 +146,179 @@ pub async fn transcribe_piece(
     end_s: f64,
     language: Option<String>,
 ) -> anyhow::Result<Option<PieceWords>> {
-    hear_piece(engine, samples, start_s, end_s, language, false).await
+    let first = hear_piece(engine, samples, start_s, end_s, language.clone(), Way::Usual).await?;
+    if first.stuck.is_some() {
+        return Ok(unstuck(engine, samples, start_s, end_s, language, None, first).await?.0);
+    }
+    Ok(first.piece)
 }
 
-/// `transcribe_piece`, the usual way or `again` (nothing skipped as «no
-/// speech», no initial prompt: `WhisperEngine::transcribe_audio_again`)
+/// What one hearing of a piece gave
+struct HeardPiece {
+    piece: Option<PieceWords>,
+    /// The phrase Whisper got stuck on (written once in the piece)
+    stuck: Option<crate::whisper_engine::loops::Loop>,
+}
+
+impl HeardPiece {
+    fn words(&self) -> usize {
+        self.piece.as_ref().map_or(0, |p| p.words.len())
+    }
+
+    fn sure(&self) -> f32 {
+        self.piece.as_ref().map_or(0.0, |p| mean(&p.probs))
+    }
+
+    /// Heard whole: not stuck, not made up on noise, with words enough for
+    /// its length and no fewer than `at_least`
+    fn whole(&self, at_least: usize, seconds: f64) -> bool {
+        whole(self.stuck.is_some(), self.sure(), self.words(), at_least, seconds)
+    }
+}
+
+/// One hearing of a piece, one `way` or another
 async fn hear_piece(
     engine: &crate::whisper_engine::WhisperEngine,
     samples: &[f32],
     start_s: f64,
     end_s: f64,
     language: Option<String>,
-    again: bool,
-) -> anyhow::Result<Option<PieceWords>> {
+    way: Way,
+) -> anyhow::Result<HeardPiece> {
     let terms = crate::ukrainian::glossary_terms();
     let bars = engine.bars().await;
     let bars = (bars != crate::ukrainian::doubt::Thresholds::DEFAULT).then_some(bars);
-    let make = |text: String, words: Vec<(String, f64)>, probs: Vec<f32>| PieceWords {
-        text: text.trim().to_string(),
+    let make = |heard: crate::whisper_engine::Heard| PieceWords {
+        text: heard.text.trim().to_string(),
         start: start_s,
         end: end_s,
-        words: words.into_iter().map(|(w, t)| (w, start_s + t)).collect(),
-        probs,
+        words: heard.words.into_iter().map(|(w, t)| (w, start_s + t)).collect(),
+        probs: heard.probs,
         auto: Vec::new(), aligned: false, heard: vec![], bars, who: None,
     };
-    let decode = |beam: Option<i32>| {
-        let (audio, language) = (samples.to_vec(), language.clone());
-        async move {
-            if again {
-                engine.transcribe_audio_again(audio, language, beam).await
-            } else {
-                engine.transcribe_audio_with_word_probs(audio, language, beam).await
-            }
-        }
-    };
-    let (text, words, probs) = decode(None).await?;
-    let mut piece = make(text, words, probs);
+    let decode = |beam: Option<i32>| engine.hear(samples.to_vec(), language.clone(), beam, way);
+    let heard = decode(None).await?;
+    let stuck = heard.loops.iter().max_by_key(|l| l.phrase * l.times).cloned();
+    let mut piece = make(heard);
     if piece.text.is_empty() {
-        return Ok(None);
+        return Ok(HeardPiece { piece: None, stuck });
     }
-    if piece.probs.iter().filter(|p| **p < REDECODE_P).count() >= REDECODE_MIN_DOUBTFUL {
-        let (text, words, probs) = decode(Some(REDECODE_BEAM)).await?;
-        let second = make(text, words, probs);
-        if !second.text.is_empty() && mean(&second.probs) > mean(&piece.probs) {
+    if stuck.is_none() && piece.probs.iter().filter(|p| **p < REDECODE_P).count() >= REDECODE_MIN_DOUBTFUL {
+        let second = decode(Some(REDECODE_BEAM)).await?;
+        // A phrase over and over is something Whisper is very sure of
+        let looped = !second.loops.is_empty();
+        let second = make(second);
+        if !looped && !second.text.is_empty() && mean(&second.probs) > mean(&piece.probs) {
             log::debug!("Doubtful piece decoded again: mean confidence {:.2} → {:.2}", mean(&piece.probs), mean(&second.probs));
             piece = second;
         }
     }
     snap_doubtful(&mut piece, &terms);
-    Ok(Some(piece))
+    Ok(HeardPiece { piece: Some(piece), stuck })
+}
+
+/// A piece shorter than this is not heard in two halves
+const HALVES_MIN_S: f64 = 8.0;
+/// Speech is heard surer than this on average; words made up on noise are not
+const UNSTUCK_MIN_SURE: f32 = 0.5;
+
+fn whole(stuck: bool, sure: f32, words: usize, at_least: usize, seconds: f64) -> bool {
+    !stuck && sure >= UNSTUCK_MIN_SURE && words >= at_least && !few_words(words, seconds)
+}
+
+/// A piece Whisper got stuck in, writing one phrase over and over instead of
+/// the speech: heard otherwise from the same sound, then from the `mix` of the
+/// same moment when it holds the same voice, then in halves, and a half that
+/// is not whole either in its own halves. The first hearing that is whole is
+/// taken; when none is, the one with the most words (the phrase stands in it
+/// once and is underlined).
+async fn unstuck(
+    engine: &crate::whisper_engine::WhisperEngine,
+    samples: &[f32],
+    start_s: f64,
+    end_s: f64,
+    language: Option<String>,
+    mix: Option<&[f32]>,
+    first: HeardPiece,
+) -> anyhow::Result<(Option<PieceWords>, Hearing)> {
+    let seconds = samples.len() as f64 / 16_000.0;
+    // The phrase itself is no speech heard
+    let beside = first.words().saturating_sub(first.stuck.as_ref().map_or(0, |l| l.phrase));
+    let place = format!("{:.0}-{:.0} s", start_s, end_s);
+    let what = first.stuck.as_ref().map(|l| format!("{} word(s) {} times over", l.phrase, l.times)).unwrap_or_default();
+    let mut best = first.piece;
+    let mut tried: Vec<String> = Vec::new();
+    for how in ["the same sound", "the mix", "its halves"] {
+        let heard = match how {
+            "the same sound" => hear_piece(engine, samples, start_s, end_s, language.clone(), Way::Unstuck).await?,
+            "the mix" => match mix.filter(|mix| same_voice(samples, mix) >= SAME_VOICE) {
+                Some(mix) => hear_piece(engine, mix, start_s, end_s, language.clone(), Way::Unstuck).await?,
+                None => continue,
+            },
+            _ if seconds < HALVES_MIN_S => continue,
+            _ => {
+                let mut parts = Vec::new();
+                for (half, a, b) in halves(samples, start_s, end_s) {
+                    let heard = hear_piece(engine, half, a, b, language.clone(), Way::Unstuck).await?;
+                    if heard.whole(0, b - a) || b - a < HALVES_MIN_S {
+                        parts.push(heard);
+                        continue;
+                    }
+                    let mut quarters = Vec::new();
+                    for (quarter, a, b) in halves(half, a, b) {
+                        quarters.push(hear_piece(engine, quarter, a, b, language.clone(), Way::Unstuck).await?);
+                    }
+                    let quarters = joined(quarters, a, b);
+                    parts.push(if quarters.sure() >= UNSTUCK_MIN_SURE && quarters.words() > heard.words() { quarters } else { heard });
+                }
+                joined(parts, start_s, end_s)
+            }
+        };
+        let (words, sure) = (heard.words(), heard.sure());
+        if heard.whole(beside, seconds) {
+            log::info!("LOOP {place}: {what}, {beside} word(s) beside it; heard whole from {how}: {words} word(s), sure {sure:.2}");
+            return Ok((heard.piece, Hearing::Unstuck));
+        }
+        tried.push(format!("{how} {words}{} sure {sure:.2}", if heard.stuck.is_some() { " stuck" } else { "" }));
+        if sure >= UNSTUCK_MIN_SURE && words > best.as_ref().map_or(0, |p| p.words.len()) {
+            best = heard.piece;
+        }
+    }
+    log::warn!("LOOP {place}: {what}, {beside} word(s) beside it; not heard whole ({}), {} word(s) kept", tried.join(", "), best.as_ref().map_or(0, |p| p.words.len()));
+    Ok((best, Hearing::Stuck))
+}
+
+/// The two halves of a piece with their places in the recording
+fn halves(samples: &[f32], start_s: f64, end_s: f64) -> [(&[f32], f64, f64); 2] {
+    let cut = quiet_middle(samples);
+    let cut_s = start_s + cut as f64 / 16_000.0;
+    [(&samples[..cut], start_s, cut_s), (&samples[cut..], cut_s, end_s)]
+}
+
+/// Where to cut a piece in two: the quietest moment within 3 s of its middle
+fn quiet_middle(samples: &[f32]) -> usize {
+    const WINDOW: usize = 1600;
+    const NEAR: usize = 3 * 16_000;
+    let middle = samples.len() / 2;
+    let loudness = |at: usize| samples[at..(at + WINDOW).min(samples.len())].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+    (middle.saturating_sub(NEAR)..(middle + NEAR).min(samples.len().saturating_sub(WINDOW)))
+        .step_by(WINDOW / 2)
+        .min_by(|&a, &b| loudness(a).total_cmp(&loudness(b)).then(a.abs_diff(middle).cmp(&b.abs_diff(middle))))
+        .map_or(middle, |at| at + WINDOW / 2)
+}
+
+/// The parts of a piece as one piece again
+fn joined(parts: Vec<HeardPiece>, start_s: f64, end_s: f64) -> HeardPiece {
+    let stuck = parts.iter().find_map(|p| p.stuck.clone());
+    let piece = parts.into_iter().filter_map(|p| p.piece).reduce(|mut whole, p| {
+        let n = whole.words.len();
+        whole.text = format!("{} {}", whole.text, p.text);
+        whole.words.extend(p.words);
+        whole.probs.extend(p.probs);
+        whole.auto.extend(p.auto.into_iter().map(|(i, h)| (i + n, h)));
+        whole
+    });
+    HeardPiece { piece: piece.map(|p| PieceWords { start: start_s, end: end_s, ..p }), stuck }
 }
 
 /// A piece of speech this long or longer is expected to give words: the
@@ -207,7 +333,11 @@ const SAME_VOICE: f64 = 0.6;
 
 /// Next to no words for a piece of speech this long (`seconds`)
 pub fn too_few_words(piece: Option<&PieceWords>, seconds: f64) -> bool {
-    seconds >= FEW_WORDS_MIN_S && (piece.map_or(0, |p| p.words.len()) as f64) < FEW_WORDS_PER_S * seconds
+    few_words(piece.map_or(0, |p| p.words.len()), seconds)
+}
+
+fn few_words(words: usize, seconds: f64) -> bool {
+    seconds >= FEW_WORDS_MIN_S && (words as f64) < FEW_WORDS_PER_S * seconds
 }
 
 /// How closely the loudness of two recordings of the same moment moves
@@ -246,6 +376,10 @@ pub enum Hearing {
     AgainMix,
     /// Heard again, still next to nothing
     InVain,
+    /// Whisper got stuck on a phrase: heard whole otherwise
+    Unstuck,
+    /// Stuck on a phrase every way: the phrase stands once, some speech may be missing
+    Stuck,
 }
 
 /// A piece of speech heard the usual way; when that gives next to no words
@@ -254,6 +388,7 @@ pub enum Hearing {
 /// call's stream, from the mix of the same moment (`mix`) when it holds the
 /// same voice. A second hearing is kept only when it gives words enough for
 /// the piece's length (a cough or a noise heard again stays as it was).
+/// A piece Whisper got stuck in goes through `unstuck`.
 pub async fn transcribe_piece_surely(
     engine: &crate::whisper_engine::WhisperEngine,
     samples: &[f32],
@@ -263,19 +398,26 @@ pub async fn transcribe_piece_surely(
     mix: Option<&[f32]>,
 ) -> anyhow::Result<(Option<PieceWords>, Hearing)> {
     let seconds = samples.len() as f64 / 16_000.0;
-    let first = hear_piece(engine, samples, start_s, end_s, language.clone(), false).await?;
+    let first = hear_piece(engine, samples, start_s, end_s, language.clone(), Way::Usual).await?;
+    if first.stuck.is_some() {
+        return unstuck(engine, samples, start_s, end_s, language, mix, first).await;
+    }
+    let first = first.piece;
     if !too_few_words(first.as_ref(), seconds) {
         return Ok((first, Hearing::Once));
     }
     let enough = |p: &Option<PieceWords>| !too_few_words(p.as_ref(), seconds);
-    let again = hear_piece(engine, samples, start_s, end_s, language.clone(), true).await?;
-    if enough(&again) {
-        return Ok((again, Hearing::AgainSame));
+    let again = hear_piece(engine, samples, start_s, end_s, language.clone(), Way::Again).await?;
+    if again.stuck.is_some() {
+        return unstuck(engine, samples, start_s, end_s, language, mix, again).await;
+    }
+    if enough(&again.piece) {
+        return Ok((again.piece, Hearing::AgainSame));
     }
     if let Some(mix) = mix.filter(|mix| same_voice(samples, mix) >= SAME_VOICE) {
-        let heard = hear_piece(engine, mix, start_s, end_s, language, true).await?;
-        if enough(&heard) {
-            return Ok((heard, Hearing::AgainMix));
+        let heard = hear_piece(engine, mix, start_s, end_s, language, Way::Again).await?;
+        if heard.stuck.is_none() && enough(&heard.piece) {
+            return Ok((heard.piece, Hearing::AgainMix));
         }
     }
     Ok((first, Hearing::InVain))
@@ -990,6 +1132,56 @@ mod tests {
 
     fn piece_of(words: usize) -> PieceWords {
         PieceWords { words: (0..words).map(|i| (format!("слово{i}"), i as f64 * 0.4)).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_stuck_piece_is_replaced_only_by_a_whole_one() {
+        // 25 s with 14 words beside the phrase
+        assert!(whole(false, 0.9, 55, 14, 25.0));
+        assert!(!whole(true, 0.9, 55, 14, 25.0), "stuck again");
+        assert!(!whole(false, 0.9, 13, 14, 20.0), "poorer than the first hearing");
+        assert!(!whole(false, 0.9, 5, 0, 25.0), "next to nothing for 25 s");
+        assert!(!whole(false, 0.3, 55, 14, 25.0), "made up on noise");
+        assert!(whole(false, 0.9, 1, 0, 2.0), "a short piece may hold one word");
+    }
+
+    #[test]
+    fn a_piece_is_cut_at_a_quiet_moment_near_its_middle() {
+        let mut sound = vec![0.3f32; 20 * 16_000];
+        // A pause of 0.4 s at 11.5 s, a longer one far from the middle
+        sound[184_000..190_400].fill(0.0);
+        sound[32_000..64_000].fill(0.0);
+        let cut = quiet_middle(&sound);
+        assert!((184_000..190_400).contains(&cut), "{cut}");
+        // No pause at all: the middle
+        let even = quiet_middle(&vec![0.3f32; 20 * 16_000]);
+        assert!(even.abs_diff(160_000) <= 1600, "{even}");
+        assert!(quiet_middle(&[0.1; 100]) <= 100);
+    }
+
+    #[test]
+    fn two_halves_make_one_piece_again() {
+        let part = |text: &str, from: f64, auto: Vec<(usize, String)>| HeardPiece {
+            piece: Some(PieceWords {
+                text: text.into(),
+                start: from,
+                end: from + 5.0,
+                words: text.split(' ').enumerate().map(|(i, w)| (w.to_string(), from + i as f64)).collect(),
+                probs: vec![0.9; text.split(' ').count()],
+                auto,
+                ..Default::default()
+            }),
+            stuck: None,
+        };
+        let silent = HeardPiece { piece: None, stuck: None };
+        let whole = joined(vec![part("добрий день усім", 10.0, vec![]), silent, part("почнемо з плану", 15.0, vec![(2, "плана".into())])], 10.0, 20.0);
+        assert!(whole.stuck.is_none());
+        let whole = whole.piece.unwrap();
+        assert_eq!(whole.text, "добрий день усім почнемо з плану");
+        assert_eq!((whole.start, whole.end, whole.words.len(), whole.probs.len()), (10.0, 20.0, 6, 6));
+        assert_eq!(whole.words[3], ("почнемо".to_string(), 15.0));
+        assert_eq!(whole.auto, vec![(5, "плана".to_string())]);
+        assert!(joined(vec![], 0.0, 1.0).piece.is_none());
     }
 
     #[test]

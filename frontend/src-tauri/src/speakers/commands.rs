@@ -262,6 +262,9 @@ struct HeardTally {
     again_mix: Vec<(f64, f64)>,
     /// Heard again, still next to nothing
     in_vain: Vec<(f64, f64)>,
+    /// Whisper got stuck on a phrase: heard whole otherwise / not in the end
+    unstuck: Vec<(f64, f64)>,
+    stuck: Vec<(f64, f64)>,
     repeats: usize,
 }
 
@@ -278,12 +281,15 @@ impl HeardTally {
             Hearing::AgainSame => self.again_same.push((from, to)),
             Hearing::AgainMix => self.again_mix.push((from, to)),
             Hearing::InVain => self.in_vain.push((from, to)),
+            Hearing::Unstuck => self.unstuck.push((from, to)),
+            Hearing::Stuck => self.stuck.push((from, to)),
         }
     }
 
     /// «HEARD meeting-…: 45 piece(s) from the call's streams, 1520 word(s);
     /// 2 without words [0:45-1:10 …]; 3 heard again: 2 from the same sound,
-    /// 1 from the mix [1:10-1:35 …], 1 in vain [2:00-2:20]; 1 repeat(s) left out»
+    /// 1 from the mix [1:10-1:35 …], 1 in vain [2:00-2:20]; 1 stuck on a phrase:
+    /// 1 heard whole otherwise [2:30-2:55], 0 not []; 1 repeat(s) left out»
     fn line(&self, meeting_id: &str, streams: bool) -> String {
         let spans = |v: &[(f64, f64)]| -> String {
             const SHOWN: usize = 12;
@@ -312,6 +318,16 @@ impl HeardTally {
                 spans(&rescued),
                 self.in_vain.len(),
                 spans(&self.in_vain)
+            ));
+        }
+        let stuck = self.unstuck.len() + self.stuck.len();
+        if stuck > 0 {
+            out.push_str(&format!(
+                "; {stuck} stuck on a phrase: {} heard whole otherwise {}, {} not {}",
+                self.unstuck.len(),
+                spans(&self.unstuck),
+                self.stuck.len(),
+                spans(&self.stuck)
             ));
         }
         if self.repeats > 0 {
@@ -1791,6 +1807,14 @@ mod tests {
             line,
             "HEARD meeting-1: 5 piece(s) from the call's streams, 163 word(s); 2 without words [0:45-1:10 2:05-2:06]; \
              3 heard again: 1 from the same sound, 1 from the mix [1:10-1:35 1:35-2:00], 1 in vain [0:45-1:10]; 1 repeat(s) left out"
+        );
+        let mut stuck = HeardTally::default();
+        stuck.note(150.0, 175.0, 61, Hearing::Unstuck);
+        stuck.note(200.0, 212.0, 9, Hearing::Stuck);
+        assert_eq!(
+            stuck.line("meeting-3", true),
+            "HEARD meeting-3: 2 piece(s) from the call's streams, 70 word(s); 0 without words []; \
+             2 stuck on a phrase: 1 heard whole otherwise [2:30-2:55], 1 not [3:20-3:32]"
         );
         let mut quiet = HeardTally::default();
         quiet.note(0.0, 3.0, 4, Hearing::Once);

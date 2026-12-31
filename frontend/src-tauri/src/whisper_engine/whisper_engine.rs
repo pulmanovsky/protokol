@@ -112,6 +112,33 @@ fn log_detected_language(state: &whisper_rs::WhisperState, auto_detect: bool) {
     log::info!("Detected language: {}", whisper_rs::get_lang_str(id).unwrap_or("?"));
 }
 
+/// How a piece of sound is heard
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Usual,
+    /// For speech that gave (next to) no words the usual way: nothing is
+    /// skipped as «no speech» and no initial prompt is given (a poor sound
+    /// can make Whisper skip a whole piece, or repeat its prompt, which is
+    /// then dropped)
+    Again,
+    /// For a piece Whisper got stuck in, writing one phrase over and over: as
+    /// `Again`, and when it gets stuck once more, five different tries are
+    /// made at each next step instead of nearly the same one
+    Unstuck,
+}
+
+/// What was heard in a piece of sound
+#[derive(Debug, Clone, Default)]
+pub struct Heard {
+    pub text: String,
+    /// A time for every word of the text, in seconds within the piece
+    pub words: Vec<(String, f64)>,
+    /// How sure Whisper was of each word (0..1)
+    pub probs: Vec<f32>,
+    /// Phrases Whisper got stuck on; the text has each of them once
+    pub loops: Vec<super::loops::Loop>,
+}
+
 pub struct WhisperEngine {
     models_dir: PathBuf,
     current_context: Arc<RwLock<Option<WhisperContext>>>,
@@ -549,6 +576,10 @@ impl WhisperEngine {
             return text.to_string();
         }
 
+        // A phrase Whisper got stuck on is written once
+        let unlooped = super::loops::cut(text);
+        let words: Vec<&str> = unlooped.text.split_whitespace().collect();
+
         // Enhanced repetition detection with sliding window
         let cleaned_words = Self::remove_word_repetitions(&words);
 
@@ -644,9 +675,12 @@ impl WhisperEngine {
                     let phrase2 = &words[i + phrase_len..i + phrase_len * 2];
 
                     if phrase1 == phrase2 {
-                        // Add the phrase once and skip the repetition
+                        // Add the phrase once and skip every copy after it
                         final_words.extend_from_slice(phrase1);
                         i += phrase_len * 2;
+                        while words.get(i..i + phrase_len) == Some(phrase1) {
+                            i += phrase_len;
+                        }
                         phrase_found = true;
                         break;
                     }
@@ -688,8 +722,8 @@ impl WhisperEngine {
 
     /// Transcribe audio with streaming support for partial results and adaptive quality
     pub async fn transcribe_audio_with_confidence(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<(String, f32, bool)> {
-        let (text, confidence, partial, _, _) = self.transcribe_audio_inner(audio_data, language, false, None, false).await?;
-        Ok((text, confidence, partial))
+        let (heard, confidence, partial) = self.transcribe_audio_inner(audio_data, language, false, None, Way::Usual).await?;
+        Ok((heard.text, confidence, partial))
     }
 
     /// The same transcription (identical decoding) plus a time for every
@@ -697,25 +731,15 @@ impl WhisperEngine {
     /// Whisper's token timestamps. Speakers are attached to text by these
     /// times, so the recording is transcribed only once.
     pub async fn transcribe_audio_with_words(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<(String, Vec<(String, f64)>)> {
-        let (text, _, _, words, _) = self.transcribe_audio_inner(audio_data, language, true, None, false).await?;
-        Ok((text, words))
+        let (heard, _, _) = self.transcribe_audio_inner(audio_data, language, true, None, Way::Usual).await?;
+        Ok((heard.text, heard.words))
     }
 
     /// Word times plus how sure Whisper was of each word (the lowest token
-    /// probability in it, 0..1). `beam` overrides the beam size (a second,
-    /// more careful pass over doubtful pieces).
-    pub async fn transcribe_audio_with_word_probs(&self, audio_data: Vec<f32>, language: Option<String>, beam: Option<i32>) -> Result<(String, Vec<(String, f64)>, Vec<f32>)> {
-        let (text, _, _, words, probs) = self.transcribe_audio_inner(audio_data, language, true, beam, false).await?;
-        Ok((text, words, probs))
-    }
-
-    /// The same, for speech that gave (next to) no words the usual way:
-    /// nothing is skipped as «no speech» and no initial prompt is given
-    /// (a poor sound can make Whisper skip a whole piece, or repeat its
-    /// prompt, which is then dropped)
-    pub async fn transcribe_audio_again(&self, audio_data: Vec<f32>, language: Option<String>, beam: Option<i32>) -> Result<(String, Vec<(String, f64)>, Vec<f32>)> {
-        let (text, _, _, words, probs) = self.transcribe_audio_inner(audio_data, language, true, beam, true).await?;
-        Ok((text, words, probs))
+    /// probability in it, 0..1), heard one `way` or another. `beam` overrides
+    /// the beam size (a second, more careful pass over doubtful pieces).
+    pub async fn hear(&self, audio_data: Vec<f32>, language: Option<String>, beam: Option<i32>, way: Way) -> Result<Heard> {
+        Ok(self.transcribe_audio_inner(audio_data, language, true, beam, way).await?.0)
     }
 
     /// The initial prompt the loaded model gets for `language` with the
@@ -727,7 +751,8 @@ impl WhisperEngine {
         prompt
     }
 
-    async fn transcribe_audio_inner(&self, audio_data: Vec<f32>, language: Option<String>, want_words: bool, beam: Option<i32>, again: bool) -> Result<(String, f32, bool, Vec<(String, f64)>, Vec<f32>)> {
+    async fn transcribe_audio_inner(&self, audio_data: Vec<f32>, language: Option<String>, want_words: bool, beam: Option<i32>, way: Way) -> Result<(Heard, f32, bool)> {
+        let again = way != Way::Usual;
         let ctx_lock = self.current_context.read().await;
         let ctx = ctx_lock.as_ref()
             .ok_or_else(|| anyhow!("{}. Please load a model first.", NO_MODEL))?;
@@ -737,9 +762,12 @@ impl WhisperEngine {
         let adaptive_config = hardware_profile.get_whisper_config();
 
         // ADAPTIVE parameters - optimized for current hardware
-        let mut params = FullParams::new(SamplingStrategy::BeamSearch {
-            beam_size: beam.unwrap_or(adaptive_config.beam_size as i32),
-            patience: 1.0
+        let mut params = FullParams::new(match (way, beam) {
+            (Way::Unstuck, None) => SamplingStrategy::Greedy { best_of: 5 },
+            _ => SamplingStrategy::BeamSearch {
+                beam_size: beam.unwrap_or(adaptive_config.beam_size as i32),
+                patience: 1.0
+            },
         });
 
         // Configure with adaptive settings
@@ -775,7 +803,7 @@ impl WhisperEngine {
         // Additional suppression to reduce C library verbosity
         params.set_suppress_blank(true);
         params.set_suppress_nst(true);
-        params.set_temperature(adaptive_config.temperature);
+        params.set_temperature(if way == Way::Unstuck { 0.0 } else { adaptive_config.temperature });
         // Experiments only (pipeline test): temperature fallback step
         #[cfg(test)]
         if let Some(inc) = std::env::var("PROTOKOL_ASR_TEMP_INC").ok().and_then(|v| v.parse::<f32>().ok()) {
@@ -885,7 +913,14 @@ impl WhisperEngine {
         }
 
         let final_result = result.split_whitespace().collect::<Vec<_>>().join(" ");
-        let mut cleaned_result = Self::clean_repetitive_text(&final_result);
+        // A phrase Whisper got stuck on is written once, and its other copies
+        // take their times with them
+        let unlooped = super::loops::cut(&final_result);
+        if want_words && !unlooped.loops.is_empty() {
+            marks = unlooped.marks(&marks, result.chars().take_while(|c| c.is_whitespace()).count());
+            marks_len = marks_len.saturating_sub(unlooped.dropped_len());
+        }
+        let mut cleaned_result = Self::clean_repetitive_text(&unlooped.text);
         if let Some(reason) = crate::ukrainian::hallucination::hallucination_reason(&cleaned_result) {
             log::info!("Dropping Whisper output ({reason}): '{cleaned_result}'");
             cleaned_result.clear();
@@ -906,7 +941,7 @@ impl WhisperEngine {
         let times: Vec<(usize, f64)> = marks.iter().map(|(o, t, _)| (*o, *t)).collect();
         let words = if want_words { words_with_times(marks_len, &times, &cleaned_result) } else { Vec::new() };
         let probs = if want_words { word_probs(marks_len, &marks, &cleaned_result) } else { Vec::new() };
-        Ok((cleaned_result, avg_confidence, is_partial, words, probs))
+        Ok((Heard { text: cleaned_result, words, probs, loops: unlooped.loops }, avg_confidence, is_partial))
     }
 
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<String> {
@@ -1581,6 +1616,17 @@ mod tests {
         assert!(!engine.held());
         engine.unload_unless_held().await;
         assert_eq!(engine.get_current_model().await, None);
+    }
+
+    #[test]
+    fn a_repeated_phrase_stays_once_however_often_it_stands() {
+        let clean = |t: &str| WhisperEngine::clean_repetitive_text(t);
+        for times in [2, 3, 4, 13, 26] {
+            let looped = vec!["дякую за увагу"; times].join(" ");
+            assert_eq!(clean(&format!("Отже почнемо з плану на тиждень {looped} і далі про терміни")), "Отже почнемо з плану на тиждень дякую за увагу і далі про терміни", "{times} times");
+        }
+        // Nothing but the phrase (over noise): no text, as before
+        assert_eq!(clean(&vec!["дякую за увагу"; 30].join(" ")), "");
     }
 
     #[test]
