@@ -41,6 +41,10 @@ import { useAudioSources } from '@/lib/audioSources';
 import { takeNextStep } from '@/lib/recordState';
 import { SHOW_TRANSCRIPT_EVENT } from '@/components/MeetingDetails/DocumentProgress';
 import { UncheckedQuestion, readPercent } from '@/components/MeetingDetails/UncheckedQuestion';
+import { useKeepScroll } from '@/hooks/useKeepScroll';
+
+/** The transcript is asked for a line of its own: the place remembered for the tab gives way */
+const JUMPS = [JUMP_TO_TIME_EVENT, FIRST_UNREAD_EVENT] as const;
 
 export default function PageContent({
   meeting,
@@ -470,6 +474,12 @@ export default function PageContent({
   // set here by hand was wiped by the editor's next redraw)
   const [noSource, setNoSource] = useState(0);
   const docRef = useRef<HTMLDivElement | null>(null);
+  // Each tab stays where it was read while the other one is shown; a line
+  // asked for by its time or the first unread one wins over the remembered place
+  const transcriptPaneRef = useRef<HTMLDivElement | null>(null);
+  const documentPaneRef = useRef<HTMLDivElement | null>(null);
+  useKeepScroll(transcriptPaneRef, step === 'transcript', JUMPS);
+  useKeepScroll(documentPaneRef, step === 'document');
   useEffect(() => {
     if (step !== 'document') return;
     const tint = () => {
@@ -895,7 +905,7 @@ export default function PageContent({
       {(noSource > 0 || numbers.count > 0) && (
         <div className="doc-banner doc-banner-warn">
           {noSource > 0 && `Пунктів без джерела: ${noSource} — перевірте пункти, підсвічені жовтим.`}
-          {numbers.count > 0 && ` Чисел, яких немає в стенограмі: ${numbers.count} — вони підсвічені жовтим.`}
+          {numbers.count > 0 && ` Чисел, які не збігаються зі стенограмою: ${numbers.count} — вони підсвічені жовтим.`}
         </div>
       )}
     </>
@@ -948,7 +958,7 @@ export default function PageContent({
       )}
       <LowPowerNotice className="card px-4 py-3" />
       <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden">
-        <div className={step === 'transcript' ? 'flex flex-1 min-w-0 min-h-0' : 'hidden'}>
+        <div ref={transcriptPaneRef} className={step === 'transcript' ? 'flex flex-1 min-w-0 min-h-0' : 'hidden'}>
           {!isRecording && speakerRecognition.progress === null ? (
             <TranscriptWorkspace
               meetingId={meeting.id}
@@ -1018,7 +1028,7 @@ export default function PageContent({
             />
           )}
         </div>
-        <div className={step === 'document' ? 'flex flex-1 min-w-0 min-h-0 flex-col gap-3' : 'hidden'}>
+        <div ref={documentPaneRef} className={step === 'document' ? 'flex flex-1 min-w-0 min-h-0 flex-col gap-3' : 'hidden'}>
           <div className="flex flex-1 min-h-0 min-w-0 gap-3">
             {numbers.popover}
             <div className="flex flex-1 min-w-0 min-h-0" ref={docRef}>

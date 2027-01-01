@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useRef, useReducer, startTransition, useEffect, useLayoutEffect, useState, memo } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, measureElement } from "@tanstack/react-virtual";
 import { segmentIndexAt, JUMP_TO_TIME_EVENT, TIME_CLICKED_EVENT, LINE_CHANGED_EVENT } from "@/lib/timeline";
 import { useAutoScroll } from "@/hooks/useAutoScroll";
 import { useTranscriptStreaming } from "@/hooks/useTranscriptStreaming";
@@ -577,6 +577,11 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
         getScrollElement: () => scrollRef.current,
         estimateSize: () => 60, // Estimated height per segment
         overscan: 10, // Render extra items above/below viewport
+        // A hidden list (another tab is shown) has no sizes: its rows keep the ones they had
+        measureElement: (element, entry, instance) =>
+            (element as HTMLElement).offsetParent === null
+                ? instance.measurementsCache[instance.indexFromElement(element)]?.size ?? 60
+                : measureElement(element, entry, instance),
         onChange: () => {
             startTransition(() => {
                 rerender();

@@ -30,6 +30,9 @@ pub struct Issue {
     pub fix: Option<String>,
     /// The transcript itself has it both ways («40.27» and «4027» nearby)
     pub mixed: bool,
+    /// The number was said, but of another thing: beside it the speech counts
+    /// this thing otherwise («05 водіїв» for «… 05, …, два водії …»)
+    pub other: bool,
 }
 
 fn strip_zeros(d: &str) -> String {
@@ -306,19 +309,195 @@ pub fn extract(text: &str) -> Vec<Found> {
     all
 }
 
+/// The value of a word for a number of people or things («двоє», «четверо»)
+fn collective_value(w: &str) -> Option<u64> {
+    Some(match w {
+        "двоє" | "обоє" => 2,
+        "троє" => 3,
+        "четверо" => 4,
+        "п'ятеро" => 5,
+        "шестеро" => 6,
+        "семеро" => 7,
+        "восьмеро" => 8,
+        "дев'ятеро" => 9,
+        "десятеро" => 10,
+        _ => return None,
+    })
+}
+
+/// The value of an ordinal word in any of its forms («п'ятого», «третій», «двадцяте»)
+fn ordinal_value(w: &str) -> Option<u64> {
+    const STEMS: &[(&str, u64)] = &[
+        ("перш", 1), ("друг", 2), ("трет", 3), ("четверт", 4), ("п'ят", 5), ("шост", 6), ("сьом", 7), ("восьм", 8), ("дев'ят", 9), ("десят", 10),
+        ("одинадцят", 11), ("дванадцят", 12), ("тринадцят", 13), ("чотирнадцят", 14), ("п'ятнадцят", 15), ("шістнадцят", 16), ("сімнадцят", 17), ("вісімнадцят", 18), ("дев'ятнадцят", 19),
+        ("двадцят", 20), ("тридцят", 30), ("сороков", 40), ("п'ятдесят", 50), ("шістдесят", 60), ("сімдесят", 70), ("вісімдесят", 80), ("дев'яност", 90), ("сот", 100),
+    ];
+    const ENDINGS: &[&str] = &["ий", "ій", "а", "я", "е", "є", "ого", "ього", "ому", "ьому", "им", "ім", "ої", "ьої", "у", "ю", "ою", "ьою", "і", "их", "іх", "ими", "іми"];
+    STEMS.iter().find(|(stem, _)| w.strip_prefix(stem).is_some_and(|rest| ENDINGS.contains(&rest))).map(|(_, v)| *v)
+}
+
+/// A whole number and the thing it counts («2 вантажі», «два водії», «двоє
+/// людей», «п'ятого числа»): where it stands and the words beside it
+#[derive(Debug, Clone, PartialEq)]
+struct Count {
+    value: u64,
+    start: usize,
+    /// Its place among the words of the text
+    at: usize,
+    /// The words right after it (two at most), lowercase
+    things: Vec<String>,
+    /// The word right before it when nothing follows it («машин було п'ять»)
+    before: Option<String>,
+}
+
+/// Words that may stand between a thing and its count said after it
+const BEFORE_A_COUNT: &[&str] = &["було", "була", "були", "буде", "стало", "є", "їх", "разом", "всього", "усього"];
+
+/// Every whole number of a text with the thing it counts. Single words count
+/// here too («два», «двоє», «п'ятого»); times, dates, decimals and numbers
+/// inside names do not
+fn counts(text: &str) -> Vec<Count> {
+    let chars: Vec<char> = text.chars().collect();
+    let is_word = |c: char| c.is_alphanumeric() || matches!(c, '\'' | '’' | 'ʼ' | '`');
+    let lower = |c: char| match c {
+        '’' | 'ʼ' | '`' => '\'',
+        c => c.to_lowercase().next().unwrap_or(c),
+    };
+    let mut words: Vec<(usize, usize, String)> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if is_word(chars[i]) {
+            let s = i;
+            while i < chars.len() && is_word(chars[i]) {
+                i += 1;
+            }
+            words.push((s, i, chars[s..i].iter().map(|&c| lower(c)).collect()));
+        } else {
+            i += 1;
+        }
+    }
+    let single = |w: &str| word_value(w).filter(|(_, mult)| !mult).map(|(v, _)| v).or_else(|| collective_value(w)).or_else(|| ordinal_value(w));
+    let named = |start: usize| start >= 2 && chars[start - 1] == '-' && chars[start - 2].is_alphabetic();
+    let mut numbers: Vec<(usize, usize, u64)> =
+        extract(text).into_iter().filter(|f| !f.text.contains([':', '.', ',']) && !named(f.start)).filter_map(|f| Some((f.start, f.end, f.keys.first()?.parse::<u64>().ok()?))).collect();
+    for (s, e, w) in &words {
+        if numbers.iter().any(|n| *s < n.1 && *e > n.0) {
+            continue;
+        }
+        if let Some(v) = single(w) {
+            numbers.push((*s, *e, v));
+        }
+    }
+    numbers.sort_by_key(|n| n.0);
+    // «двадцять п'ятого» is one number
+    let mut whole: Vec<(usize, usize, u64)> = Vec::new();
+    for n in numbers {
+        if let Some(last) = whole.last_mut() {
+            let unit: String = chars[n.0..n.1].iter().map(|&c| lower(c)).collect();
+            let tens = last.2 >= 20 && last.2 % 10 == 0 && !chars[last.0..last.1].iter().any(|c| c.is_ascii_digit());
+            if tens && n.2 < 10 && n.0 > last.1 && chars[last.1..n.0].iter().all(|c| c.is_whitespace()) && ordinal_value(&unit).is_some() {
+                last.1 = n.1;
+                last.2 += n.2;
+                continue;
+            }
+        }
+        whole.push(n);
+    }
+    let thing = |w: &str| w.chars().count() >= 4 && w.chars().all(|c| c.is_alphabetic() || c == '\'') && single(w).is_none() && multiplier(w).is_none();
+    whole
+        .into_iter()
+        .map(|(start, end, value)| {
+            let at = words.partition_point(|w| w.0 < start);
+            let mut k = words.partition_point(|w| w.0 < end);
+            let mut from = end;
+            // «5-го числа»: the ending of an ordinal written in digits
+            if let (Some('-'), Some(w)) = (chars.get(end), words.get(k)) {
+                if w.0 == end + 1 && w.1 - w.0 <= 3 && w.2.chars().all(char::is_alphabetic) {
+                    from = w.1;
+                    k += 1;
+                }
+            }
+            let mut things = Vec::new();
+            while let (true, Some(w)) = (things.len() < 2, words.get(k)) {
+                if w.0 == from || !chars[from..w.0].iter().all(|c| c.is_whitespace()) || !thing(&w.2) {
+                    break;
+                }
+                things.push(w.2.clone());
+                from = w.1;
+                k += 1;
+            }
+            let mut before = None;
+            if things.is_empty() {
+                let (mut j, mut to) = (at, start);
+                for step in 0..2 {
+                    let Some(w) = j.checked_sub(1).map(|j| &words[j]) else { break };
+                    if w.1 == to || !chars[w.1..to].iter().all(|c| c.is_whitespace()) {
+                        break;
+                    }
+                    if step == 0 && BEFORE_A_COUNT.contains(&w.2.as_str()) {
+                        (j, to) = (j - 1, w.0);
+                        continue;
+                    }
+                    if thing(&w.2) {
+                        before = Some(w.2.clone());
+                    }
+                    break;
+                }
+            }
+            Count { value, start, at, things, before }
+        })
+        .collect()
+}
+
+/// Two forms of one word («водій» and «водіїв», «рейс» and «рейсів»)
+fn same_thing(a: &str, b: &str) -> bool {
+    let (la, lb) = (a.chars().count(), b.chars().count());
+    let common = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    common >= 4 && common + 3 >= la.min(lb) && la.abs_diff(lb) <= 4
+}
+
+/// How far (in words) a number may stand from the count it was taken for
+const NEAR_WORDS: usize = 10;
+
 /// What was said: every form of every number in a text
 pub struct Said {
     keys: HashSet<String>,
     /// Digits, how they were written, and what they mean
     forms: Vec<(String, String, Vec<String>)>,
+    /// Whole numbers with the things they count
+    counts: Vec<Count>,
 }
 
 impl Said {
     pub fn of(text: &str) -> Self {
         let found = extract(text);
-        let keys = found.iter().flat_map(|f| f.keys.iter().cloned()).collect();
+        let counts = counts(text);
+        let mut keys: HashSet<String> = found.iter().flat_map(|f| f.keys.iter().cloned()).collect();
+        // A count said with one word («два», «двоє», «п'ятого») is the same number written in digits
+        keys.extend(counts.iter().map(|c| c.value.to_string()));
         let forms = found.into_iter().map(|f| (f.digits, f.text, f.keys)).collect();
-        Self { keys, forms }
+        Self { keys, forms, counts }
+    }
+
+    /// A count of a point that the speech gives to another thing: the point
+    /// has «05 водіїв» where it was said «… 05, …, два водії …». The number
+    /// was said, but never with that word, and right beside it that word has
+    /// another count, which is returned. `own` are the counts of the point.
+    fn counted_otherwise(&self, own: &[Count], c: &Count) -> Option<u64> {
+        let thing = c.things.first()?;
+        let counts_it = |s: &Count| s.things.iter().any(|t| same_thing(t, thing));
+        if self.counts.iter().any(|s| s.value == c.value && (counts_it(s) || s.before.as_deref().is_some_and(|b| same_thing(b, thing)))) {
+            return None;
+        }
+        // A count the point itself gives to that thing is not the one it lost
+        let taken = |v: u64| own.iter().any(|o| o.value == v && o.things.first().is_some_and(|t| same_thing(t, thing)));
+        self.counts
+            .iter()
+            .filter(|n| n.value == c.value)
+            .flat_map(|n| self.counts.iter().filter(|p| p.value != c.value && counts_it(p) && !taken(p.value)).map(move |p| (p.at.abs_diff(n.at), p.value)))
+            .filter(|(far, _)| *far <= NEAR_WORDS)
+            .min_by_key(|(far, _)| *far)
+            .map(|(_, value)| value)
     }
 
     fn has(&self, f: &Found) -> bool {
@@ -368,6 +547,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 /// The numbers of one bullet not found in its source lines nor anywhere in
 /// the transcript; a fix is offered from the source lines first
 pub fn check(bullet: &str, source: &Said, transcript: &Said) -> Vec<Issue> {
+    let own = counts(bullet);
     extract(bullet)
         .into_iter()
         .filter_map(|f| {
@@ -375,13 +555,16 @@ pub fn check(bullet: &str, source: &Said, transcript: &Said) -> Vec<Issue> {
             // «40.27»): changed, or the transcript itself has it both ways
             if let Some(same) = source.same_digits(&f) {
                 let mixed = source.has(&f);
-                return Some(Issue { start: f.start, end: f.end, text: f.text, fix: Some(same), mixed });
+                return Some(Issue { start: f.start, end: f.end, text: f.text, fix: Some(same), mixed, other: false });
             }
             if source.has(&f) || transcript.has(&f) {
-                return None;
+                // Said, but of another thing: the count said with this word is offered
+                let count = own.iter().find(|c| c.start == f.start)?;
+                let said = source.counted_otherwise(&own, count)?;
+                return Some(Issue { start: f.start, end: f.end, text: f.text, fix: Some(said.to_string()), mixed: false, other: true });
             }
             let fix = source.original_of(&f).or_else(|| transcript.original_of(&f));
-            Some(Issue { start: f.start, end: f.end, text: f.text, fix, mixed: false })
+            Some(Issue { start: f.start, end: f.end, text: f.text, fix, mixed: false, other: false })
         })
         .collect()
 }
@@ -394,39 +577,28 @@ mod tests {
         extract(text).into_iter().map(|f| f.keys).collect()
     }
 
-    /// The check on a COPY of a meeting's document: PROTOKOL_NUMBERS_DB, PROTOKOL_NUMBERS_MEETING.
-    /// Prints counts by kind only (no content).
+    /// The check on a COPY of the documents: PROTOKOL_NUMBERS_DB, and
+    /// PROTOKOL_NUMBERS_MEETING for one meeting (all with a document otherwise).
+    /// Prints counts by kind only (no content); with PROTOKOL_NUMBERS_SHOW=1
+    /// also each count given to another thing as «number → count (thing)».
     #[tokio::test]
     #[ignore = "needs a database copy"]
     async fn numbers_of_a_document_copy() {
         let db = std::env::var("PROTOKOL_NUMBERS_DB").unwrap();
         assert!(db.contains(&crate::test_copy_root()), "only a copy");
-        let meeting = std::env::var("PROTOKOL_NUMBERS_MEETING").unwrap();
+        let show = std::env::var("PROTOKOL_NUMBERS_SHOW").is_ok();
         let manager = crate::database::manager::DatabaseManager::new(&db, "/nonexistent-backend.db").await.unwrap();
         let pool = manager.pool().clone();
-        let result: String = sqlx::query_scalar("SELECT result FROM summary_processes WHERE meeting_id = ?").bind(&meeting).fetch_one(&pool).await.unwrap();
-        let markdown = serde_json::from_str::<serde_json::Value>(&result).unwrap()["markdown"].as_str().unwrap().to_string();
-        let rows: Vec<(String, Option<f64>, Option<String>)> =
-            sqlx::query_as("SELECT transcript, audio_start_time, speaker FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time").bind(&meeting).fetch_all(&pool).await.unwrap();
-        // Bullets as the document view sees them, with their moments
-        let mut bullets = Vec::new();
-        let mut block_time: Option<f64> = None;
+        let meetings: Vec<String> = match std::env::var("PROTOKOL_NUMBERS_MEETING") {
+            Ok(one) => vec![one],
+            Err(_) => sqlx::query_scalar("SELECT meeting_id FROM summary_processes WHERE result IS NOT NULL ORDER BY meeting_id").fetch_all(&pool).await.unwrap(),
+        };
         let mmss = |s: &str, open: char, close: char| -> Option<f64> {
             let a = s.find(open)?;
             let b = s[a..].find(close)? + a;
             let (m, sec) = s[a + open.len_utf8()..b].split_once(':')?;
             Some(m.trim().parse::<f64>().ok()? * 60.0 + sec.trim().parse::<f64>().ok()?)
         };
-        for line in markdown.lines() {
-            if line.contains("ВИСТУПИЛИ") {
-                block_time = mmss(line, '[', ']');
-            }
-            let t = line.trim_start();
-            if let Some(text) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
-                bullets.push(Bullet { text: text.to_string(), seconds: mmss(text, '⟨', '⟩').or(block_time) });
-            }
-        }
-        let all = Said::of(&rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>().join("\n"));
         let kind = |f: &Found| -> &'static str {
             if f.text.chars().any(|c| c.is_alphabetic()) {
                 "words"
@@ -442,33 +614,62 @@ mod tests {
                 "integer"
             }
         };
-        let mut stats: std::collections::BTreeMap<&str, [usize; 6]> = Default::default(); // checked, in source, elsewhere, flagged, fix, mixed
-        let issues = check_bullets(&rows, &bullets);
-        for (b, iss) in bullets.iter().zip(&issues) {
-            let source = Said::of(&source_text(&rows, b.seconds));
-            for f in extract(&b.text) {
-                let s = stats.entry(kind(&f)).or_default();
-                s[0] += 1;
-                let issue = iss.iter().find(|i| i.start == f.start);
-                if let Some(i) = issue {
-                    s[3] += 1;
-                    if i.fix.is_some() {
-                        s[4] += 1;
+        let mut stats: std::collections::BTreeMap<&str, [usize; 7]> = Default::default(); // checked, in source, elsewhere, flagged, fix, mixed, other
+        let (mut documents, mut points, mut timed) = (0, 0, 0);
+        for meeting in &meetings {
+            let Ok(result) = sqlx::query_scalar::<_, String>("SELECT result FROM summary_processes WHERE meeting_id = ?").bind(meeting).fetch_one(&pool).await else { continue };
+            let Some(markdown) = serde_json::from_str::<serde_json::Value>(&result).ok().and_then(|v| v["markdown"].as_str().map(str::to_string)) else { continue };
+            let rows: Vec<(String, Option<f64>, Option<String>)> =
+                sqlx::query_as("SELECT transcript, audio_start_time, speaker FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time").bind(meeting).fetch_all(&pool).await.unwrap();
+            // Bullets as the document view sees them, with their moments
+            let mut bullets = Vec::new();
+            let mut block_time: Option<f64> = None;
+            for line in markdown.lines() {
+                if line.contains("ВИСТУПИЛИ") {
+                    block_time = mmss(line, '[', ']');
+                }
+                let t = line.trim_start();
+                if let Some(text) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+                    bullets.push(Bullet { text: text.to_string(), seconds: mmss(text, '⟨', '⟩').or(block_time) });
+                }
+            }
+            documents += 1;
+            points += bullets.len();
+            timed += bullets.iter().filter(|b| b.seconds.is_some()).count();
+            let issues = check_bullets(&rows, &bullets);
+            for (b, iss) in bullets.iter().zip(&issues) {
+                let source = Said::of(&source_text(&rows, b.seconds));
+                for f in extract(&b.text) {
+                    let s = stats.entry(kind(&f)).or_default();
+                    s[0] += 1;
+                    let issue = iss.iter().find(|i| i.start == f.start);
+                    if let Some(i) = issue {
+                        s[3] += 1;
+                        if i.fix.is_some() {
+                            s[4] += 1;
+                        }
+                        if i.mixed {
+                            s[5] += 1;
+                        }
+                        if i.other {
+                            s[6] += 1;
+                            if show {
+                                let thing = counts(&b.text).into_iter().find(|c| c.start == i.start).and_then(|c| c.things.into_iter().next()).unwrap_or_default();
+                                println!("other  {meeting}  {} → {} ({thing})", i.text, i.fix.as_deref().unwrap_or("?"));
+                            }
+                        }
+                    } else if source.has(&f) {
+                        s[1] += 1;
+                    } else {
+                        s[2] += 1;
                     }
-                    if i.mixed {
-                        s[5] += 1;
-                    }
-                } else if source.has(&f) {
-                    s[1] += 1;
-                } else {
-                    s[2] += 1;
                 }
             }
         }
-        println!("bullets {}, with a moment {}", bullets.len(), bullets.iter().filter(|b| b.seconds.is_some()).count());
-        println!("kind      checked  in-source  elsewhere  flagged  fix-offered  both-ways-in-transcript");
+        println!("documents {documents}, bullets {points}, with a moment {timed}");
+        println!("kind      checked  in-source  elsewhere  flagged  fix-offered  both-ways-in-transcript  of-another-thing");
         for (k, s) in &stats {
-            println!("{k:<9} {:>7} {:>10} {:>10} {:>8} {:>12} {:>12}", s[0], s[1], s[2], s[3], s[4], s[5]);
+            println!("{k:<9} {:>7} {:>10} {:>10} {:>8} {:>12} {:>12} {:>12}", s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
         }
     }
 
@@ -559,6 +760,70 @@ mod tests {
         let two = Said::of("101 і 103");
         assert_eq!(check("доставок 102", &two, &Said::of(""))[0].fix, None);
     }
+
+    fn counted(text: &str) -> Vec<(u64, Vec<String>, Option<String>)> {
+        counts(text).into_iter().map(|c| (c.value, c.things, c.before)).collect()
+    }
+
+    #[test]
+    fn a_count_knows_the_thing_it_counts() {
+        let s = |w: &[&str]| w.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert_eq!(counted("два водії здійснили рейс"), vec![(2, s(&["водії", "здійснили"]), None)]);
+        assert_eq!(counted("Двоє водіїв, 3 машини і п'ятеро людей."), vec![(2, s(&["водіїв"]), None), (3, s(&["машини"]), None), (5, s(&["людей"]), None)]);
+        // The thing said first, the count after it
+        assert_eq!(counted("машин було п'ять."), vec![(5, vec![], Some("машин".to_string()))]);
+        assert_eq!(counted("По складу 05, по доставці"), vec![(5, vec![], Some("складу".to_string()))]);
+        // Ordinals in words and in digits, one number of two words
+        assert_eq!(counted("до п'ятого грудня"), vec![(5, s(&["грудня"]), None)]);
+        assert_eq!(counted("до 5-го грудня"), vec![(5, s(&["грудня"]), None)]);
+        assert_eq!(counted("двадцять п'ятого грудня"), vec![(25, s(&["грудня"]), None)]);
+        assert_eq!(counted("двадцять п'ять заявок"), vec![(25, s(&["заявок"]), None)]);
+        // Not counts: a time, a date, a decimal, a number in a name, a time mark
+        assert!(counted("о 8:30, 07.11.2026, 40.27 на складі Липа-2 [12:30]").is_empty());
+        // A short word after the number breaks the pair
+        assert_eq!(counted("один з них"), vec![(1, vec![], None)]);
+        assert!(same_thing("водій", "водіїв") && same_thing("рейс", "рейсів") && same_thing("заявка", "заявок"));
+        assert!(!same_thing("будівельний", "будівельноремонтних") && !same_thing("день", "днів"));
+    }
+
+    #[test]
+    fn a_count_given_to_another_thing_is_shown_with_the_count_that_was_said() {
+        let line = "Добрий день. По складу 05, по доставці, два водія здійснили рейс зі Львова до Києва. Один водій рейс до Одеси.";
+        let source = Said::of(line);
+        let all = Said::of(&format!("{line}\nНа складі 12 вантажів."));
+        // «05» was said, but not of the drivers: two of them were
+        let issues = check("05 водіїв здійснили рейс Львів — Київ; один — до Одеси [10:54]", &source, &all);
+        assert_eq!(issues.len(), 1);
+        assert_eq!((issues[0].text.as_str(), issues[0].fix.as_deref(), issues[0].other, issues[0].mixed), ("05", Some("2"), true, false));
+        // Written as it was said: nothing to show
+        assert!(check("По складу 05: 2 водії здійснили рейс Львів — Київ, 1 водій до Одеси", &source, &all).is_empty());
+        assert!(check("двоє водіїв здійснили рейс; один водій до Одеси", &source, &all).is_empty());
+        // Two counts that changed places
+        let swapped = Said::of("виїхали 3 машини та 5 водіїв");
+        let issues = check("виїхали 5 машин та 3 водії", &swapped, &swapped);
+        assert_eq!(issues.iter().map(|i| (i.text.as_str(), i.fix.as_deref())).collect::<Vec<_>>(), vec![("5", Some("3")), ("3", Some("5"))]);
+    }
+
+    #[test]
+    fn a_count_said_in_another_way_or_far_from_the_other_is_left_alone() {
+        // The count after the thing, an ordinal in words, a date in digits
+        let said = Said::of("Машин було п'ять, а 3 машини в ремонті. Поставка п'ятого грудня, наступна до 10 грудня.");
+        assert!(check("5 машин, з них 3 машини в ремонті", &said, &said).is_empty());
+        assert!(check("Поставка 5 грудня, наступна до 10 грудня", &said, &said).is_empty());
+        // The thing is counted otherwise only far away: no guess
+        let far = Said::of("На складі 7 вантажів. Потім довго говорили про зовсім інші справи, про погоду, про дорогу, про ремонт і про плани на тиждень, а чотири водії поїхали.");
+        assert!(check("7 водіїв", &far, &far).is_empty());
+        assert_eq!(check("7 водіїв", &Said::of("На складі 7 вантажів, а чотири водії поїхали."), &far)[0].fix.as_deref(), Some("4"));
+        // A thing never counted in the speech, a number never said of anything near
+        let plain = Said::of("о 9 годині виїхали водії, 4 машини повернулися");
+        assert!(check("9 водіїв виїхали", &plain, &plain).is_empty());
+        // The point's own other count of that thing is not offered again
+        let both = Said::of("По складу 6, 2 заявки виконано.");
+        assert!(check("6 заявок по складу, 2 заявки виконано", &both, &both).is_empty());
+        // One word in the speech, digits in the point
+        let words = Said::of("виїхали два водії, один повернувся");
+        assert!(check("Виїхали 2 водії, 1 повернувся", &words, &Said::of("")).is_empty());
+    }
 }
 
 /// A bullet of the document as shown: its text and the moment it points to
@@ -587,14 +852,15 @@ pub async fn api_check_document_numbers<R: tauri::Runtime>(app: tauri::AppHandle
 fn note_numbers(meeting_id: &str, lines: usize, bullets: &[Bullet], issues: &[Vec<Issue>]) {
     use std::collections::HashMap;
     use std::sync::Mutex;
-    static LAST: Mutex<Option<HashMap<String, (usize, usize, usize, usize)>>> = Mutex::new(None);
-    let picture = (lines, bullets.len(), bullets.iter().filter(|b| b.seconds.is_some()).count(), issues.iter().map(Vec::len).sum::<usize>());
+    static LAST: Mutex<Option<HashMap<String, (usize, usize, usize, usize, usize)>>> = Mutex::new(None);
+    let other = issues.iter().flatten().filter(|i| i.other).count();
+    let picture = (lines, bullets.len(), bullets.iter().filter(|b| b.seconds.is_some()).count(), issues.iter().map(Vec::len).sum::<usize>() - other, other);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if last.get_or_insert_with(HashMap::new).insert(meeting_id.to_string(), picture) == Some(picture) {
         return;
     }
-    let (lines, bullets, timed, found) = picture;
-    log::info!("NUMBERS {meeting_id}: {bullets} points ({timed} with a moment), {lines} transcript lines, {found} number(s) not in the transcript");
+    let (lines, bullets, timed, found, other) = picture;
+    log::info!("NUMBERS {meeting_id}: {bullets} points ({timed} with a moment), {lines} transcript lines, {found} number(s) not in the transcript, {other} said of another thing");
 }
 
 /// The lines a bullet comes from: those heard from its moment on for a

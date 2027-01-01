@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Play, X } from 'lucide-react';
 import { Transcript } from '@/types';
-import { mmss } from '@/lib/timeline';
+import { mmss, segmentIndexAt } from '@/lib/timeline';
 import { LineWord, effectiveRows, loadLineWords } from '@/lib/lineTimes';
 
 interface Props {
@@ -41,9 +41,9 @@ function leftOut(markdown: string, seconds: number): string[] {
 export function DocSourcePanel({ meetingId, seconds, unknown, transcripts, markdown, onListen, onOpenInTranscript, onAdd, onDismiss, onClose }: Props) {
   const lines = useMemo(() => {
     const sorted = [...transcripts].sort((a, b) => (a.audio_start_time ?? 0) - (b.audio_start_time ?? 0));
-    let i = sorted.findIndex((t) => (t.audio_start_time ?? 0) > seconds + 0.5) - 1;
-    if (i < 0) i = sorted.length - 1;
-    i = Math.max(0, i);
+    // The line the mark was made from (a mark holds whole seconds: a line
+    // that starts at 02:14.8 is marked 02:14); before the first line, the first one
+    const i = Math.max(0, segmentIndexAt(sorted.map((t) => ({ timestamp: t.audio_start_time ?? 0 })), seconds));
     const who = sorted[i]?.speaker;
     const out = [sorted[i]];
     for (let k = i + 1; k < sorted.length && out.length < 4 && sorted[k].speaker === who; k++) out.push(sorted[k]);

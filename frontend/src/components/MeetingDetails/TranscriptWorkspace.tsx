@@ -14,7 +14,7 @@ import { TranscriptButtonGroup } from './TranscriptButtonGroup';
 import { SpeakerPicker, SpeakerScope } from './SpeakerPicker';
 import { Timeline, TimelineLine } from './Timeline';
 import { speakerColorMap, isUnnamed } from '@/lib/speakerColors';
-import { FIRST_UNREAD_EVENT, JUMP_TO_TIME_EVENT, LINE_CHANGED_EVENT, mmss, playRange } from '@/lib/timeline';
+import { FIRST_UNREAD_EVENT, JUMP_TO_TIME_EVENT, LINE_CHANGED_EVENT, mmss, playRange, segmentIndexAt } from '@/lib/timeline';
 import { followPlayhead, readPlayhead } from '@/lib/playhead';
 import { perfAdd, perfCount, perfOn } from '@/lib/perf';
 import { WORD_HIGHLIGHT_EVENT, effectiveRows } from '@/lib/lineTimes';
@@ -1651,11 +1651,9 @@ export function TranscriptWorkspace({
     const onJump = (e: Event) => {
       const seconds = (e as CustomEvent<{ seconds: number }>).detail?.seconds;
       if (typeof seconds !== 'number') return;
-      // Found by the line's stored time (what the document and «Спікери» know)
-      let k = 0;
-      rows.forEach((r, i) => {
-        if (r.stored.start <= seconds + 0.5) k = i;
-      });
+      // Found by the line's stored time (what the document and «Спікери» know),
+      // as whole seconds: the line that starts at 02:14.8 is the one meant by 02:14
+      const k = Math.max(0, segmentIndexAt(rows.map((r) => ({ timestamp: r.stored.start })), seconds));
       const el = surfaceRef.current?.querySelector(`[data-row="${rows[k]?.id}"]`);
       el?.scrollIntoView({ block: 'center' });
       // …and the player put where it sounds

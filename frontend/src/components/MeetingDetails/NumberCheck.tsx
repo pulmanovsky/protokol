@@ -13,6 +13,8 @@ interface Issue {
   fix?: string | null;
   /** The transcript itself has it both ways near this point */
   mixed?: boolean;
+  /** Said, but of another thing: beside it the speech counts this thing otherwise */
+  other?: boolean;
 }
 
 interface Marked {
@@ -58,9 +60,10 @@ function rangeOf(el: Element, start: number, end: number): Range | null {
 }
 
 /**
- * Numbers of the document checked against the transcript: one not said is
- * marked amber («Немає в стенограмі»), with «Замінити на …» when the
- * transcript has a likely original. Nothing is changed on its own.
+ * Numbers of the document checked against the transcript: one not said, or
+ * said of another thing («У стенограмі тут інша кількість»), is marked amber,
+ * with «Замінити на …» when the transcript has a likely original. Nothing is
+ * changed on its own.
  */
 export function useNumberCheck(
   docRef: React.RefObject<HTMLDivElement | null>,
@@ -190,7 +193,7 @@ export function useNumberCheck(
           setHover(null);
         }}
       >
-        <span>{hover.m.issue.mixed ? 'У стенограмі записано по-різному' : 'Немає в стенограмі'}</span>
+        <span>{hover.m.issue.mixed ? 'У стенограмі записано по-різному' : hover.m.issue.other ? 'У стенограмі тут інша кількість' : 'Немає в стенограмі'}</span>
         {hover.m.issue.fix && (
           <button
             type="button"
